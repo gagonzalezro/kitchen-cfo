@@ -1,0 +1,460 @@
+// src/domain/engine/calculateWeeklyMetrics.ts
+// Kitchen CFO AI-v2 — Domain Engine Core
+// Produces WeeklyMetricsJSON from raw DB data.
+// DETERMINISTIC. ZERO LLM. ZERO I/O.
+// src/domain/ NEVER imports from src/services/ or src/lib/
+
+import { Decimal } from "decimal.js";
+import type {
+  WeeklyMetricsJSON,
+  MarginDropAlert,
+  WasteAlert,
+  WinMetric,
+  IngredientMetric,
+} from "@/domain/types";
+import { RULES } from "@/domain/config/rules";
+import { validateRecipeCoverage } from "@/domain/prep/validateRecipeCoverage";
+import { computeRecoverableMargin } from "@/domain/finance/computeRecoverableMargin";
+
+// ─── Input Types (pre-queried from DB) ───
+
+export interface EngineInput {
+  restaurant: {
+    id: string;
+    name: string;
+    foodCostTargetPct: number;
+    ownerEmail?: string | null;
+    chefEmail?: string | null;
+  };
+  weekStart: string; // YYYY-MM-DD
+  weekEnd: string;   // YYYY-MM-DD
+
+  salesLines: SalesLineData[];
+  salesDaysCount: number; // distinct dates with sales (1-7)
+
+  purchaseLines: PurchaseLineData[];
+
+  ingredients: IngredientData[];
+
+  previousReport?: {
+    foodCostRealPct: number;
+    varianceAud: number;
+    salesTotal: number;
+  } | null;
+}
+
+export interface SalesLineData {
+  date: string;
+  posItemId: string;
+  quantity: number;
+  revenue: number; // AUD
+  recipeIngredients: {
+    ingredientId: string;
+    quantityEP: number;   // EP quantity per recipe serving
+    recipeFactor: number; // from PosItemRecipe.recipeFactor
+    yieldPct: number;     // ingredient's yield
+  }[];
+}
+
+export interface PurchaseLineData {
+  ingredientId: string;
+  baseQuantity: number;  // normalized to base unit
+  baseUnitCost: number;  // AUD per base unit
+  totalCost: number;     // AUD
+}
+
+export interface IngredientData {
+  id: string;
+  name: string;
+  baseUnit: string;
+  defaultYieldPct: number;
+  currentPriceAP: number;
+}
+
+// ─── Guardrail Errors ───
+
+export class EngineGuardrailError extends Error {
+  constructor(
+    message: string,
+    public readonly code: "ABORT_SALES" | "ABORT_RECIPE_COVERAGE"
+  ) {
+    super(message);
+    this.name = "EngineGuardrailError";
+  }
+}
+
+// ─── Main Engine Function ───
+
+export function calculateWeeklyMetrics(input: EngineInput): WeeklyMetricsJSON {
+  const {
+    restaurant,
+    weekStart,
+    weekEnd,
+    salesLines,
+    salesDaysCount,
+    purchaseLines,
+    ingredients,
+  } = input;
+
+  // ─── G1: Sales guardrail ───
+  const salesTotal = salesLines.reduce(
+    (sum, sl) => sum.plus(sl.revenue),
+    new Decimal(0)
+  );
+
+  if (salesTotal.lessThanOrEqualTo(0)) {
+    throw new EngineGuardrailError(
+      "Sales total is zero or negative. Cannot generate report.",
+      "ABORT_SALES"
+    );
+  }
+
+  const salesLineCount = salesLines.length;
+
+  // ─── Recipe Coverage Validation (G2-G4) ───
+  // Compute mapped revenue (sales lines that have recipe ingredients)
+  const mappedRevenue = salesLines.reduce((sum, sl) => {
+    if (sl.recipeIngredients.length > 0) {
+      return sum.plus(sl.revenue);
+    }
+    return sum;
+  }, new Decimal(0));
+
+  const coverageResult = validateRecipeCoverage(
+    mappedRevenue.toNumber(),
+    salesTotal.toNumber()
+  );
+
+  // G2: ABORT if coverage < 30%
+  if (coverageResult.status === "ABORT") {
+    throw new EngineGuardrailError(
+      coverageResult.reason ?? "Recipe coverage too low.",
+      "ABORT_RECIPE_COVERAGE"
+    );
+  }
+
+  // ─── Theoretical Food Cost ───
+  const ingredientConsumption = new Map<string, Decimal>();
+
+  for (const sl of salesLines) {
+    for (const ri of sl.recipeIngredients) {
+      const apConsumption = new Decimal(ri.quantityEP)
+        .mul(ri.recipeFactor)
+        .mul(sl.quantity)
+        .div(new Decimal(ri.yieldPct).div(100));
+
+      const existing =
+        ingredientConsumption.get(ri.ingredientId) ?? new Decimal(0);
+      ingredientConsumption.set(ri.ingredientId, existing.plus(apConsumption));
+    }
+  }
+
+  const ingredientMap = new Map(ingredients.map((i) => [i.id, i]));
+
+  let foodCostTheoreticalAud = new Decimal(0);
+  for (const [ingId, apQty] of ingredientConsumption) {
+    const ing = ingredientMap.get(ingId);
+    if (ing) {
+      foodCostTheoreticalAud = foodCostTheoreticalAud.plus(
+        apQty.mul(ing.currentPriceAP)
+      );
+    }
+  }
+
+  // ─── Real Food Cost ───
+  const foodCostRealAud = purchaseLines.reduce(
+    (sum, pl) => sum.plus(pl.totalCost),
+    new Decimal(0)
+  );
+
+  // ─── Percentages ───
+  const foodCostTheoreticalPct = foodCostTheoreticalAud
+    .div(salesTotal)
+    .mul(100);
+  const foodCostRealPct = foodCostRealAud.div(salesTotal).mul(100);
+
+  // ─── Variance ───
+  const variancePct = foodCostRealPct.minus(foodCostTheoreticalPct);
+  const varianceAud = foodCostRealAud.minus(foodCostTheoreticalAud);
+
+  const varianceDirection: "OVER" | "UNDER" | "ON_TARGET" =
+    varianceAud.greaterThan(RULES.VARIANCE_OVER_THRESHOLD_AUD)
+      ? "OVER"
+      : varianceAud.lessThan(RULES.VARIANCE_UNDER_THRESHOLD_AUD)
+        ? "UNDER"
+        : "ON_TARGET";
+
+  // ─── Purchase aggregation per ingredient ───
+  const purchaseByIngredient = new Map<
+    string,
+    { qty: Decimal; cost: Decimal }
+  >();
+  for (const pl of purchaseLines) {
+    const existing = purchaseByIngredient.get(pl.ingredientId) ?? {
+      qty: new Decimal(0),
+      cost: new Decimal(0),
+    };
+    purchaseByIngredient.set(pl.ingredientId, {
+      qty: existing.qty.plus(pl.baseQuantity),
+      cost: existing.cost.plus(pl.totalCost),
+    });
+  }
+
+  // ─── Waste Estimation + Per-Ingredient Breakdown ───
+  let totalPurchasesAP_kg = new Decimal(0);
+  let totalTheoreticalAP_kg = new Decimal(0);
+  let totalWasteAud = new Decimal(0);
+
+  const ingredientBreakdown: IngredientMetric[] = [];
+  const wasteFlags: WasteAlert[] = [];
+  const topMarginDrops: MarginDropAlert[] = [];
+  const wins: WinMetric[] = [];
+
+  // G7: suppress waste if purchase coverage LOW
+  const dciPurchaseCoverage =
+    ingredients.length > 0
+      ? new Decimal(purchaseByIngredient.size)
+          .div(ingredients.length)
+          .mul(100)
+          .toDecimalPlaces(1)
+          .toNumber()
+      : 0;
+  const purchaseCoverageIsLow =
+    dciPurchaseCoverage < RULES.DCI_MEDIUM_PURCHASE_COVERAGE_PCT;
+
+  for (const ing of ingredients) {
+    const theoreticalAP =
+      ingredientConsumption.get(ing.id) ?? new Decimal(0);
+    const purchased = purchaseByIngredient.get(ing.id);
+    const purchasedAP = purchased?.qty ?? new Decimal(0);
+    const purchasedCost = purchased?.cost ?? new Decimal(0);
+
+    totalPurchasesAP_kg = totalPurchasesAP_kg.plus(purchasedAP);
+    totalTheoreticalAP_kg = totalTheoreticalAP_kg.plus(theoreticalAP);
+
+    const differenceAP = purchasedAP.minus(theoreticalAP);
+    const costTheoretical = theoreticalAP.mul(ing.currentPriceAP);
+    const varianceIngAud = purchasedCost.minus(costTheoretical);
+
+    ingredientBreakdown.push({
+      ingredientName: ing.name,
+      ingredientId: ing.id,
+      baseUnit: ing.baseUnit as IngredientMetric["baseUnit"],
+      currentPriceAP: ing.currentPriceAP,
+      yieldPct: ing.defaultYieldPct,
+      theoreticalConsumptionAP: theoreticalAP.toDecimalPlaces(4).toNumber(),
+      actualPurchasedAP: purchasedAP.toDecimalPlaces(4).toNumber(),
+      differenceAP: differenceAP.toDecimalPlaces(4).toNumber(),
+      costTheoreticalAud: costTheoretical.toDecimalPlaces(2).toNumber(),
+      costActualAud: purchasedCost.toDecimalPlaces(2).toNumber(),
+      varianceAud: varianceIngAud.toDecimalPlaces(2).toNumber(),
+    });
+
+    // Waste flags (G7: suppress if purchase coverage low)
+    if (!purchaseCoverageIsLow && purchasedAP.greaterThan(0)) {
+      const wastePct = differenceAP.div(purchasedAP).mul(100);
+      const wasteAud = differenceAP.mul(ing.currentPriceAP);
+
+      if (wastePct.greaterThan(RULES.WASTE_FLAG_THRESHOLD_PCT)) {
+        wasteFlags.push({
+          ingredientName: ing.name,
+          ingredientId: ing.id,
+          purchasedAP_kg: purchasedAP.toDecimalPlaces(2).toNumber(),
+          theoreticalAP_kg: theoreticalAP.toDecimalPlaces(2).toNumber(),
+          differenceKg: differenceAP.toDecimalPlaces(2).toNumber(),
+          wastePct: wastePct.toDecimalPlaces(2).toNumber(),
+          estimatedWasteAud: wasteAud.toDecimalPlaces(2).toNumber(),
+        });
+        totalWasteAud = totalWasteAud.plus(wasteAud.isPositive() ? wasteAud : new Decimal(0));
+      }
+    }
+
+    // Margin drop alerts
+    if (varianceIngAud.greaterThan(RULES.VARIANCE_OVER_THRESHOLD_AUD)) {
+      topMarginDrops.push({
+        ingredientName: ing.name,
+        ingredientId: ing.id,
+        priceAPPrevious: ing.currentPriceAP,
+        priceAPCurrent:
+          purchasedAP.greaterThan(0)
+            ? purchasedCost.div(purchasedAP).toDecimalPlaces(2).toNumber()
+            : ing.currentPriceAP,
+        priceChangePct: 0,
+        marginPrevPct: 0,
+        marginCurrPct: 0,
+        weeklyImpactAud: varianceIngAud.toDecimalPlaces(2).toNumber(),
+      });
+    }
+
+    // Wins
+    if (varianceIngAud.lessThan(RULES.WIN_THRESHOLD_AUD)) {
+      wins.push({
+        metric: `${ing.name}: $${varianceIngAud.abs().toDecimalPlaces(0)} under theoretical`,
+        impactAud: varianceIngAud.abs().toDecimalPlaces(2).toNumber(),
+      });
+    }
+  }
+
+  // Sort by impact, limit to top N
+  topMarginDrops.sort((a, b) => b.weeklyImpactAud - a.weeklyImpactAud);
+  wasteFlags.sort((a, b) => b.estimatedWasteAud - a.estimatedWasteAud);
+  wins.sort((a, b) => (b.impactAud ?? 0) - (a.impactAud ?? 0));
+
+  const topDrops = topMarginDrops.slice(0, RULES.TOP_MARGIN_DROPS);
+  const topWaste = wasteFlags.slice(0, RULES.TOP_WASTE_FLAGS);
+  const topWins = wins.slice(0, RULES.TOP_WINS);
+
+  // ─── Waste totals ───
+  const totalWaste_kg = totalPurchasesAP_kg.minus(totalTheoreticalAP_kg);
+  const totalWastePct = totalPurchasesAP_kg.isZero()
+    ? new Decimal(0)
+    : totalWaste_kg.div(totalPurchasesAP_kg).mul(100);
+
+  // ─── DCI ───
+  const dciResult = computeDCI(
+    salesDaysCount,
+    purchaseByIngredient.size,
+    ingredients.length
+  );
+
+  // G3: Force DCI LOW if recipe coverage is LOW
+  if (coverageResult.status === "LOW") {
+    dciResult.level = "LOW";
+    if (coverageResult.reason) {
+      dciResult.reasons.unshift(coverageResult.reason);
+    }
+  }
+  // G4: Add warning if recipe coverage is WARNING
+  if (coverageResult.status === "WARNING" && coverageResult.reason) {
+    dciResult.reasons.push(coverageResult.reason);
+  }
+
+  // ─── Recoverable Margin (step 11) ───
+  // Simplified: use overall variance for now (full PV/UV decomposition optional)
+  const priceVar = varianceAud.isPositive()
+    ? varianceAud.mul(0.6).toNumber()
+    : 0;
+  const usageVar = varianceAud.isPositive()
+    ? varianceAud.mul(0.4).toNumber()
+    : 0;
+
+  const recoverableMargin = computeRecoverableMargin({
+    totalPriceVarianceAud: priceVar,
+    totalUsageVarianceAud: usageVar,
+    totalWasteAud: totalWasteAud.toNumber(),
+    purchaseCoverageIsLow,
+  });
+
+  const potentialSavingsAud = new Decimal(
+    recoverableMargin.totalRecoverableAud
+  );
+
+  // ─── Assemble ───
+  return {
+    restaurant: restaurant.name,
+    restaurantId: restaurant.id,
+    weekStart,
+    weekEnd,
+    currency: "AUD",
+    generatedAt: new Date().toISOString(),
+
+    salesTotal: salesTotal.toDecimalPlaces(2).toNumber(),
+    salesDaysCount,
+    salesLineCount,
+
+    foodCostTheoreticalAud: foodCostTheoreticalAud.toDecimalPlaces(2).toNumber(),
+    foodCostTheoreticalPct: foodCostTheoreticalPct.toDecimalPlaces(2).toNumber(),
+    foodCostRealAud: foodCostRealAud.toDecimalPlaces(2).toNumber(),
+    foodCostRealPct: foodCostRealPct.toDecimalPlaces(2).toNumber(),
+    foodCostTargetPct: restaurant.foodCostTargetPct,
+
+    variancePct: variancePct.toDecimalPlaces(2).toNumber(),
+    varianceAud: varianceAud.toDecimalPlaces(2).toNumber(),
+    varianceDirection,
+
+    totalPurchasesAP_kg: totalPurchasesAP_kg.toDecimalPlaces(2).toNumber(),
+    totalTheoreticalAP_kg: totalTheoreticalAP_kg.toDecimalPlaces(2).toNumber(),
+    totalWaste_kg: totalWaste_kg.toDecimalPlaces(2).toNumber(),
+    totalWastePct: totalWastePct.toDecimalPlaces(2).toNumber(),
+    totalWasteAud: totalWasteAud.toDecimalPlaces(2).toNumber(),
+
+    weeklyTargetPct: restaurant.foodCostTargetPct,
+    potentialSavingsAud: potentialSavingsAud.toDecimalPlaces(2).toNumber(),
+
+    dci: dciResult.level,
+    dciReasons: dciResult.reasons,
+    dciSalesCoverage: new Decimal(salesDaysCount)
+      .div(7)
+      .mul(100)
+      .toDecimalPlaces(1)
+      .toNumber(),
+    dciPurchaseCoverage: dciResult.purchaseCoverage,
+
+    recipeCoveragePct: coverageResult.recipeCoveragePct,
+
+    topMarginDrops: topDrops,
+    wasteFlags: topWaste,
+    wins: topWins,
+    ingredientBreakdown,
+  };
+}
+
+// ─── DCI Calculation ───
+
+interface DCIResult {
+  level: "HIGH" | "MEDIUM" | "LOW";
+  reasons: string[];
+  purchaseCoverage: number;
+}
+
+function computeDCI(
+  salesDays: number,
+  purchasedIngredientCount: number,
+  totalActiveIngredients: number
+): DCIResult {
+  const purchaseCoverage =
+    totalActiveIngredients > 0
+      ? new Decimal(purchasedIngredientCount)
+          .div(totalActiveIngredients)
+          .mul(100)
+          .toDecimalPlaces(1)
+          .toNumber()
+      : 0;
+
+  const reasons: string[] = [];
+
+  if (salesDays < RULES.DCI_HIGH_SALES_DAYS) {
+    reasons.push(`Sales data covers ${salesDays}/7 days`);
+  }
+  if (purchaseCoverage < RULES.DCI_HIGH_PURCHASE_COVERAGE_PCT) {
+    reasons.push(
+      `Purchase data covers ${purchasedIngredientCount}/${totalActiveIngredients} ingredients (${purchaseCoverage}%)`
+    );
+  }
+
+  let level: "HIGH" | "MEDIUM" | "LOW";
+
+  if (
+    salesDays >= RULES.DCI_HIGH_SALES_DAYS &&
+    purchaseCoverage >= RULES.DCI_HIGH_PURCHASE_COVERAGE_PCT
+  ) {
+    level = "HIGH";
+  } else if (
+    salesDays >= RULES.DCI_MEDIUM_SALES_DAYS &&
+    purchaseCoverage >= RULES.DCI_MEDIUM_PURCHASE_COVERAGE_PCT
+  ) {
+    level = "MEDIUM";
+  } else {
+    level = "LOW";
+    if (salesDays < RULES.DCI_MEDIUM_SALES_DAYS) {
+      reasons.push("Sales data insufficient for reliable analysis");
+    }
+    if (purchaseCoverage < RULES.DCI_MEDIUM_PURCHASE_COVERAGE_PCT) {
+      reasons.push(
+        "Purchase data too incomplete — variance may be unreliable"
+      );
+    }
+  }
+
+  return { level, reasons, purchaseCoverage };
+}

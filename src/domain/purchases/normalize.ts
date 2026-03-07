@@ -1,0 +1,109 @@
+// src/domain/purchases/normalize.ts
+// Kitchen CFO AI-v2 — Purchase Normalization
+// Converts invoice units (box, case, tray) to base units (kg, L, each).
+// Pure functions. No I/O. No LLM.
+
+import { Decimal } from "decimal.js";
+
+const UNIT_NORMALIZATION: Record<string, { baseUnit: string; factor: number }> =
+  {
+    G: { baseUnit: "KG", factor: 0.001 },
+    ML: { baseUnit: "L", factor: 0.001 },
+  };
+
+export interface NormalizationInput {
+  quantityAP: number;
+  unit: string;                  // KG, G, L, ML, EACH, or custom
+  totalCost: number;             // AUD
+  invoiceUnit?: string;          // "box", "case", "tray", "kg"
+  ingredientConversions?: Record<string, number> | null;
+  ingredientBaseUnit: string;    // KG | L | EACH
+}
+
+export interface NormalizationResult {
+  baseQuantity: Decimal;
+  baseUnitCost: Decimal;
+  normalized: boolean;
+  conversionNote?: string;
+}
+
+/**
+ * Normalizes a purchase line to the ingredient's base unit.
+ *
+ * Priority:
+ * 1. invoiceUnit matches key in ingredient.conversions → apply factor
+ * 2. unit is a sub-unit (G→KG, ML→L) → standard conversion
+ * 3. unit matches ingredientBaseUnit → pass through
+ * 4. No path found → throw NormalizationError
+ */
+export function normalizeToBaseQuantity(
+  input: NormalizationInput
+): NormalizationResult {
+  const { quantityAP, unit, totalCost, invoiceUnit, ingredientConversions, ingredientBaseUnit } =
+    input;
+
+  const qty = new Decimal(quantityAP);
+  const cost = new Decimal(totalCost);
+
+  // 1. Custom conversions (box, case, tray)
+  if (invoiceUnit && ingredientConversions) {
+    const key = invoiceUnit.toLowerCase();
+    const factor = ingredientConversions[key];
+    if (factor && factor > 0) {
+      const baseQty = qty.mul(factor);
+      return {
+        baseQuantity: baseQty,
+        baseUnitCost: computeBaseUnitCost(cost, baseQty),
+        normalized: true,
+        conversionNote: `${invoiceUnit} × ${factor} → ${ingredientBaseUnit}`,
+      };
+    }
+  }
+
+  // 2. Standard sub-unit (G→KG, ML→L)
+  const normRule = UNIT_NORMALIZATION[unit.toUpperCase()];
+  if (normRule && normRule.baseUnit === ingredientBaseUnit) {
+    const baseQty = qty.mul(normRule.factor);
+    return {
+      baseQuantity: baseQty,
+      baseUnitCost: computeBaseUnitCost(cost, baseQty),
+      normalized: true,
+      conversionNote: `${unit} → ${ingredientBaseUnit} (× ${normRule.factor})`,
+    };
+  }
+
+  // 3. Direct match
+  if (unit.toUpperCase() === ingredientBaseUnit.toUpperCase()) {
+    return {
+      baseQuantity: qty,
+      baseUnitCost: computeBaseUnitCost(cost, qty),
+      normalized: false,
+    };
+  }
+
+  // 4. No path
+  throw new NormalizationError(
+    `Cannot convert unit "${unit}" (invoice: "${invoiceUnit ?? "none"}") ` +
+      `to base unit "${ingredientBaseUnit}". ` +
+      `Add a conversion to the ingredient's conversions field.`
+  );
+}
+
+export function computeBaseUnitCost(
+  totalCost: Decimal,
+  baseQuantity: Decimal
+): Decimal {
+  if (baseQuantity.isZero()) {
+    return new Decimal(0);
+  }
+  return totalCost
+    .div(baseQuantity)
+    .toDecimalPlaces(4, Decimal.ROUND_HALF_UP);
+}
+
+export class NormalizationError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "NormalizationError";
+  }
+}

@@ -1,0 +1,200 @@
+// src/app/api/reports/generate/route.ts
+// POST /api/reports/generate — Full weekly report pipeline
+// Manual trigger only (no cron in V1 — frozen decision D9).
+
+import { NextRequest, NextResponse } from "next/server";
+import { prisma } from "@/lib/db";
+import { requireTenantRestaurantId, handleTenantError } from "@/lib/tenant";
+import { GenerateReportSchema } from "@/domain/schemas/reports";
+import {
+  calculateWeeklyMetrics,
+  EngineGuardrailError,
+} from "@/domain/engine/calculateWeeklyMetrics";
+import { fetchReportData, validateReportData } from "@/app/api/reports/_queries";
+import { generateNarrative } from "@/services/llm/generateNarrative";
+import { sendOwnerReport, sendChefReport } from "@/services/email/sendReport";
+import type { WeeklyMetricsJSON } from "@/domain/types";
+
+export async function POST(request: NextRequest) {
+  try {
+    // ── Step 1: Auth ──
+    const { restaurantId } = await requireTenantRestaurantId(request);
+
+    const body = await request.json();
+    const parsed = GenerateReportSchema.safeParse(body);
+    if (!parsed.success) {
+      return NextResponse.json(
+        { error: "Validation failed", details: parsed.error.flatten() },
+        { status: 400 }
+      );
+    }
+
+    const { weekStart, weekEnd, sendEmail } = parsed.data;
+
+    // ── Step 2: Check for existing SENT report ──
+    const existing = await prisma.weeklyReport.findUnique({
+      where: {
+        restaurantId_weekStart: {
+          restaurantId,
+          weekStart: new Date(weekStart),
+        },
+      },
+    });
+
+    if (existing?.status === "SENT") {
+      return NextResponse.json(
+        { error: "Report already sent for this week", reportId: existing.id },
+        { status: 409 }
+      );
+    }
+
+    // ── Step 3: Validate data exists ──
+    const validationErrors = await validateReportData(
+      restaurantId,
+      weekStart,
+      weekEnd
+    );
+    if (validationErrors.length > 0) {
+      return NextResponse.json(
+        {
+          error: "Missing data for report generation",
+          errors: validationErrors,
+        },
+        { status: 400 }
+      );
+    }
+
+    // ── Step 4: Fetch all data ──
+    const engineInput = await fetchReportData(restaurantId, weekStart, weekEnd);
+
+    // ── Step 5: Run Domain Engine (DETERMINISTIC, ZERO LLM) ──
+    let metricsJson: WeeklyMetricsJSON;
+    try {
+      metricsJson = calculateWeeklyMetrics(engineInput);
+    } catch (err) {
+      if (err instanceof EngineGuardrailError) {
+        return NextResponse.json(
+          { error: err.message, code: err.code },
+          { status: 400 }
+        );
+      }
+      throw err;
+    }
+
+    // ── Step 6: Persist as DRAFT (metrics are immutable from here) ──
+    const report = existing
+      ? await prisma.weeklyReport.update({
+          where: { id: existing.id },
+          data: {
+            metricsJson: metricsJson as object,
+            dataConfidence: metricsJson.dci,
+            savingsEstimated: metricsJson.potentialSavingsAud,
+            status: "DRAFT",
+            generatedAt: new Date(),
+          },
+        })
+      : await prisma.weeklyReport.create({
+          data: {
+            restaurantId,
+            weekStart: new Date(weekStart),
+            weekEnd: new Date(weekEnd),
+            metricsJson: metricsJson as object,
+            dataConfidence: metricsJson.dci,
+            savingsEstimated: metricsJson.potentialSavingsAud,
+            status: "DRAFT",
+          },
+        });
+
+    // ── Step 7: Generate narratives (Claude API — non-fatal) ──
+    let narrativeOwner: string | null = null;
+    let narrativeChef: string | null = null;
+
+    try {
+      [narrativeOwner, narrativeChef] = await Promise.all([
+        generateNarrative(metricsJson, "owner"),
+        generateNarrative(metricsJson, "chef"),
+      ]);
+
+      await prisma.weeklyReport.update({
+        where: { id: report.id },
+        data: { narrativeOwner, narrativeChef, status: "GENERATED" },
+      });
+    } catch (llmError) {
+      console.error("Claude API narrative generation failed:", llmError);
+
+      await prisma.weeklyReport.update({
+        where: { id: report.id },
+        data: {
+          status: "FAILED",
+          narrativeOwner: "[Narrative generation failed. Metrics are still valid.]",
+          narrativeChef: "[Narrative generation failed. Metrics are still valid.]",
+        },
+      });
+
+      return NextResponse.json(
+        {
+          reportId: report.id,
+          status: "FAILED",
+          dci: metricsJson.dci,
+          error: "Narrative generation failed. Report saved with metrics only.",
+        },
+        { status: 207 }
+      );
+    }
+
+    // ── Step 8: Send emails (optional) ──
+    if (sendEmail) {
+      try {
+        const { restaurant } = engineInput;
+        const ownerNarrative = narrativeOwner ?? "";
+        const chefNarrative = narrativeChef ?? "";
+
+        await Promise.all([
+          restaurant.ownerEmail
+            ? sendOwnerReport(metricsJson, ownerNarrative, restaurant.ownerEmail)
+            : Promise.resolve(),
+          restaurant.chefEmail
+            ? sendChefReport(metricsJson, chefNarrative, restaurant.chefEmail)
+            : Promise.resolve(),
+        ]);
+
+        await prisma.weeklyReport.update({
+          where: { id: report.id },
+          data: { status: "SENT" },
+        });
+      } catch (emailError) {
+        console.error("Email delivery failed:", emailError);
+        // Report stays GENERATED — don't lose narratives on email failure
+      }
+    }
+
+    const finalReport = await prisma.weeklyReport.findUniqueOrThrow({
+      where: { id: report.id },
+    });
+
+    return NextResponse.json(
+      {
+        reportId: finalReport.id,
+        status: finalReport.status,
+        dci: metricsJson.dci,
+        weekStart,
+        weekEnd,
+        salesTotal: metricsJson.salesTotal,
+        foodCostRealPct: metricsJson.foodCostRealPct,
+        varianceAud: metricsJson.varianceAud,
+        potentialSavingsAud: metricsJson.potentialSavingsAud,
+      },
+      { status: 201 }
+    );
+  } catch (error) {
+    try {
+      return handleTenantError(error);
+    } catch {
+      console.error("Report generation failed:", error);
+      return NextResponse.json(
+        { error: "Internal server error during report generation" },
+        { status: 500 }
+      );
+    }
+  }
+}

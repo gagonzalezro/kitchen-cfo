@@ -1,0 +1,309 @@
+import { describe, it, expect } from "vitest";
+import {
+  calculateWeeklyMetrics,
+  EngineGuardrailError,
+  type EngineInput,
+} from "@/domain/engine/calculateWeeklyMetrics";
+
+// ─── Shared Fixtures ───────────────────────────────────────────────────────────
+//
+// Scenario: 100 × Pollo Taco @ $10 = $1000 revenue
+// Recipe:   0.1 KG EP per serving, 80% yield → 0.125 KG AP each → 12.5 KG total
+// Theoretical: 12.5 KG × $20/KG = $250 (25% FC)
+// Purchases:   15 KG × $22/KG = $330 (33% FC), variance = +$80 (OVER)
+// Waste:       15 − 12.5 = 2.5 KG → 16.7% of purchased (> 8% threshold → flagged)
+
+const CHICKEN = {
+  id: "ing-1",
+  name: "Chicken",
+  baseUnit: "KG",
+  defaultYieldPct: 80,
+  currentPriceAP: 20,
+};
+
+const BASE_INPUT: EngineInput = {
+  restaurant: {
+    id: "rest-1",
+    name: "Fonda Test",
+    foodCostTargetPct: 29,
+  },
+  weekStart: "2026-03-02",
+  weekEnd: "2026-03-08",
+  salesDaysCount: 7,
+  salesLines: [
+    {
+      date: "2026-03-02",
+      posItemId: "pos-1",
+      quantity: 100,
+      revenue: 1000,
+      recipeIngredients: [
+        { ingredientId: "ing-1", quantityEP: 0.1, recipeFactor: 1.0, yieldPct: 80 },
+      ],
+    },
+  ],
+  purchaseLines: [
+    { ingredientId: "ing-1", baseQuantity: 15, baseUnitCost: 22, totalCost: 330 },
+  ],
+  ingredients: [CHICKEN],
+};
+
+// ─── Normal Path ────────────────────────────────────────────────────────────────
+
+describe("calculateWeeklyMetrics — food cost math", () => {
+  it("calculates theoretical and real food cost percentages", () => {
+    const result = calculateWeeklyMetrics(BASE_INPUT);
+    expect(result.salesTotal).toBe(1000);
+    expect(result.foodCostTheoreticalAud).toBe(250);  // 12.5 × $20
+    expect(result.foodCostTheoreticalPct).toBe(25);   // 250 / 1000
+    expect(result.foodCostRealAud).toBe(330);
+    expect(result.foodCostRealPct).toBe(33);
+    expect(result.varianceAud).toBe(80);              // 330 − 250
+    expect(result.varianceDirection).toBe("OVER");    // 80 > $50 threshold
+  });
+
+  it("returns ON_TARGET variance when within ±$50 of theoretical", () => {
+    const input: EngineInput = {
+      ...BASE_INPUT,
+      purchaseLines: [
+        // theoretical = $250; actual = $265 → variance = $15 → ON_TARGET
+        { ingredientId: "ing-1", baseQuantity: 13, baseUnitCost: 20, totalCost: 265 },
+      ],
+    };
+    const result = calculateWeeklyMetrics(input);
+    expect(result.varianceDirection).toBe("ON_TARGET");
+    expect(result.varianceAud).toBe(15);
+  });
+
+  it("returns UNDER variance when actual FC is well below theoretical", () => {
+    const input: EngineInput = {
+      ...BASE_INPUT,
+      purchaseLines: [
+        // theoretical = $250; actual = $144 → variance = −$106 → UNDER
+        { ingredientId: "ing-1", baseQuantity: 8, baseUnitCost: 18, totalCost: 144 },
+      ],
+    };
+    const result = calculateWeeklyMetrics(input);
+    expect(result.varianceDirection).toBe("UNDER");
+    expect(result.varianceAud).toBe(-106);
+  });
+
+  it("includes potentialSavingsAud > 0 for OVER variance", () => {
+    // priceVar = 80×0.6=48, usageVar = 80×0.4=32, wasteAud = 2.5×$20=$50
+    // savings = 48×0.8 + 32×0.7 + 50×0.5 = 38.40 + 22.40 + 25 = 85.80
+    const result = calculateWeeklyMetrics(BASE_INPUT);
+    expect(result.potentialSavingsAud).toBe(85.80);
+  });
+
+  it("output includes required contract fields", () => {
+    const result = calculateWeeklyMetrics(BASE_INPUT);
+    expect(result.restaurant).toBe("Fonda Test");
+    expect(result.weekStart).toBe("2026-03-02");
+    expect(result.weekEnd).toBe("2026-03-08");
+    expect(result.currency).toBe("AUD");
+    expect(result.generatedAt).toBeTruthy();
+    expect(result.foodCostTargetPct).toBe(29);
+    expect(result.weeklyTargetPct).toBe(29);
+  });
+});
+
+// ─── DCI ─────────────────────────────────────────────────────────────────────
+
+describe("calculateWeeklyMetrics — DCI", () => {
+  it("returns HIGH for 7 sales days with 100% purchase coverage", () => {
+    const result = calculateWeeklyMetrics(BASE_INPUT);
+    expect(result.dci).toBe("HIGH");
+    expect(result.dciSalesCoverage).toBe(100);   // 7/7 × 100
+    expect(result.dciPurchaseCoverage).toBe(100); // 1/1 × 100
+  });
+
+  it("returns MEDIUM for 5 sales days with full purchase coverage", () => {
+    const input: EngineInput = { ...BASE_INPUT, salesDaysCount: 5 };
+    const result = calculateWeeklyMetrics(input);
+    // 5 ≥ 5 AND 100% ≥ 70% → MEDIUM (not HIGH because 5 < 7)
+    expect(result.dci).toBe("MEDIUM");
+  });
+
+  it("returns LOW for 3 sales days (below minimum threshold)", () => {
+    const input: EngineInput = { ...BASE_INPUT, salesDaysCount: 3 };
+    const result = calculateWeeklyMetrics(input);
+    expect(result.dci).toBe("LOW");
+  });
+
+  it("returns LOW when purchase coverage is below 70%", () => {
+    // Add a second ingredient with no purchases → coverage = 1/2 = 50% < 70%
+    const input: EngineInput = {
+      ...BASE_INPUT,
+      ingredients: [
+        CHICKEN,
+        { id: "ing-2", name: "Avocado", baseUnit: "EACH", defaultYieldPct: 90, currentPriceAP: 5 },
+      ],
+      // ing-2 not purchased
+    };
+    const result = calculateWeeklyMetrics(input);
+    expect(result.dci).toBe("LOW");
+    expect(result.dciPurchaseCoverage).toBe(50);
+  });
+
+  it("includes reason strings in dciReasons when data is incomplete", () => {
+    const input: EngineInput = { ...BASE_INPUT, salesDaysCount: 4 };
+    const result = calculateWeeklyMetrics(input);
+    expect(result.dciReasons.length).toBeGreaterThan(0);
+  });
+});
+
+// ─── Recipe Coverage + Flags ─────────────────────────────────────────────────
+
+describe("calculateWeeklyMetrics — recipe coverage and waste", () => {
+  it("reports 100% recipe coverage when all revenue is mapped", () => {
+    const result = calculateWeeklyMetrics(BASE_INPUT);
+    expect(result.recipeCoveragePct).toBe(100);
+  });
+
+  it("flags waste when purchased quantity exceeds theoretical by > 8%", () => {
+    // 15 purchased, 12.5 theoretical → 16.7% waste → flagged
+    const result = calculateWeeklyMetrics(BASE_INPUT);
+    expect(result.wasteFlags).toHaveLength(1);
+    expect(result.wasteFlags[0].ingredientName).toBe("Chicken");
+    expect(result.wasteFlags[0].wastePct).toBeCloseTo(16.67, 1);
+    expect(result.wasteFlags[0].estimatedWasteAud).toBe(50); // 2.5 × $20
+  });
+
+  it("does not flag waste when difference is within 8% threshold", () => {
+    const input: EngineInput = {
+      ...BASE_INPUT,
+      purchaseLines: [
+        // 12.5 KG theoretical, 13 KG purchased → 3.8% waste → no flag
+        { ingredientId: "ing-1", baseQuantity: 13, baseUnitCost: 20, totalCost: 260 },
+      ],
+    };
+    const result = calculateWeeklyMetrics(input);
+    expect(result.wasteFlags).toHaveLength(0);
+  });
+
+  it("generates a topMarginDrop alert when ingredient variance exceeds $50", () => {
+    const result = calculateWeeklyMetrics(BASE_INPUT);
+    expect(result.topMarginDrops).toHaveLength(1);
+    expect(result.topMarginDrops[0].weeklyImpactAud).toBe(80);
+    expect(result.topMarginDrops[0].ingredientName).toBe("Chicken");
+  });
+
+  it("generates a win when ingredient cost is $20+ under theoretical", () => {
+    const input: EngineInput = {
+      ...BASE_INPUT,
+      purchaseLines: [
+        // 8 KG purchased at $18, theoretical = 12.5 × $20 = $250
+        // varianceIng = 144 − 250 = −$106 < −$20 threshold → win
+        { ingredientId: "ing-1", baseQuantity: 8, baseUnitCost: 18, totalCost: 144 },
+      ],
+    };
+    const result = calculateWeeklyMetrics(input);
+    expect(result.wins).toHaveLength(1);
+    expect(result.wins[0].metric).toContain("Chicken");
+  });
+});
+
+// ─── Guardrails ───────────────────────────────────────────────────────────────
+
+describe("calculateWeeklyMetrics — guardrails", () => {
+  it("G1: throws ABORT_SALES when sales revenue is zero", () => {
+    const input: EngineInput = {
+      ...BASE_INPUT,
+      salesLines: [{ ...BASE_INPUT.salesLines[0], revenue: 0 }],
+    };
+    let caught: unknown;
+    try { calculateWeeklyMetrics(input); } catch (e) { caught = e; }
+    expect(caught).toBeInstanceOf(EngineGuardrailError);
+    expect((caught as EngineGuardrailError).code).toBe("ABORT_SALES");
+  });
+
+  it("G2: throws ABORT_RECIPE_COVERAGE when no sales lines have recipe mappings", () => {
+    // 0% coverage: all sales lines have empty recipeIngredients
+    const input: EngineInput = {
+      ...BASE_INPUT,
+      salesLines: [{ ...BASE_INPUT.salesLines[0], recipeIngredients: [] }],
+    };
+    let caught: unknown;
+    try { calculateWeeklyMetrics(input); } catch (e) { caught = e; }
+    expect(caught).toBeInstanceOf(EngineGuardrailError);
+    expect((caught as EngineGuardrailError).code).toBe("ABORT_RECIPE_COVERAGE");
+  });
+
+  it("G3: forces DCI to LOW when recipe coverage is 30–59%", () => {
+    // Mapped: $500 (with recipes), unmapped: $500 (no recipes) → 50% coverage → LOW
+    const input: EngineInput = {
+      ...BASE_INPUT,
+      salesLines: [
+        { ...BASE_INPUT.salesLines[0], revenue: 500 },
+        { date: "2026-03-03", posItemId: "pos-2", quantity: 50, revenue: 500, recipeIngredients: [] },
+      ],
+    };
+    const result = calculateWeeklyMetrics(input);
+    expect(result.dci).toBe("LOW");
+    expect(result.recipeCoveragePct).toBe(50);
+  });
+
+  it("G4: adds a dciReason warning when recipe coverage is 60–79%", () => {
+    // Mapped: $700 (with recipes), unmapped: $300 (no recipes) → 70% coverage → WARNING
+    const input: EngineInput = {
+      ...BASE_INPUT,
+      salesLines: [
+        { ...BASE_INPUT.salesLines[0], revenue: 700 },
+        { date: "2026-03-03", posItemId: "pos-2", quantity: 30, revenue: 300, recipeIngredients: [] },
+      ],
+    };
+    const result = calculateWeeklyMetrics(input);
+    expect(result.recipeCoveragePct).toBe(70);
+    expect(result.dciReasons.some((r) => r.includes("Recipe coverage"))).toBe(true);
+  });
+
+  it("G7: suppresses waste flags when purchase coverage is below 70%", () => {
+    // 2 ingredients, only chicken purchased → 50% < 70% → waste suppressed
+    const input: EngineInput = {
+      ...BASE_INPUT,
+      ingredients: [
+        CHICKEN,
+        { id: "ing-2", name: "Avocado", baseUnit: "EACH", defaultYieldPct: 90, currentPriceAP: 5 },
+      ],
+    };
+    const result = calculateWeeklyMetrics(input);
+    expect(result.wasteFlags).toHaveLength(0);
+  });
+});
+
+// ─── Edge Cases ───────────────────────────────────────────────────────────────
+
+describe("calculateWeeklyMetrics — edge cases", () => {
+  it("handles zero purchases (all zero food cost)", () => {
+    const input: EngineInput = { ...BASE_INPUT, purchaseLines: [] };
+    const result = calculateWeeklyMetrics(input);
+    expect(result.foodCostRealAud).toBe(0);
+    expect(result.foodCostRealPct).toBe(0);
+    expect(result.varianceAud).toBe(-250); // theoretical − 0 = under by $250
+    expect(result.varianceDirection).toBe("UNDER");
+    expect(result.wasteFlags).toHaveLength(0); // no purchases = coverage 0/1 = 0% < 70% → G7
+  });
+
+  it("handles recipeFactor less than 1 (combo item)", () => {
+    // recipeFactor = 0.5 → half a recipe per sale
+    const input: EngineInput = {
+      ...BASE_INPUT,
+      salesLines: [
+        {
+          ...BASE_INPUT.salesLines[0],
+          recipeIngredients: [
+            { ingredientId: "ing-1", quantityEP: 0.1, recipeFactor: 0.5, yieldPct: 80 },
+          ],
+        },
+      ],
+    };
+    // AP per serving = 0.1 × 0.5 / 0.8 = 0.0625; total = 6.25 KG
+    const result = calculateWeeklyMetrics(input);
+    expect(result.foodCostTheoreticalAud).toBe(125); // 6.25 × $20
+    expect(result.foodCostTheoreticalPct).toBe(12.5);
+  });
+
+  it("salesLineCount equals the number of sales line records", () => {
+    const result = calculateWeeklyMetrics(BASE_INPUT);
+    expect(result.salesLineCount).toBe(1);
+  });
+});

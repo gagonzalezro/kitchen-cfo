@@ -1,0 +1,339 @@
+// prisma/schema.prisma
+// Kitchen CFO AI-v2 — V1 Pilot (Neon Stack)
+// ===========================================
+// NOTA: El schema neon_auth (user, session, account) es
+// gestionado por Neon Auth. NO incluir aqui. NO migrar con Prisma.
+// Se puede consultar con SQL para JOINs.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+// — Enums —
+
+enum Unit {
+  KG
+  G
+  L
+  ML
+  EACH
+}
+
+enum SourceType {
+  CSV_UPLOAD
+  API
+  MANUAL
+}
+
+enum ReportStatus {
+  DRAFT
+  GENERATED
+  SENT
+  FAILED
+}
+
+enum DataConfidence {
+  HIGH
+  MEDIUM
+  LOW
+}
+
+// — Core Entities —
+
+model Restaurant {
+  id                  String    @id @default(cuid())
+  name                String
+  timezone            String    @default("Australia/Sydney")
+  currency            String    @default("AUD")
+  foodCostTargetPct   Decimal   @default(29.0)
+  concept             String?   // e.g. "Mexican casual", "Italian fine dining"
+  ownerEmail          String?   // for Owner Report email delivery
+  chefEmail           String?   // for Chef Report email delivery
+  targetCalibratedAt  DateTime? // last calibration of foodCostTargetPct
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
+
+  users              UserRestaurant[]
+  suppliers          Supplier[]
+  ingredients        Ingredient[]
+  recipes            Recipe[]
+  posItems           PosItem[]
+  salesBatches       SalesBatch[]
+  purchaseBatches    PurchaseBatch[]
+  weeklyReports      WeeklyReport[]
+  calibrationHistory CalibrationHistory[]
+}
+
+model User {
+  // id MUST match neon_auth.user.id (identity bridge)
+  id        String   @id @default(cuid())
+  email     String   @unique
+  name      String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  restaurants UserRestaurant[]
+}
+
+model UserRestaurant {
+  id           String   @id @default(cuid())
+  userId       String
+  restaurantId String
+  role         String   // FOUNDER_ADMIN | OWNER | CHEF
+  createdAt    DateTime @default(now())
+
+  user       User       @relation(fields: [userId], references: [id])
+  restaurant Restaurant @relation(fields: [restaurantId], references: [id])
+
+  @@unique([userId, restaurantId])
+}
+
+// — Suppliers —
+
+model Supplier {
+  id           String   @id @default(cuid())
+  restaurantId String
+  name         String
+  email        String?
+  leadTimeDays Int      @default(2)
+  createdAt    DateTime @default(now())
+
+  restaurant Restaurant    @relation(fields: [restaurantId], references: [id])
+  purchases  PurchaseBatch[]
+
+  @@index([restaurantId])
+}
+
+// — Ingredients —
+
+model Ingredient {
+  id              String   @id @default(cuid())
+  restaurantId    String
+  name            String
+  baseUnit        Unit
+  defaultYieldPct Decimal  @default(100.0)    // 1-100. e.g. 75 = 75%
+  currentPriceAP  Decimal  @default(0)        // AUD per baseUnit
+  priceUpdatedAt  DateTime @default(now())
+  isActive        Boolean  @default(true)
+  conversions     Json?                        // {"box": 5, "case": 10, "tray": 30}
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  restaurant    Restaurant         @relation(fields: [restaurantId], references: [id])
+  recipeLines   RecipeIngredient[]
+  purchaseLines PurchaseLine[]
+
+  @@unique([restaurantId, name])
+  @@index([restaurantId])
+  @@index([isActive])
+}
+
+// — Recipes —
+
+model Recipe {
+  id            String   @id @default(cuid())
+  restaurantId  String
+  name          String
+  yieldServings Int      @default(1) // portions per batch
+  isActive      Boolean  @default(true)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  restaurant  Restaurant         @relation(fields: [restaurantId], references: [id])
+  ingredients RecipeIngredient[]
+  posItems    PosItemRecipe[]
+  salesLines  SalesLineRecipe[]
+
+  @@index([restaurantId])
+}
+
+model RecipeIngredient {
+  id               String   @id @default(cuid())
+  recipeId         String
+  ingredientId     String
+  quantityEP       Decimal  // EP quantity per batch
+  yieldPctOverride Decimal? // null = use ingredient.defaultYieldPct
+
+  recipe     Recipe     @relation(fields: [recipeId], references: [id], onDelete: Cascade)
+  ingredient Ingredient @relation(fields: [ingredientId], references: [id])
+
+  @@unique([recipeId, ingredientId])
+}
+
+// — POS Mapping —
+
+model PosItem {
+  id           String  @id @default(cuid())
+  restaurantId String
+  posCode      String  // SKU/PLU from POS export
+  name         String
+  currentPrice Decimal @default(0) // selling price AUD
+
+  restaurant Restaurant      @relation(fields: [restaurantId], references: [id])
+  recipes    PosItemRecipe[]
+  salesLines SalesLine[]
+
+  @@unique([restaurantId, posCode])
+  @@index([restaurantId])
+}
+
+model PosItemRecipe {
+  id           String  @id @default(cuid())
+  posItemId    String
+  recipeId     String
+  recipeFactor Decimal @default(1.0) // for combos: 0.5 = half serve
+
+  posItem PosItem @relation(fields: [posItemId], references: [id])
+  recipe  Recipe  @relation(fields: [recipeId], references: [id])
+
+  @@unique([posItemId, recipeId])
+}
+
+// — Sales —
+
+model SalesBatch {
+  id           String     @id @default(cuid())
+  restaurantId String
+  weekStart    DateTime   @db.Date
+  weekEnd      DateTime   @db.Date
+  source       SourceType @default(CSV_UPLOAD)
+  importedAt   DateTime   @default(now())
+
+  restaurant Restaurant  @relation(fields: [restaurantId], references: [id])
+  lines      SalesLine[]
+
+  @@index([restaurantId])
+  @@index([weekStart, weekEnd])
+}
+
+model SalesLine {
+  id           String   @id @default(cuid())
+  salesBatchId String
+  posItemId    String
+  date         DateTime @db.Date
+  quantity     Int
+  revenue      Decimal  // AUD
+
+  salesBatch SalesBatch        @relation(fields: [salesBatchId], references: [id], onDelete: Cascade)
+  posItem    PosItem           @relation(fields: [posItemId], references: [id])
+  recipes    SalesLineRecipe[]
+
+  @@index([salesBatchId])
+}
+
+model SalesLineRecipe {
+  id          String  @id @default(cuid())
+  salesLineId String
+  recipeId    String
+  recipeUnits Decimal // qty * recipeFactor
+
+  salesLine SalesLine @relation(fields: [salesLineId], references: [id], onDelete: Cascade)
+  recipe    Recipe    @relation(fields: [recipeId], references: [id])
+}
+
+// — Purchases —
+
+model PurchaseBatch {
+  id           String   @id @default(cuid())
+  restaurantId String
+  supplierId   String
+  invoiceDate  DateTime @db.Date
+  invoiceRef   String?
+  importedAt   DateTime @default(now())
+
+  restaurant Restaurant     @relation(fields: [restaurantId], references: [id])
+  supplier   Supplier       @relation(fields: [supplierId], references: [id])
+  lines      PurchaseLine[]
+
+  @@index([restaurantId])
+}
+
+model PurchaseLine {
+  id              String   @id @default(cuid())
+  purchaseBatchId String
+  ingredientId    String
+  quantityAP      Decimal                            // as-purchased quantity (invoice unit)
+  unit            Unit
+  totalCost       Decimal                            // AUD
+  invoiceUnit     String?                            // raw: "box", "case", "tray", "kg"
+  invoiceUnitCost Decimal? @db.Decimal(10, 4)       // price per invoiceUnit
+  baseQuantity    Decimal  @default(0) @db.Decimal(10, 4)  // normalized to base unit
+  baseUnitCost    Decimal  @default(0) @db.Decimal(10, 4)  // AUD per base unit
+
+  purchaseBatch PurchaseBatch @relation(fields: [purchaseBatchId], references: [id], onDelete: Cascade)
+  ingredient    Ingredient    @relation(fields: [ingredientId], references: [id])
+
+  @@index([purchaseBatchId])
+}
+
+// — Reports —
+
+model WeeklyReport {
+  id               String         @id @default(cuid())
+  restaurantId     String
+  weekStart        DateTime       @db.Date
+  weekEnd          DateTime       @db.Date
+  metricsJson      Json           // WeeklyMetricsJSON - IMMUTABLE source of truth
+  narrativeOwner   String?        // Generated by Claude API
+  narrativeChef    String?        // Generated by Claude API
+  dataConfidence   DataConfidence @default(HIGH)
+  savingsEstimated Decimal        @default(0)
+  savingsRealized  Decimal?       // Manually entered post-review
+  status           ReportStatus   @default(DRAFT)
+  generatedAt      DateTime       @default(now())
+
+  restaurant Restaurant      @relation(fields: [restaurantId], references: [id])
+  disputes   DisputeLog[]
+  feedback   ReportFeedback[]
+
+  @@unique([restaurantId, weekStart])
+  @@index([restaurantId])
+  @@index([status])
+}
+
+// — Feedback (V1 scope: capture only) —
+
+model ReportFeedback {
+  id             String   @id @default(cuid())
+  weeklyReportId String
+  accuracyRating Int      // 1-5
+  comment        String?
+  createdAt      DateTime @default(now())
+
+  weeklyReport WeeklyReport @relation(fields: [weeklyReportId], references: [id])
+}
+
+// — Disputes & Calibration (schema integrity, not exposed in V1 UI) —
+
+model DisputeLog {
+  id             String    @id @default(cuid())
+  weeklyReportId String
+  field          String    // e.g. "yield_pollo", "price_aguacate"
+  oldValue       String
+  newValue       String
+  reason         String
+  createdAt      DateTime  @default(now())
+  resolvedAt     DateTime?
+
+  weeklyReport WeeklyReport @relation(fields: [weeklyReportId], references: [id])
+}
+
+model CalibrationHistory {
+  id           String   @id @default(cuid())
+  restaurantId String
+  field        String   // e.g. "foodCostTargetPct", "yield_chicken"
+  oldValue     String
+  newValue     String
+  reason       String
+  changedAt    DateTime @default(now())
+
+  restaurant Restaurant @relation(fields: [restaurantId], references: [id])
+
+  @@index([restaurantId])
+}

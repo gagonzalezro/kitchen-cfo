@@ -1,0 +1,62 @@
+// src/services/email/sendReport.ts
+// Kitchen CFO AI-v2 — Email Delivery via Resend
+// Sprint 4 / Phase 6 implementation.
+// Retry 3x with exponential backoff.
+
+import { Resend } from "resend";
+import { ownerReportHtml } from "./templates/ownerReport";
+import { chefReportHtml } from "./templates/chefReport";
+import type { WeeklyMetricsJSON } from "@/domain/types";
+
+function getResend() {
+  return new Resend(process.env.RESEND_API_KEY!);
+}
+const FROM_EMAIL = process.env.RESEND_FROM_EMAIL ?? "reports@kitchencfo.app";
+
+async function sendWithRetry(
+  fn: () => Promise<void>,
+  maxAttempts = 3
+): Promise<void> {
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    try {
+      await fn();
+      return;
+    } catch (err) {
+      if (attempt === maxAttempts) throw err;
+      // Exponential backoff: 1s, 2s, 4s
+      await new Promise((r) => setTimeout(r, 1000 * Math.pow(2, attempt - 1)));
+    }
+  }
+}
+
+export async function sendOwnerReport(
+  metrics: WeeklyMetricsJSON,
+  narrative: string,
+  toEmail: string
+): Promise<void> {
+  const resend = getResend();
+  await sendWithRetry(async () => {
+    await resend.emails.send({
+      from: FROM_EMAIL,
+      to: toEmail,
+      subject: `Kitchen CFO | Weekly Report | ${metrics.restaurant} | ${metrics.weekStart} – ${metrics.weekEnd}`,
+      html: ownerReportHtml(metrics, narrative),
+    });
+  });
+}
+
+export async function sendChefReport(
+  metrics: WeeklyMetricsJSON,
+  narrative: string,
+  toEmail: string
+): Promise<void> {
+  const resend = getResend();
+  await sendWithRetry(async () => {
+    await resend.emails.send({
+      from: FROM_EMAIL,
+      to: toEmail,
+      subject: `Kitchen CFO | Chef Briefing | ${metrics.weekStart} – ${metrics.weekEnd}`,
+      html: chefReportHtml(metrics, narrative),
+    });
+  });
+}

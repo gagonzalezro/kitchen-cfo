@@ -1,0 +1,113 @@
+// src/domain/types.ts
+// Kitchen CFO AI-v2 — WeeklyMetricsJSON Contract
+// This is the contract between Domain Engine and Claude API.
+// Domain Engine PRODUCES this. Claude API RECEIVES this.
+// WeeklyReport.metricsJson STORES this (immutable).
+
+export interface WeeklyMetricsJSON {
+  // — Metadata —
+  restaurant: string;
+  restaurantId: string;
+  weekStart: string;    // ISO date YYYY-MM-DD
+  weekEnd: string;      // ISO date YYYY-MM-DD
+  currency: "AUD";
+  generatedAt: string;  // ISO datetime
+
+  // — Revenue —
+  salesTotal: number;      // AUD, 2 decimals
+  salesDaysCount: number;  // 1-7, days with data
+  salesLineCount: number;  // total line items
+
+  // — Food Cost —
+  foodCostTheoreticalAud: number;
+  foodCostTheoreticalPct: number;
+  foodCostRealAud: number;
+  foodCostRealPct: number;
+  foodCostTargetPct: number;
+
+  // — Variance —
+  variancePct: number;     // real - theoretical (positive = loss)
+  varianceAud: number;     // real - theoretical in AUD
+  varianceDirection: "OVER" | "UNDER" | "ON_TARGET";
+
+  // — Waste Estimation —
+  totalPurchasesAP_kg: number;
+  totalTheoreticalAP_kg: number;
+  totalWaste_kg: number;
+  totalWastePct: number;
+  totalWasteAud: number;
+
+  // — Savings —
+  weeklyTargetPct: number;
+  potentialSavingsAud: number;
+
+  // — Data Confidence Index —
+  dci: "HIGH" | "MEDIUM" | "LOW";
+  dciReasons: string[];
+  dciSalesCoverage: number;    // days/7 * 100
+  dciPurchaseCoverage: number; // purchased ingredients / total active * 100
+
+  // — Recipe Coverage —
+  recipeCoveragePct: number;   // mappedRevenue / totalRevenue * 100
+
+  // — Top Alerts (sorted by impact AUD desc) —
+  topMarginDrops: MarginDropAlert[];
+  wasteFlags: WasteAlert[];
+
+  // — Wins —
+  wins: WinMetric[];
+
+  // — Per-Ingredient Breakdown —
+  ingredientBreakdown: IngredientMetric[];
+}
+
+export interface MarginDropAlert {
+  ingredientName: string;
+  ingredientId: string;
+  priceAPPrevious: number;
+  priceAPCurrent: number;
+  priceChangePct: number;
+  marginPrevPct: number;
+  marginCurrPct: number;
+  weeklyImpactAud: number;
+}
+
+export interface WasteAlert {
+  ingredientName: string;
+  ingredientId: string;
+  purchasedAP_kg: number;
+  theoreticalAP_kg: number;
+  differenceKg: number;
+  wastePct: number;
+  estimatedWasteAud: number;
+}
+
+export interface WinMetric {
+  metric: string;
+  impactAud?: number;
+}
+
+export interface IngredientMetric {
+  ingredientName: string;
+  ingredientId: string;
+  baseUnit: "KG" | "G" | "L" | "ML" | "EACH";
+  currentPriceAP: number;
+  yieldPct: number;
+  theoreticalConsumptionAP: number;
+  actualPurchasedAP: number;
+  differenceAP: number;
+  costTheoreticalAud: number;
+  costActualAud: number;
+  varianceAud: number;
+}
+
+// — DCI Calculation Rules —
+// HIGH:   salesDaysCount >= 7 AND dciPurchaseCoverage >= 90
+// MEDIUM: salesDaysCount >= 5 AND dciPurchaseCoverage >= 70
+// LOW:    salesDaysCount < 5 OR dciPurchaseCoverage < 70
+
+// — Recipe Coverage Rules —
+// ABORT   (<30%): Engine does not run. Report blocked.
+// LOW   (30-59%): DCI forced to LOW. Partial report.
+// WARNING (60-79%): Warning added. Engine runs normally.
+// NORMAL  (>=80%): No warnings.
