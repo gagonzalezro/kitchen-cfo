@@ -1,27 +1,15 @@
 // src/lib/auth.ts
-// Kitchen CFO AI-v2 — Neon Auth (Better Auth) Server SDK
-// V1: Founder-only access. Cookie-based sessions.
-//
-// SETUP REQUIRED: Configure Neon Auth in Neon Console.
-// Set BETTER_AUTH_SECRET and NEON_AUTH_BASE_URL in .env.local
-// See: Addendum Técnico Neon §2.4
+// Kitchen CFO AI-v2 — Neon Auth Server SDK
+// Managed Better Auth via Neon. Users stored in neon_auth schema.
+// NEON_AUTH_BASE_URL = Auth URL from Neon Console → Auth → Configuration
 
-import { betterAuth } from "better-auth";
-import { prismaAdapter } from "better-auth/adapters/prisma";
-import { prisma } from "@/lib/db";
+import { createNeonAuth } from "@neondatabase/auth/next/server";
 
-export const auth = betterAuth({
-  database: prismaAdapter(prisma, {
-    provider: "postgresql",
-  }),
-  emailAndPassword: {
-    enabled: true,
+export const auth = createNeonAuth({
+  baseUrl: process.env.NEON_AUTH_BASE_URL!,
+  cookies: {
+    secret: process.env.NEON_AUTH_COOKIE_SECRET!,
   },
-  secret: process.env.BETTER_AUTH_SECRET!,
-  baseURL: process.env.NEON_AUTH_BASE_URL ?? process.env.NEXT_PUBLIC_APP_URL ?? "http://localhost:3000",
-  trustedOrigins: [
-    process.env.NEXT_PUBLIC_APP_URL ?? "http://localhost:3000",
-  ],
 });
 
-export type Session = typeof auth.$Infer.Session;
+export type Session = Awaited<ReturnType<typeof auth.getSession>>["data"];

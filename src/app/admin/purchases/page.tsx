@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { useSession } from "@/lib/auth-client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -41,6 +42,7 @@ interface PurchaseLine {
 }
 
 export default function PurchasesPage() {
+  const session = useSession();
   const [batches, setBatches] = useState<PurchaseBatch[]>([]);
   const [ingredients, setIngredients] = useState<Ingredient[]>([]);
   const [suppliers, setSuppliers] = useState<Supplier[]>([]);
@@ -67,7 +69,9 @@ export default function PurchasesPage() {
     setLoading(false);
   }
 
-  useEffect(() => { load(); }, []);
+  useEffect(() => {
+    if (!session.isPending && session.data) load();
+  }, [session.isPending, session.data]);
 
   async function handleSubmit() {
     setSaving(true);

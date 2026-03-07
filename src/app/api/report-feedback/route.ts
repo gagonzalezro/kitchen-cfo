@@ -15,7 +15,7 @@ const FeedbackSchema = z.object({
 
 export async function POST(request: NextRequest) {
   try {
-    const { restaurantId } = await requireTenantRestaurantId(request);
+    const { restaurantId } = await requireTenantRestaurantId();
 
     const body = await request.json();
     const parsed = FeedbackSchema.safeParse(body);

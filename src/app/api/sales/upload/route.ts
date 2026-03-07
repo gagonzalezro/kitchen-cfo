@@ -25,7 +25,7 @@ const UploadQuerySchema = z.object({
 
 export async function POST(request: NextRequest) {
   try {
-    const { restaurantId } = await requireTenantRestaurantId(request);
+    const { restaurantId } = await requireTenantRestaurantId();
 
     // Parse weekStart/weekEnd from query params
     const { searchParams } = new URL(request.url);

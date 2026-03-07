@@ -349,6 +349,50 @@ export function calculateWeeklyMetrics(input: EngineInput): WeeklyMetricsJSON {
     recoverableMargin.totalRecoverableAud
   );
 
+  // ─── WoW Trend (steps 12-13) ───
+  let wowSalesChangePct: number | undefined;
+  let wowFoodCostPtChange: number | undefined;
+  let wowVarianceAudChange: number | undefined;
+
+  const prev = input.previousReport;
+  if (prev) {
+    const prevSales = new Decimal(prev.salesTotal);
+    if (!prevSales.isZero()) {
+      wowSalesChangePct = salesTotal
+        .minus(prevSales)
+        .div(prevSales)
+        .mul(100)
+        .toDecimalPlaces(1)
+        .toNumber();
+    }
+    wowFoodCostPtChange = foodCostRealPct
+      .minus(prev.foodCostRealPct)
+      .toDecimalPlaces(1)
+      .toNumber();
+    wowVarianceAudChange = varianceAud
+      .minus(prev.varianceAud)
+      .toDecimalPlaces(2)
+      .toNumber();
+  }
+
+  // ─── suggestedChefActions (max 3, from engine findings) ───
+  const suggestedChefActions: string[] = [];
+  const coveredInActions = new Set<string>();
+
+  for (const flag of topWaste.slice(0, 2)) {
+    suggestedChefActions.push(
+      `Check ${flag.ingredientName} prep quantities — ${flag.wastePct.toFixed(1)}% above recipe target.`
+    );
+    coveredInActions.add(flag.ingredientId);
+  }
+  for (const drop of topDrops.slice(0, 1)) {
+    if (!coveredInActions.has(drop.ingredientId)) {
+      suggestedChefActions.push(
+        `Review ${drop.ingredientName} supplier pricing — AUD $${drop.weeklyImpactAud.toFixed(2)} weekly impact.`
+      );
+    }
+  }
+
   // ─── Assemble ───
   return {
     restaurant: restaurant.name,
@@ -391,6 +435,12 @@ export function calculateWeeklyMetrics(input: EngineInput): WeeklyMetricsJSON {
     dciPurchaseCoverage: dciResult.purchaseCoverage,
 
     recipeCoveragePct: coverageResult.recipeCoveragePct,
+
+    wowSalesChangePct,
+    wowFoodCostPtChange,
+    wowVarianceAudChange,
+
+    suggestedChefActions,
 
     topMarginDrops: topDrops,
     wasteFlags: topWaste,

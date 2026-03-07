@@ -7,7 +7,7 @@ import { requireTenantRestaurantId, handleTenantError } from "@/lib/tenant";
 
 export async function GET(request: NextRequest) {
   try {
-    const { restaurantId } = await requireTenantRestaurantId(request);
+    const { restaurantId } = await requireTenantRestaurantId();
 
     const report = await prisma.weeklyReport.findFirst({
       where: {

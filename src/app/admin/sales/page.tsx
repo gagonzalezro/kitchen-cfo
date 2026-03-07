@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { useSession } from "@/lib/auth-client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -23,6 +24,7 @@ interface SalesBatch {
 }
 
 export default function SalesPage() {
+  const session = useSession();
   const [batches, setBatches] = useState<SalesBatch[]>([]);
   const [loading, setLoading] = useState(true);
   const [weekStart, setWeekStart] = useState("");
@@ -38,7 +40,9 @@ export default function SalesPage() {
     setLoading(false);
   }
 
-  useEffect(() => { load(); }, []);
+  useEffect(() => {
+    if (!session.isPending && session.data) load();
+  }, [session.isPending, session.data]);
 
   async function handleUpload() {
     if (!file || !weekStart || !weekEnd) {

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { useSession } from "@/lib/auth-client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -37,6 +38,7 @@ const DCI_COLORS: Record<string, "default" | "secondary" | "destructive" | "outl
 };
 
 export default function ReportsPage() {
+  const session = useSession();
   const [reports, setReports] = useState<Report[]>([]);
   const [loading, setLoading] = useState(true);
   const [weekStart, setWeekStart] = useState("");
@@ -56,7 +58,9 @@ export default function ReportsPage() {
     setLoading(false);
   }
 
-  useEffect(() => { load(); }, []);
+  useEffect(() => {
+    if (!session.isPending && session.data) load();
+  }, [session.isPending, session.data]);
 
   async function handleGenerate() {
     if (!weekStart || !weekEnd) {

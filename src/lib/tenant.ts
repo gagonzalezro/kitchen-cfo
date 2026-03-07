@@ -5,7 +5,7 @@
 
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db";
-import { NextRequest, NextResponse } from "next/server";
+import { NextResponse } from "next/server";
 
 export class TenantError extends Error {
   public status: number;
@@ -21,15 +21,23 @@ export class TenantError extends Error {
  * V1: founder has exactly one restaurant. This function enforces that.
  *
  * Usage in API routes:
- *   const { restaurantId, userId } = await requireTenantRestaurantId(request);
+ *   const { restaurantId, userId } = await requireTenantRestaurantId();
  *
  * Throws TenantError (401/403) if not authenticated or no restaurant found.
  */
-export async function requireTenantRestaurantId(request: NextRequest): Promise<{
+export async function requireTenantRestaurantId(): Promise<{
   restaurantId: string;
   userId: string;
 }> {
-  const session = await auth.api.getSession({ headers: request.headers });
+  // Try cached session first (fast path)
+  let session = (await auth.getSession()).data;
+
+  // If cache miss/stale, bypass cookie cache and validate against remote
+  if (!session?.user?.id) {
+    session = (
+      await auth.getSession({ query: { disableCookieCache: "true" } })
+    ).data;
+  }
 
   if (!session?.user?.id) {
     throw new TenantError("Not authenticated", 401);

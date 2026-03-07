@@ -2,7 +2,7 @@
 // Kitchen CFO AI-v2 — Fonda Mexican Seed Data
 // Run: npx prisma db seed
 
-import { PrismaClient } from "@/generated/prisma";
+import { PrismaClient } from "@prisma/client";
 import { PrismaNeon } from "@prisma/adapter-neon";
 
 const adapter = new PrismaNeon({ connectionString: process.env.DATABASE_URL! });

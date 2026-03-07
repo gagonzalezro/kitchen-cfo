@@ -57,6 +57,14 @@ export interface WeeklyMetricsJSON {
   // — Wins —
   wins: WinMetric[];
 
+  // — Week-over-Week Trend (absent for first-ever report) —
+  wowSalesChangePct?: number;    // % change in revenue vs prior week
+  wowFoodCostPtChange?: number;  // percentage point change in real FC%
+  wowVarianceAudChange?: number; // AUD change in variance vs prior week
+
+  // — Chef Action Items (max 3, derived from engine findings) —
+  suggestedChefActions: string[];
+
   // — Per-Ingredient Breakdown —
   ingredientBreakdown: IngredientMetric[];
 }

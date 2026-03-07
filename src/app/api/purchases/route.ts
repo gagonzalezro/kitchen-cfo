@@ -14,7 +14,7 @@ import { Decimal } from "decimal.js";
 
 export async function GET(request: NextRequest) {
   try {
-    const { restaurantId } = await requireTenantRestaurantId(request);
+    const { restaurantId } = await requireTenantRestaurantId();
 
     const batches = await prisma.purchaseBatch.findMany({
       where: { restaurantId },
@@ -33,7 +33,7 @@ export async function GET(request: NextRequest) {
 
 export async function POST(request: NextRequest) {
   try {
-    const { restaurantId } = await requireTenantRestaurantId(request);
+    const { restaurantId } = await requireTenantRestaurantId();
 
     const body = await request.json();
     const parsed = CreatePurchaseBatchSchema.safeParse(body);

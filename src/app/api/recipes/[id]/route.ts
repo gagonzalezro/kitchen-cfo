@@ -11,7 +11,7 @@ export async function PUT(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    const { restaurantId } = await requireTenantRestaurantId(request);
+    const { restaurantId } = await requireTenantRestaurantId();
     const { id } = await params;
 
     const existing = await prisma.recipe.findFirst({

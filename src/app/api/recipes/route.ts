@@ -10,7 +10,7 @@ import { Decimal } from "decimal.js";
 
 export async function GET(request: NextRequest) {
   try {
-    const { restaurantId } = await requireTenantRestaurantId(request);
+    const { restaurantId } = await requireTenantRestaurantId();
 
     const recipes = await prisma.recipe.findMany({
       where: { restaurantId, isActive: true },
@@ -54,7 +54,7 @@ export async function GET(request: NextRequest) {
 
 export async function POST(request: NextRequest) {
   try {
-    const { restaurantId } = await requireTenantRestaurantId(request);
+    const { restaurantId } = await requireTenantRestaurantId();
 
     const body = await request.json();
     const parsed = CreateRecipeSchema.safeParse(body);

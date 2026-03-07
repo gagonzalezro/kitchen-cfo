@@ -1,11 +1,11 @@
 // src/lib/auth-client.ts
-// Kitchen CFO AI-v2 — Neon Auth (Better Auth) Client SDK
-// Used in browser/client components for sign-in/sign-out.
+// Kitchen CFO AI-v2 — Neon Auth Client SDK
+// Used in browser/client components for sign-in/sign-out/session.
 
-import { createAuthClient } from "better-auth/react";
+"use client";
 
-export const authClient = createAuthClient({
-  baseURL: process.env.NEXT_PUBLIC_APP_URL ?? "http://localhost:3000",
-});
+import { createAuthClient } from "@neondatabase/auth/next";
+
+export const authClient = createAuthClient();
 
 export const { signIn, signOut, useSession } = authClient;

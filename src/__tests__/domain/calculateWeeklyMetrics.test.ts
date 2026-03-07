@@ -307,3 +307,64 @@ describe("calculateWeeklyMetrics — edge cases", () => {
     expect(result.salesLineCount).toBe(1);
   });
 });
+
+// ─── WoW Trend ────────────────────────────────────────────────────────────────
+
+describe("calculateWeeklyMetrics — WoW trend", () => {
+  it("wow fields are undefined when no previousReport", () => {
+    const result = calculateWeeklyMetrics(BASE_INPUT);
+    expect(result.wowSalesChangePct).toBeUndefined();
+    expect(result.wowFoodCostPtChange).toBeUndefined();
+    expect(result.wowVarianceAudChange).toBeUndefined();
+  });
+
+  it("calculates wow fields correctly when previousReport is provided", () => {
+    // current: sales=1000, FC%=33, variance=80
+    // previous: sales=800, FC%=30, variance=40
+    // wowSalesChangePct = (1000-800)/800×100 = +25%
+    // wowFoodCostPtChange = 33 - 30 = +3 pts
+    // wowVarianceAudChange = 80 - 40 = +40
+    const input: EngineInput = {
+      ...BASE_INPUT,
+      previousReport: { salesTotal: 800, foodCostRealPct: 30, varianceAud: 40 },
+    };
+    const result = calculateWeeklyMetrics(input);
+    expect(result.wowSalesChangePct).toBeCloseTo(25, 1);
+    expect(result.wowFoodCostPtChange).toBeCloseTo(3, 1);
+    expect(result.wowVarianceAudChange).toBeCloseTo(40, 1);
+  });
+});
+
+// ─── suggestedChefActions ─────────────────────────────────────────────────────
+
+describe("calculateWeeklyMetrics — suggestedChefActions", () => {
+  it("always returns an array", () => {
+    const result = calculateWeeklyMetrics(BASE_INPUT);
+    expect(Array.isArray(result.suggestedChefActions)).toBe(true);
+  });
+
+  it("includes action mentioning flagged ingredient when waste flag exists", () => {
+    // BASE_INPUT: Chicken has 16.7% waste → should appear in actions
+    const result = calculateWeeklyMetrics(BASE_INPUT);
+    expect(result.suggestedChefActions.some((a) => a.includes("Chicken"))).toBe(true);
+  });
+
+  it("returns no more than 3 actions", () => {
+    const result = calculateWeeklyMetrics(BASE_INPUT);
+    expect(result.suggestedChefActions.length).toBeLessThanOrEqual(3);
+  });
+
+  it("returns empty array for clean ON_TARGET week with no flags", () => {
+    // 13 KG purchased vs 12.5 theoretical → 3.8% waste → no flag; variance $10 → ON_TARGET
+    const input: EngineInput = {
+      ...BASE_INPUT,
+      purchaseLines: [
+        { ingredientId: "ing-1", baseQuantity: 13, baseUnitCost: 20, totalCost: 260 },
+      ],
+    };
+    const result = calculateWeeklyMetrics(input);
+    expect(result.wasteFlags).toHaveLength(0);
+    expect(result.topMarginDrops).toHaveLength(0);
+    expect(result.suggestedChefActions).toHaveLength(0);
+  });
+});

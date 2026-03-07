@@ -9,7 +9,7 @@ import { CreateIngredientSchema } from "@/domain/schemas/ingredients";
 
 export async function GET(request: NextRequest) {
   try {
-    const { restaurantId } = await requireTenantRestaurantId(request);
+    const { restaurantId } = await requireTenantRestaurantId();
 
     const ingredients = await prisma.ingredient.findMany({
       where: { restaurantId, isActive: true },
@@ -24,7 +24,7 @@ export async function GET(request: NextRequest) {
 
 export async function POST(request: NextRequest) {
   try {
-    const { restaurantId } = await requireTenantRestaurantId(request);
+    const { restaurantId } = await requireTenantRestaurantId();
 
     const body = await request.json();
     const parsed = CreateIngredientSchema.safeParse(body);

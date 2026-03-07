@@ -19,6 +19,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
+import { useSession } from "@/lib/auth-client";
 
 interface Ingredient {
   id: string;
@@ -32,6 +33,7 @@ interface Ingredient {
 const UNITS = ["KG", "G", "L", "ML", "EACH"];
 
 export default function IngredientsPage() {
+  const session = useSession();
   const [ingredients, setIngredients] = useState<Ingredient[]>([]);
   const [loading, setLoading] = useState(true);
   const [open, setOpen] = useState(false);
@@ -53,7 +55,12 @@ export default function IngredientsPage() {
     setLoading(false);
   }
 
-  useEffect(() => { load(); }, []);
+  // Wait for session to be established before fetching (handles OAuth verifier race)
+  useEffect(() => {
+    if (!session.isPending && session.data) {
+      load();
+    }
+  }, [session.isPending, session.data]);
 
   function openCreate() {
     setEditing(null);

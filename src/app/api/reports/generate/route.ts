@@ -18,7 +18,7 @@ import type { WeeklyMetricsJSON } from "@/domain/types";
 export async function POST(request: NextRequest) {
   try {
     // ── Step 1: Auth ──
-    const { restaurantId } = await requireTenantRestaurantId(request);
+    const { restaurantId } = await requireTenantRestaurantId();
 
     const body = await request.json();
     const parsed = GenerateReportSchema.safeParse(body);

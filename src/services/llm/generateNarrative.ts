@@ -1,41 +1,33 @@
 // src/services/llm/generateNarrative.ts
-// Kitchen CFO AI-v2 — Claude API Narrative Generator
-// Model: claude-sonnet-4-5-20250929 (FROZEN decision D4)
-// Claude failure is NON-FATAL. Caller must handle the error.
+// Kitchen CFO AI-v2 — Narrative Router
+// Reads NARRATIVE_MODE env var (default: "deterministic").
+// "claude" mode attempts Claude API and falls back to deterministic on any error.
+// Claude activation requires gates G1-G5 in TODO.md.
 
-import Anthropic from "@anthropic-ai/sdk";
-import {
-  OWNER_SYSTEM_PROMPT,
-  OWNER_USER_PROMPT,
-  CHEF_SYSTEM_PROMPT,
-  CHEF_USER_PROMPT,
-} from "./prompts";
 import type { WeeklyMetricsJSON } from "@/domain/types";
-
-const client = new Anthropic({
-  apiKey: process.env.ANTHROPIC_API_KEY!,
-});
+import {
+  generateOwnerNarrative,
+  generateChefNarrative,
+} from "./generateNarrative.deterministic";
 
 export async function generateNarrative(
   metrics: WeeklyMetricsJSON,
   type: "owner" | "chef"
 ): Promise<string> {
-  const sys = type === "owner" ? OWNER_SYSTEM_PROMPT : CHEF_SYSTEM_PROMPT;
-  const usr =
-    type === "owner"
-      ? OWNER_USER_PROMPT(JSON.stringify(metrics, null, 2))
-      : CHEF_USER_PROMPT(JSON.stringify(metrics, null, 2));
+  const mode = process.env.NARRATIVE_MODE ?? "deterministic";
 
-  const response = await client.messages.create({
-    model: "claude-sonnet-4-5-20250929",
-    max_tokens: 500,
-    system: sys,
-    messages: [{ role: "user", content: usr }],
-  });
-
-  const block = response.content.find((b) => b.type === "text");
-  if (!block || block.type !== "text") {
-    throw new Error("Claude API returned no text content");
+  if (mode === "claude") {
+    try {
+      const { generateNarrativeClaude } = await import(
+        "./generateNarrative.claude"
+      );
+      return await generateNarrativeClaude(metrics, type);
+    } catch {
+      // Non-fatal: fall through to deterministic
+    }
   }
-  return block.text;
+
+  return type === "owner"
+    ? generateOwnerNarrative(metrics)
+    : generateChefNarrative(metrics);
 }
