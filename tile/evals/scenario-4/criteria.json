@@ -1,0 +1,27 @@
+{
+  "context": "Evaluates correct implementation of waste flag detection and the G7 suppression guardrail. The candidate must compute waste percentage correctly, apply the 8% threshold, implement the coverage-based suppression, and return properly shaped WasteAlert objects.",
+  "type": "weighted_checklist",
+  "capability_tested": "Waste Flag Detection and Suppression (G7)",
+  "checklist": [
+    {
+      "name": "Waste percentage formula",
+      "description": "wastePct = (purchasedAP - theoreticalAP) / purchasedAP × 100. Only computed when purchasedAP > 0.",
+      "max_score": 25
+    },
+    {
+      "name": "8% threshold",
+      "description": "Flags are raised only when wastePct > 8 (strictly greater than). Ingredients at or below 8% produce no flag.",
+      "max_score": 20
+    },
+    {
+      "name": "G7 suppression",
+      "description": "All waste flags are suppressed (wasteFlags is empty) when purchase coverage is below 70% (purchasedIngredientCount / totalIngredients < 0.70).",
+      "max_score": 30
+    },
+    {
+      "name": "WasteAlert shape",
+      "description": "Each flag includes: ingredientName, ingredientId, purchasedAP_kg, theoreticalAP_kg, differenceKg, wastePct, estimatedWasteAud. Sorted by estimatedWasteAud descending.",
+      "max_score": 25
+    }
+  ]
+}

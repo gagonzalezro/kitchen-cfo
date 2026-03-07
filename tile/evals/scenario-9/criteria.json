@@ -1,0 +1,27 @@
+{
+  "context": "Evaluates correct implementation of buildDecomposition. The candidate must correctly merge expected ingredient consumption with actual purchases, handle missing purchases (zero actual values), include orphan purchases with zero expected values, and compute actual unit price correctly.",
+  "type": "weighted_checklist",
+  "capability_tested": "Build Decomposition Glue Layer",
+  "checklist": [
+    {
+      "name": "Expected-actual merge",
+      "description": "For each expected ingredient, finds matching actual purchase by ingredientId. Populates actualQuantity, actualUnitPrice (totalCost/qty to 4dp), and actualTotalCost from the purchase.",
+      "max_score": 30
+    },
+    {
+      "name": "Missing purchase handling",
+      "description": "When no purchase exists for an expected ingredient, sets actualQuantity=0, actualUnitPrice=0, actualTotalCost=0. Does not omit the ingredient from output.",
+      "max_score": 25
+    },
+    {
+      "name": "Orphan purchase handling",
+      "description": "Purchases not matching any expected ingredient are included with expectedQuantity=0, expectedUnitPrice=0, and ingredientName set to a placeholder string containing the ID.",
+      "max_score": 25
+    },
+    {
+      "name": "Output completeness",
+      "description": "All required fields present: ingredientId, ingredientName, baseUnit, expectedQuantity, expectedUnitPrice, actualQuantity, actualUnitPrice, actualTotalCost.",
+      "max_score": 20
+    }
+  ]
+}

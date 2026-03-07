@@ -1,0 +1,32 @@
+{
+  "context": "Evaluates correct DCI computation in the weekly metrics engine. The candidate must correctly implement the two-factor DCI rule (sales days and purchase coverage), compute the coverage percentages, and populate dciReasons with explanation strings when data falls below thresholds.",
+  "type": "weighted_checklist",
+  "capability_tested": "Data Confidence Index (DCI) Computation",
+  "checklist": [
+    {
+      "name": "HIGH DCI threshold",
+      "description": "Returns dci='HIGH' exactly when salesDays >= 7 AND purchaseCoverage >= 90%. Both conditions must be met simultaneously.",
+      "max_score": 20
+    },
+    {
+      "name": "MEDIUM DCI threshold",
+      "description": "Returns dci='MEDIUM' when salesDays >= 5 AND purchaseCoverage >= 70%, but fails the HIGH test.",
+      "max_score": 20
+    },
+    {
+      "name": "LOW DCI fallback",
+      "description": "Returns dci='LOW' when either condition fails for MEDIUM. Includes appropriate reason strings in dciReasons.",
+      "max_score": 20
+    },
+    {
+      "name": "Coverage percentage fields",
+      "description": "dciSalesCoverage = salesDaysCount / 7 × 100 (1 decimal). dciPurchaseCoverage = purchasedCount / totalIngredients × 100 (1 decimal).",
+      "max_score": 25
+    },
+    {
+      "name": "dciReasons population",
+      "description": "dciReasons is an array of human-readable explanation strings. Populated when data is incomplete; empty array for HIGH DCI.",
+      "max_score": 15
+    }
+  ]
+}

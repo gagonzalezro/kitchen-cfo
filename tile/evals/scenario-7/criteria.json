@@ -1,0 +1,32 @@
+{
+  "context": "Evaluates correct implementation of computeIngredientVarianceDecomposition. The candidate must implement the standard PV/UV formulas correctly, handle all three edge cases (zero actual qty, zero expected qty, zero expected price), and compute the unexplained residual and percentage changes.",
+  "type": "weighted_checklist",
+  "capability_tested": "Ingredient Variance Decomposition",
+  "checklist": [
+    {
+      "name": "Price variance formula",
+      "description": "priceVarianceAud = (actualUnitPrice - expectedUnitPrice) × actualQuantity. Positive = unfavourable, negative = favourable.",
+      "max_score": 20
+    },
+    {
+      "name": "Usage variance formula",
+      "description": "usageVarianceAud = (actualQuantity - expectedQuantity) × expectedUnitPrice. Positive = overconsumption, negative = under-consumption.",
+      "max_score": 20
+    },
+    {
+      "name": "Edge cases",
+      "description": "Zero actualQuantity → all zeros. Zero expectedQuantity → PV = actualTotalCost, UV = 0. Zero expectedUnitPrice → PV = 0, UV = actualTotalCost.",
+      "max_score": 30
+    },
+    {
+      "name": "Unexplained residual",
+      "description": "unexplainedAud = actualTotalCost - theoreticalCost - totalVariance. Should be approximately zero for clean data.",
+      "max_score": 15
+    },
+    {
+      "name": "Percentage changes",
+      "description": "priceChangePct and usageChangePct computed correctly. Both return 0 when the denominator (expectedUnitPrice or expectedQuantity) is zero.",
+      "max_score": 15
+    }
+  ]
+}

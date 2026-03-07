@@ -1,0 +1,32 @@
+{
+  "context": "Evaluates correct implementation of validateRecipeCoverage. The candidate must compute the coverage percentage correctly and classify it into exactly four status levels using the frozen thresholds (30%, 60%, 80%). The function must also handle the zero-revenue edge case.",
+  "type": "weighted_checklist",
+  "capability_tested": "Recipe Coverage Validation",
+  "checklist": [
+    {
+      "name": "Coverage percentage formula",
+      "description": "recipeCoveragePct = mappedRevenue / totalRevenue × 100, rounded to 1 decimal place.",
+      "max_score": 20
+    },
+    {
+      "name": "ABORT threshold",
+      "description": "Returns status='ABORT' when coverage < 30%. Also returns ABORT with reason when totalRevenue <= 0.",
+      "max_score": 20
+    },
+    {
+      "name": "LOW threshold",
+      "description": "Returns status='LOW' with a reason when coverage is between 30% (inclusive) and 60% (exclusive).",
+      "max_score": 20
+    },
+    {
+      "name": "WARNING threshold",
+      "description": "Returns status='WARNING' with a reason when coverage is between 60% (inclusive) and 80% (exclusive).",
+      "max_score": 20
+    },
+    {
+      "name": "NORMAL status and result shape",
+      "description": "Returns status='NORMAL' (no reason required) when coverage >= 80%. Result always includes recipeCoveragePct and status fields.",
+      "max_score": 20
+    }
+  ]
+}

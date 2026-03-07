@@ -1,0 +1,8 @@
+{
+  "name": "gagonzalezro/kitchen-cfo",
+  "version": "0.1.0",
+  "docs": "docs/index.md",
+  "describes": "pkg:npm/kitchen-cfo@0.1.0",
+  "summary": "Restaurant financial management SaaS that tracks food costs, waste, and variance, generates AI-powered weekly reports for restaurant owners and chefs.",
+  "private": true
+}

@@ -1,0 +1,32 @@
+{
+  "context": "Evaluates correct implementation of computeRecoverableMargin. The candidate must apply the correct recovery rates (80%/70%/50%), only apply them to positive variances (losses), and suppress waste recovery when purchaseCoverageIsLow is true.",
+  "type": "weighted_checklist",
+  "capability_tested": "Recoverable Margin Calculation",
+  "checklist": [
+    {
+      "name": "Price recovery rate",
+      "description": "recoverableFromPriceAud = max(0, totalPriceVarianceAud) × 0.80. Correctly uses 80% recovery rate.",
+      "max_score": 20
+    },
+    {
+      "name": "Usage recovery rate",
+      "description": "recoverableFromUsageAud = max(0, totalUsageVarianceAud) × 0.70. Correctly uses 70% recovery rate.",
+      "max_score": 20
+    },
+    {
+      "name": "Waste recovery rate",
+      "description": "recoverableFromWasteAud = max(0, totalWasteAud) × 0.50 when purchaseCoverageIsLow=false. Correctly uses 50% recovery rate.",
+      "max_score": 20
+    },
+    {
+      "name": "Positive-only filter",
+      "description": "Negative inputs (favourable variances) contribute 0 to recoverable amounts. Uses max(0, input) pattern for each source.",
+      "max_score": 20
+    },
+    {
+      "name": "Waste suppression on low coverage",
+      "description": "recoverableFromWasteAud = 0 exactly when purchaseCoverageIsLow=true. Other recovery sources are unaffected.",
+      "max_score": 20
+    }
+  ]
+}

@@ -1,0 +1,32 @@
+{
+  "context": "Evaluates correct implementation of normalizeToBaseQuantity. The candidate must implement the three-tier conversion priority correctly, handle case-insensitive invoice unit lookup, compute base unit cost with proper precision, and throw the typed NormalizationError when no conversion path exists.",
+  "type": "weighted_checklist",
+  "capability_tested": "Purchase Normalization",
+  "checklist": [
+    {
+      "name": "Direct unit match",
+      "description": "Returns baseQuantity unchanged when unit matches ingredientBaseUnit. normalized=false. Handles KG, L, and EACH.",
+      "max_score": 15
+    },
+    {
+      "name": "Standard sub-unit conversion",
+      "description": "Converts G→KG (×0.001) and ML→L (×0.001). normalized=true. Does not apply when target base unit does not match (e.g. G with base unit L throws error).",
+      "max_score": 20
+    },
+    {
+      "name": "Custom conversion lookup",
+      "description": "Applies ingredientConversions[invoiceUnit.toLowerCase()] factor. Takes priority over standard sub-unit. normalized=true. conversionNote is present.",
+      "max_score": 25
+    },
+    {
+      "name": "NormalizationError on no path",
+      "description": "Throws a NormalizationError (typed, extends Error) when none of the three tiers apply. Error message is descriptive.",
+      "max_score": 25
+    },
+    {
+      "name": "Base unit cost precision",
+      "description": "baseUnitCost = totalCost / baseQuantity rounded to 4 decimal places. Returns Decimal(0) when baseQuantity is zero.",
+      "max_score": 15
+    }
+  ]
+}

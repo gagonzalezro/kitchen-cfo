@@ -1,0 +1,27 @@
+{
+  "context": "Evaluates correct implementation of the G1 sales guardrail. The candidate must throw a typed error class (not a plain Error) with a machine-readable code property set to 'ABORT_SALES' when total sales revenue is zero or negative. The error must be catchable and inspectable.",
+  "type": "weighted_checklist",
+  "capability_tested": "Sales Guardrail (G1) — Zero Revenue Abort",
+  "checklist": [
+    {
+      "name": "Typed error class",
+      "description": "Error is an instance of the typed guardrail error class (not a plain Error). The class extends Error and has a 'name' property set to 'EngineGuardrailError'.",
+      "max_score": 30
+    },
+    {
+      "name": "ABORT_SALES code",
+      "description": "The thrown error has a 'code' property equal to 'ABORT_SALES'. This must be the exact string value.",
+      "max_score": 30
+    },
+    {
+      "name": "Zero revenue triggers abort",
+      "description": "Throws when sales total is exactly zero. Handles single zero-revenue line, all-zero lines, and empty sales array.",
+      "max_score": 25
+    },
+    {
+      "name": "Positive revenue passes through",
+      "description": "Does not throw when total revenue is positive. Returns a result object with correct fields.",
+      "max_score": 15
+    }
+  ]
+}

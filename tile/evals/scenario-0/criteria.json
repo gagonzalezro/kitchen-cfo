@@ -1,0 +1,32 @@
+{
+  "context": "Evaluates correct implementation of the core weekly metrics engine. The candidate must correctly compute theoretical food cost using the AP quantity formula (EP × recipeFactor × qty / yieldPct), real food cost from purchase totals, and variance direction thresholds. All calculations must use decimal precision.",
+  "type": "weighted_checklist",
+  "capability_tested": "Weekly Metrics Engine — Core Calculation",
+  "checklist": [
+    {
+      "name": "AP consumption formula",
+      "description": "Correctly computes per-ingredient AP consumption as: EP quantity × recipe factor × sold quantity ÷ (yieldPct / 100). Handles recipeFactor < 1 correctly.",
+      "max_score": 25
+    },
+    {
+      "name": "Theoretical food cost",
+      "description": "Aggregates AP consumption per ingredient across all sales lines and multiplies by currentPriceAP. foodCostTheoreticalAud and foodCostTheoreticalPct are correct.",
+      "max_score": 20
+    },
+    {
+      "name": "Real food cost",
+      "description": "foodCostRealAud is the sum of all purchase line totalCost values. foodCostRealPct = foodCostRealAud / salesTotal × 100.",
+      "max_score": 15
+    },
+    {
+      "name": "Variance calculation",
+      "description": "varianceAud = foodCostRealAud − foodCostTheoreticalAud. variancePct = foodCostRealPct − foodCostTheoreticalPct.",
+      "max_score": 20
+    },
+    {
+      "name": "Variance direction",
+      "description": "varianceDirection is OVER when varianceAud > 50, UNDER when < -50, ON_TARGET otherwise. Uses $50 threshold exactly.",
+      "max_score": 20
+    }
+  ]
+}

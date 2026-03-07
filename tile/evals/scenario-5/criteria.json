@@ -1,0 +1,27 @@
+{
+  "context": "Evaluates correct implementation of the week-over-week trend computation. The candidate must compute three WoW metrics when previousReport is provided, return undefined (not null) for all three when absent, and handle the zero-previous-sales edge case.",
+  "type": "weighted_checklist",
+  "capability_tested": "Week-over-Week Trend Calculation",
+  "checklist": [
+    {
+      "name": "Undefined when no previous report",
+      "description": "When previousReport is absent or null, wowSalesChangePct, wowFoodCostPtChange, and wowVarianceAudChange are all undefined (not null, not 0).",
+      "max_score": 25
+    },
+    {
+      "name": "wowSalesChangePct formula",
+      "description": "wowSalesChangePct = (current - prev) / prev × 100 rounded to 1 decimal. Skipped (undefined) when previous sales total is zero.",
+      "max_score": 25
+    },
+    {
+      "name": "wowFoodCostPtChange formula",
+      "description": "wowFoodCostPtChange = currentFoodCostRealPct - prevFoodCostRealPct, rounded to 1 decimal. Correctly handles both positive and negative changes.",
+      "max_score": 25
+    },
+    {
+      "name": "wowVarianceAudChange formula",
+      "description": "wowVarianceAudChange = currentVarianceAud - prevVarianceAud, rounded to 2 decimals. Correctly handles both positive and negative changes.",
+      "max_score": 25
+    }
+  ]
+}
