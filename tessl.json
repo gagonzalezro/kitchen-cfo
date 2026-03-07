@@ -1,0 +1,53 @@
+{
+  "name": "kitchen-cfo",
+  "dependencies": {
+    "tessl/npm-clsx": {
+      "version": "2.1.0"
+    },
+    "tessl/npm-decimal-js": {
+      "version": "10.6.1"
+    },
+    "tessl/npm-eslint": {
+      "version": "9.34.0"
+    },
+    "tessl/npm-lucide-react": {
+      "version": "0.542.0"
+    },
+    "tessl/npm-next": {
+      "version": "16.0.0"
+    },
+    "tessl/npm-prisma": {
+      "version": "6.15.0"
+    },
+    "tessl/npm-react": {
+      "version": "19.2.0"
+    },
+    "tessl/npm-react-dom": {
+      "version": "19.2.0"
+    },
+    "tessl/npm-shadcn": {
+      "version": "3.6.0"
+    },
+    "tessl/npm-sonner": {
+      "version": "1.7.0"
+    },
+    "tessl/npm-tailwind-merge": {
+      "version": "2.6.0"
+    },
+    "tessl/npm-tailwindcss": {
+      "version": "4.1.1"
+    },
+    "tessl/npm-tsx": {
+      "version": "4.20.0"
+    },
+    "tessl/npm-typescript": {
+      "version": "5.9.1"
+    },
+    "tessl/npm-vitest": {
+      "version": "4.0.0"
+    },
+    "tessl/npm-zod": {
+      "version": "4.3.0"
+    }
+  }
+}
