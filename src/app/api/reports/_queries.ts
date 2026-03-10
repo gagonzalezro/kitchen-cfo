@@ -18,35 +18,31 @@ export async function fetchReportData(
   const startDate = new Date(weekStart);
   const endDate = new Date(weekEnd);
 
-  const [restaurant, salesBatches, purchaseBatches, activeIngredients, previousReport] =
+  const [restaurant, salesLines, purchaseBatches, activeIngredients, previousReport] =
     await Promise.all([
       prisma.restaurant.findUniqueOrThrow({ where: { id: restaurantId } }),
 
-      prisma.salesBatch.findMany({
+      // Query by SalesLine.date — works with daily OR weekly uploads
+      prisma.salesLine.findMany({
         where: {
-          restaurantId,
-          weekStart: { gte: startDate },
-          weekEnd: { lte: endDate },
+          salesBatch: { restaurantId },
+          date: { gte: startDate, lte: endDate },
         },
         include: {
-          lines: {
+          posItem: {
             include: {
-              posItem: {
+              recipes: {
                 include: {
-                  recipes: {
+                  recipe: {
                     include: {
-                      recipe: {
-                        include: {
-                          ingredients: { include: { ingredient: true } },
-                        },
-                      },
+                      ingredients: { include: { ingredient: true } },
                     },
                   },
                 },
               },
-              recipes: true,
             },
           },
+          recipes: true,
         },
       }),
 
@@ -72,42 +68,40 @@ export async function fetchReportData(
     ]);
 
   // ─── Transform sales ───
-  const salesLines: SalesLineData[] = [];
+  const salesLineData: SalesLineData[] = [];
   const salesDates = new Set<string>();
 
-  for (const batch of salesBatches) {
-    for (const line of batch.lines) {
-      salesDates.add(line.date.toISOString().split("T")[0]);
+  for (const line of salesLines) {
+    salesDates.add(line.date.toISOString().split("T")[0]);
 
-      const recipeIngredients: SalesLineData["recipeIngredients"] = [];
+    const recipeIngredients: SalesLineData["recipeIngredients"] = [];
 
-      for (const slr of line.recipes) {
-        const posItemRecipe = line.posItem.recipes.find(
-          (pir) => pir.recipeId === slr.recipeId
-        );
-        if (!posItemRecipe) continue;
+    for (const slr of line.recipes) {
+      const posItemRecipe = line.posItem.recipes.find(
+        (pir) => pir.recipeId === slr.recipeId
+      );
+      if (!posItemRecipe) continue;
 
-        const recipe = posItemRecipe.recipe;
-        for (const ri of recipe.ingredients) {
-          recipeIngredients.push({
-            ingredientId: ri.ingredientId,
-            quantityEP: Number(ri.quantityEP),
-            recipeFactor: Number(posItemRecipe.recipeFactor),
-            yieldPct: ri.yieldPctOverride
-              ? Number(ri.yieldPctOverride)
-              : Number(ri.ingredient.defaultYieldPct),
-          });
-        }
+      const recipe = posItemRecipe.recipe;
+      for (const ri of recipe.ingredients) {
+        recipeIngredients.push({
+          ingredientId: ri.ingredientId,
+          quantityEP: Number(ri.quantityEP),
+          recipeFactor: Number(posItemRecipe.recipeFactor),
+          yieldPct: ri.yieldPctOverride
+            ? Number(ri.yieldPctOverride)
+            : Number(ri.ingredient.defaultYieldPct),
+        });
       }
-
-      salesLines.push({
-        date: line.date.toISOString().split("T")[0],
-        posItemId: line.posItemId,
-        quantity: line.quantity,
-        revenue: Number(line.revenue),
-        recipeIngredients,
-      });
     }
+
+    salesLineData.push({
+      date: line.date.toISOString().split("T")[0],
+      posItemId: line.posItemId,
+      quantity: line.quantity,
+      revenue: Number(line.revenue),
+      recipeIngredients,
+    });
   }
 
   // ─── Transform purchases (use baseQuantity/baseUnitCost from schema patch) ───
@@ -155,7 +149,7 @@ export async function fetchReportData(
     },
     weekStart,
     weekEnd,
-    salesLines,
+    salesLines: salesLineData,
     salesDaysCount: salesDates.size,
     purchaseLines,
     ingredients,
@@ -173,11 +167,11 @@ export async function validateReportData(
   const endDate = new Date(weekEnd);
 
   const [salesCount, purchaseCount] = await Promise.all([
-    prisma.salesBatch.count({
+    // Check SalesLine.date range — works with daily OR weekly uploads
+    prisma.salesLine.count({
       where: {
-        restaurantId,
-        weekStart: { gte: startDate },
-        weekEnd: { lte: endDate },
+        salesBatch: { restaurantId },
+        date: { gte: startDate, lte: endDate },
       },
     }),
     prisma.purchaseBatch.count({
@@ -191,9 +185,7 @@ export async function validateReportData(
   if (salesCount === 0) {
     errors.push(`No sales data found for ${weekStart} to ${weekEnd}`);
   }
-  if (purchaseCount === 0) {
-    errors.push(`No purchase data found for ${weekStart} to ${weekEnd}`);
-  }
+  // Purchase data is optional — report generates with DCI LOW if missing
 
   return errors;
 }

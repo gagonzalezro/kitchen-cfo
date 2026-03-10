@@ -1,0 +1,23 @@
+<svg width="600" height="200" viewBox="0 0 600 200" xmlns="http://www.w3.org/2000/svg">
+  <circle cx="90" cy="100" r="60" fill="none" stroke="#1F7A63" stroke-width="10"/>
+  <circle cx="90" cy="100" r="40" fill="none" stroke="#1F7A63" stroke-width="4" opacity="0.4"/>
+  <polyline
+    points="60,115 80,95 100,105 120,75"
+    fill="none"
+    stroke="#F59E0B"
+    stroke-width="6"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+  />
+  <polygon points="120,75 130,80 122,88" fill="#F59E0B"/>
+  <text
+    x="170"
+    y="115"
+    font-family="Inter, Manrope, Arial, sans-serif"
+    font-size="60"
+    fill="#1F2937"
+    font-weight="600"
+  >
+    Profit<tspan fill="#1F7A63">Lens</tspan>
+  </text>
+</svg>

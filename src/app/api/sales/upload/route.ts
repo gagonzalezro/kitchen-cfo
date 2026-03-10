@@ -3,43 +3,20 @@
 // Auto-detects CSV vs POS JSON format.
 // Creates SalesBatch + SalesLines + SalesLineRecipe decomposition.
 
+import { createHash } from "crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { requireTenantRestaurantId, handleTenantError } from "@/lib/tenant";
-import { SalesLineSchema, SalesCsvSchema } from "@/validators/salesCsv";
+import { SalesCsvSchema } from "@/validators/salesCsv";
 import {
   PosJsonSchema,
   filterValidTransactions,
   parseRecordDate,
 } from "@/validators/salesJson";
-import { z } from "zod";
-
-const UploadQuerySchema = z.object({
-  weekStart: z
-    .string()
-    .regex(/^\d{4}-\d{2}-\d{2}$/, "weekStart required (YYYY-MM-DD)"),
-  weekEnd: z
-    .string()
-    .regex(/^\d{4}-\d{2}-\d{2}$/, "weekEnd required (YYYY-MM-DD)"),
-});
 
 export async function POST(request: NextRequest) {
   try {
     const { restaurantId } = await requireTenantRestaurantId();
-
-    // Parse weekStart/weekEnd from query params
-    const { searchParams } = new URL(request.url);
-    const qParsed = UploadQuerySchema.safeParse({
-      weekStart: searchParams.get("weekStart"),
-      weekEnd: searchParams.get("weekEnd"),
-    });
-    if (!qParsed.success) {
-      return NextResponse.json(
-        { error: "Query validation failed", details: qParsed.error.flatten() },
-        { status: 400 }
-      );
-    }
-    const { weekStart, weekEnd } = qParsed.data;
 
     const formData = await request.formData();
     const file = formData.get("file") as File | null;
@@ -47,7 +24,27 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "No file provided" }, { status: 400 });
     }
 
-    const text = await file.text();
+    const fileBuffer = await file.arrayBuffer();
+    const fileHash = createHash("sha256")
+      .update(Buffer.from(fileBuffer))
+      .digest("hex");
+
+    // Check for existing batch with same hash (duplicate prevention)
+    const existing = await prisma.salesBatch.findFirst({
+      where: { restaurantId, fileHash },
+    });
+    if (existing) {
+      return NextResponse.json(
+        {
+          error: "Duplicate file",
+          message: `This file was already uploaded on ${existing.importedAt.toISOString().slice(0, 10)}`,
+          existingBatchId: existing.id,
+        },
+        { status: 409 }
+      );
+    }
+
+    const text = new TextDecoder().decode(fileBuffer);
     const isJson =
       file.name.endsWith(".json") || text.trimStart().startsWith("{");
 
@@ -146,10 +143,19 @@ export async function POST(request: NextRequest) {
       }));
     }
 
-    // Filter comps (revenue=0 && quantity>0 — intentional give-aways)
-    const filteredRows = salesRows.filter(
-      (r) => !(r.revenue === 0 && r.quantity > 0)
-    );
+    // Filter comps (revenue=0) and discounts/promos (revenue<0)
+    const filteredRows = salesRows.filter((r) => r.revenue > 0);
+
+    // Auto-extract batch date range from the data itself (supports daily and weekly uploads)
+    const allDates = filteredRows.map((r) => r.date).sort();
+    if (allDates.length === 0) {
+      return NextResponse.json(
+        { error: "No valid sales lines found in file (all filtered as discounts/comps)." },
+        { status: 400 }
+      );
+    }
+    const weekStart = allDates[0];
+    const weekEnd = allDates[allDates.length - 1];
 
     // Load PosItem map for this restaurant
     const posItems = await prisma.posItem.findMany({
@@ -209,50 +215,60 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Create SalesBatch + SalesLines + SalesLineRecipe in transaction
-    const result = await prisma.$transaction(async (tx) => {
-      const batch = await tx.salesBatch.create({
-        data: {
-          restaurantId,
-          weekStart: new Date(weekStart),
-          weekEnd: new Date(weekEnd),
-          source: format === "json" ? "API" : "CSV_UPLOAD",
-        },
-      });
+    // Build posItemId → posItem map for recipe lookup
+    const posItemIdMap = new Map(posItems.map((p) => [p.id, p]));
 
-      let linesImported = 0;
-      let linesRejected = 0;
+    // ── Batch insert (3 queries total — avoids interactive tx timeout on Neon HTTP) ──
 
-      for (const row of mappedRows) {
-        const posItem = posItemMap.get(row.posCode)!;
-
-        const salesLine = await tx.salesLine.create({
-          data: {
-            salesBatchId: batch.id,
-            posItemId: posItem.id,
-            date: new Date(row.date),
-            quantity: row.quantity,
-            revenue: row.revenue,
-          },
-        });
-        linesImported++;
-
-        // Create SalesLineRecipe decomposition
-        for (const pir of posItem.recipes) {
-          await tx.salesLineRecipe.create({
-            data: {
-              salesLineId: salesLine.id,
-              recipeId: pir.recipeId,
-              recipeUnits: row.quantity * Number(pir.recipeFactor),
-            },
-          });
-        }
-      }
-
-      linesRejected = filteredRows.length - mappedRows.length;
-
-      return { batchId: batch.id, linesImported, linesRejected };
+    // 1. Create SalesBatch
+    const batch = await prisma.salesBatch.create({
+      data: {
+        restaurantId,
+        weekStart: new Date(weekStart),
+        weekEnd: new Date(weekEnd),
+        source: format === "json" ? "API" : "CSV_UPLOAD",
+        fileHash,
+      },
     });
+
+    // 2. Bulk-create SalesLines, return ids for recipe decomposition
+    const createdLines = await prisma.salesLine.createManyAndReturn({
+      data: mappedRows.map((row) => ({
+        salesBatchId: batch.id,
+        posItemId: posItemMap.get(row.posCode)!.id,
+        date: new Date(row.date),
+        quantity: row.quantity,
+        revenue: row.revenue,
+      })),
+      select: { id: true, posItemId: true, quantity: true },
+    });
+
+    // 3. Bulk-create SalesLineRecipe decomposition
+    const recipeRows: Array<{
+      salesLineId: string;
+      recipeId: string;
+      recipeUnits: number;
+    }> = [];
+    for (const line of createdLines) {
+      const posItem = posItemIdMap.get(line.posItemId);
+      if (!posItem) continue;
+      for (const pir of posItem.recipes) {
+        recipeRows.push({
+          salesLineId: line.id,
+          recipeId: pir.recipeId,
+          recipeUnits: Number(line.quantity) * Number(pir.recipeFactor),
+        });
+      }
+    }
+    if (recipeRows.length > 0) {
+      await prisma.salesLineRecipe.createMany({ data: recipeRows });
+    }
+
+    const result = {
+      batchId: batch.id,
+      linesImported: createdLines.length,
+      linesRejected: filteredRows.length - mappedRows.length,
+    };
 
     return NextResponse.json(
       {

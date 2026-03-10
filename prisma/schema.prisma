@@ -203,11 +203,13 @@ model SalesBatch {
   weekStart    DateTime   @db.Date
   weekEnd      DateTime   @db.Date
   source       SourceType @default(CSV_UPLOAD)
+  fileHash     String?    // SHA-256 of uploaded file content
   importedAt   DateTime   @default(now())
 
   restaurant Restaurant  @relation(fields: [restaurantId], references: [id])
   lines      SalesLine[]
 
+  @@unique([restaurantId, fileHash])
   @@index([restaurantId])
   @@index([weekStart, weekEnd])
 }
@@ -240,17 +242,20 @@ model SalesLineRecipe {
 // — Purchases —
 
 model PurchaseBatch {
-  id           String   @id @default(cuid())
-  restaurantId String
-  supplierId   String
-  invoiceDate  DateTime @db.Date
-  invoiceRef   String?
-  importedAt   DateTime @default(now())
+  id              String   @id @default(cuid())
+  restaurantId    String
+  supplierId      String
+  invoiceDate     DateTime @db.Date
+  invoiceRef      String?
+  fileHash        String?  // SHA-256 of uploaded file content
+  importedAt      DateTime @default(now())
+  unmatchedLines  Json?    // [{name, quantityAP, unit, totalCost, reason}] items not matched to ingredients
 
   restaurant Restaurant     @relation(fields: [restaurantId], references: [id])
   supplier   Supplier       @relation(fields: [supplierId], references: [id])
   lines      PurchaseLine[]
 
+  @@unique([restaurantId, fileHash])
   @@index([restaurantId])
 }
 

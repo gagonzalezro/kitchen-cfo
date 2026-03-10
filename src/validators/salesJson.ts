@@ -10,31 +10,35 @@
 
 import { z } from "zod";
 
-export const PosTransactionSchema = z.object({
-  ID: z.number(),
-  RecordDate: z
-    .string()
-    .refine(
-      (d) => !isNaN(Date.parse(d)),
-      "RecordDate must be a valid datetime string"
-    ),
-  DishNameString: z
-    .string()
-    .refine(
-      (v) => !/^[=+\-@]/.test(v),
-      "Injection detected in DishNameString"
-    ),
-  DishPOSCode: z.string().min(1, "DishPOSCode required"),
-  Quantity: z.number().positive("Quantity must be > 0"),
-  TotalPriceWithVAT: z.number().nonnegative("Price must be >= 0"),
-  Status: z.string().default(""),
-});
+export const PosTransactionSchema = z
+  .object({
+    ID: z.number(),
+    RecordDate: z
+      .string()
+      .refine(
+        (d) => !isNaN(Date.parse(d)),
+        "RecordDate must be a valid datetime string"
+      ),
+    DishNameString: z
+      .string()
+      .refine(
+        (v) => !/^[=+\-@]/.test(v),
+        "Injection detected in DishNameString"
+      ),
+    DishPOSCode: z.string().min(1, "DishPOSCode required"),
+    Quantity: z.number(), // negatives (returns/voids) and 0-qty (comps) filtered downstream by revenue > 0
+    TotalPriceWithVAT: z.number(), // negatives allowed (discounts/promos filtered in route)
+    Status: z.string().default(""),
+  })
+  .strip();
 
-export const PosJsonSchema = z.object({
-  Transactions: z
-    .array(PosTransactionSchema)
-    .min(1, "Transactions array must have at least 1 item"),
-});
+export const PosJsonSchema = z
+  .object({
+    Transactions: z
+      .array(PosTransactionSchema)
+      .min(1, "Transactions array must have at least 1 item"),
+  })
+  .strip();
 
 export type PosTransaction = z.infer<typeof PosTransactionSchema>;
 export type PosJsonInput = z.infer<typeof PosJsonSchema>;

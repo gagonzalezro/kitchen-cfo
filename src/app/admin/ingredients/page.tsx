@@ -1,15 +1,33 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { FlaskConical, Loader2, Pencil, Plus, Search } from "lucide-react";
+import { useSession } from "@/lib/auth-client";
+import { formatAud } from "@/lib/format";
+import { Card, CardHeader, CardTitle, CardDescription, CardContent } from "@/components/ui/card";
+import { Empty, EmptyHeader, EmptyTitle, EmptyDescription, EmptyMedia, EmptyContent } from "@/components/ui/empty";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Alert, AlertTitle, AlertDescription } from "@/components/ui/alert";
+import { TableToolbar } from "@/components/admin/table-toolbar";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Switch } from "@/components/ui/switch";
 import {
   Dialog,
   DialogContent,
+  DialogDescription,
   DialogHeader,
   DialogTitle,
-  DialogTrigger,
 } from "@/components/ui/dialog";
+import {
+  Select,
+  SelectContent,
+  SelectGroup,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import {
   Table,
   TableBody,
@@ -19,7 +37,6 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
-import { useSession } from "@/lib/auth-client";
 
 interface Ingredient {
   id: string;
@@ -45,38 +62,46 @@ export default function IngredientsPage() {
     currentPriceAP: 0,
     isActive: true,
   });
+  const [search, setSearch] = useState("");
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
 
   async function load() {
     setLoading(true);
     const res = await fetch("/api/ingredients");
-    if (res.ok) setIngredients(await res.json());
+    if (res.ok) {
+      setIngredients(await res.json());
+    }
     setLoading(false);
   }
 
-  // Wait for session to be established before fetching (handles OAuth verifier race)
   useEffect(() => {
     if (!session.isPending && session.data) {
-      load();
+      void load();
     }
   }, [session.isPending, session.data]);
 
   function openCreate() {
     setEditing(null);
-    setForm({ name: "", baseUnit: "KG", defaultYieldPct: 100, currentPriceAP: 0, isActive: true });
+    setForm({
+      name: "",
+      baseUnit: "KG",
+      defaultYieldPct: 100,
+      currentPriceAP: 0,
+      isActive: true,
+    });
     setError("");
     setOpen(true);
   }
 
-  function openEdit(ing: Ingredient) {
-    setEditing(ing);
+  function openEdit(ingredient: Ingredient) {
+    setEditing(ingredient);
     setForm({
-      name: ing.name,
-      baseUnit: ing.baseUnit,
-      defaultYieldPct: ing.defaultYieldPct,
-      currentPriceAP: ing.currentPriceAP,
-      isActive: ing.isActive,
+      name: ingredient.name,
+      baseUnit: ingredient.baseUnit,
+      defaultYieldPct: ingredient.defaultYieldPct,
+      currentPriceAP: ingredient.currentPriceAP,
+      isActive: ingredient.isActive,
     });
     setError("");
     setOpen(true);
@@ -92,106 +117,296 @@ export default function IngredientsPage() {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(form),
     });
+
     if (res.ok) {
       setOpen(false);
-      load();
+      void load();
     } else {
       const data = await res.json();
       setError(data.error ?? "Save failed");
     }
+
     setSaving(false);
   }
 
+  const filteredIngredients = useMemo(() => {
+    if (!search.trim()) return ingredients;
+    const q = search.toLowerCase();
+    return ingredients.filter((i) => i.name.toLowerCase().includes(q) || i.baseUnit.toLowerCase().includes(q));
+  }, [ingredients, search]);
+
+  const { activeCount, activePct, avgYield, avgPrice } = useMemo(() => {
+    if (!ingredients.length) return { activeCount: 0, activePct: 0, avgYield: 0, avgPrice: 0 };
+    let active = 0;
+    let yieldSum = 0;
+    let priceSum = 0;
+    for (const ing of ingredients) {
+      if (ing.isActive) active++;
+      yieldSum += Number(ing.defaultYieldPct);
+      priceSum += Number(ing.currentPriceAP);
+    }
+    return {
+      activeCount: active,
+      activePct: Math.round((active / ingredients.length) * 100),
+      avgYield: yieldSum / ingredients.length,
+      avgPrice: priceSum / ingredients.length,
+    };
+  }, [ingredients]);
+
   return (
-    <div>
-      <div className="flex justify-between items-center mb-6">
-        <h1 className="text-2xl font-bold">Ingredients</h1>
-        <Button onClick={openCreate}>Add Ingredient</Button>
+    <div className="flex flex-col gap-8">
+      <div className="flex flex-col gap-6">
+        <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+          <div className="flex max-w-2xl flex-col gap-2">
+            <h1 className="text-3xl font-bold tracking-tight text-foreground">Ingredients</h1>
+            <p className="text-sm text-muted-foreground">Keep the raw cost model clean. Units, yields and active purchase prices feed every downstream recipe, purchase normalization and report.</p>
+          </div>
+          <div className="shrink-0 pt-1">
+            <Button onClick={openCreate}>
+              <Plus data-icon="inline-start" />
+              Add Ingredient
+            </Button>
+          </div>
+        </div>
+
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          <Card>
+            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+              <CardTitle className="text-sm font-medium">Catalogue Size</CardTitle>
+            </CardHeader>
+            <CardContent>
+              <div className="text-2xl font-bold">{ingredients.length}</div>
+              <p className="text-xs text-muted-foreground">tracked ingredients</p>
+            </CardContent>
+          </Card>
+          <Card>
+            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+              <CardTitle className="text-sm font-medium">Active Coverage</CardTitle>
+            </CardHeader>
+            <CardContent>
+              <div className="text-2xl font-bold">{activePct}%</div>
+              <p className="text-xs text-muted-foreground">{activeCount} marked live</p>
+            </CardContent>
+          </Card>
+          <Card>
+            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+              <CardTitle className="text-sm font-medium">Average Yield</CardTitle>
+            </CardHeader>
+            <CardContent>
+              <div className="text-2xl font-bold">{avgYield.toFixed(0)}%</div>
+              <p className="text-xs text-muted-foreground">default edible yield</p>
+            </CardContent>
+          </Card>
+          <Card>
+            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+              <CardTitle className="text-sm font-medium">Average AP Cost</CardTitle>
+            </CardHeader>
+            <CardContent>
+              <div className="text-2xl font-bold">{formatAud(avgPrice)}</div>
+              <p className="text-xs text-muted-foreground">current purchase price</p>
+            </CardContent>
+          </Card>
+        </div>
       </div>
 
-      {loading ? (
-        <p className="text-gray-500">Loading...</p>
-      ) : (
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead>Name</TableHead>
-              <TableHead>Unit</TableHead>
-              <TableHead>Yield %</TableHead>
-              <TableHead>Price AP (AUD)</TableHead>
-              <TableHead>Status</TableHead>
-              <TableHead></TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {ingredients.map((ing) => (
-              <TableRow key={ing.id}>
-                <TableCell className="font-medium">{ing.name}</TableCell>
-                <TableCell>{ing.baseUnit}</TableCell>
-                <TableCell>{ing.defaultYieldPct}%</TableCell>
-                <TableCell>${Number(ing.currentPriceAP).toFixed(2)}</TableCell>
-                <TableCell>
-                  <Badge variant={ing.isActive ? "default" : "secondary"}>
-                    {ing.isActive ? "Active" : "Inactive"}
-                  </Badge>
-                </TableCell>
-                <TableCell>
-                  <Button variant="outline" size="sm" onClick={() => openEdit(ing)}>
-                    Edit
-                  </Button>
-                </TableCell>
-              </TableRow>
-            ))}
-          </TableBody>
-        </Table>
-      )}
+      <Card>
+        <CardHeader>
+          <CardTitle>Ingredient Library</CardTitle>
+          <CardDescription>Review costing inputs before you touch recipes. Every edit updates the engine baseline immediately.</CardDescription>
+        </CardHeader>
+        <CardContent>
+        {!loading && ingredients.length > 0 && (
+          <TableToolbar
+            searchPlaceholder="Filter ingredients by name or unit..."
+            searchValue={search}
+            onSearch={setSearch}
+            count={filteredIngredients.length}
+          />
+        )}
+        {loading ? (
+          <div className="space-y-4">
+            <Skeleton className="h-10 w-full" />
+            <Skeleton className="h-10 w-full" />
+            <Skeleton className="h-10 w-full" />
+            <Skeleton className="h-10 w-full" />
+            <Skeleton className="h-10 w-full" />
+          </div>
+        ) : ingredients.length === 0 ? (
+          <div className="py-8">
+            <Empty>
+              <EmptyHeader>
+                <EmptyMedia variant="icon"><FlaskConical /></EmptyMedia>
+                <EmptyTitle>No ingredients yet</EmptyTitle>
+                <EmptyDescription>Start by adding the core products your kitchen buys every week so recipe costing has something reliable to calculate from.</EmptyDescription>
+              </EmptyHeader>
+              <EmptyContent>
+                <Button onClick={openCreate}>
+                  <Plus data-icon="inline-start" />
+                  Add the first ingredient
+                </Button>
+              </EmptyContent>
+            </Empty>
+          </div>
+        ) : filteredIngredients.length === 0 ? (
+          <div className="py-8 text-center text-sm text-muted-foreground">
+            No ingredients match your filter.
+          </div>
+        ) : (
+          <div className="rounded-md border">
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Name</TableHead>
+                  <TableHead>Base Unit</TableHead>
+                  <TableHead>Yield</TableHead>
+                  <TableHead>Price AP</TableHead>
+                  <TableHead>Status</TableHead>
+                  <TableHead className="w-16 text-right">Edit</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {filteredIngredients.map((ingredient) => (
+                  <TableRow key={ingredient.id}>
+                    <TableCell className="font-medium text-foreground">{ingredient.name}</TableCell>
+                    <TableCell className="text-muted-foreground">{ingredient.baseUnit}</TableCell>
+                    <TableCell className="tabular-nums">{ingredient.defaultYieldPct}%</TableCell>
+                    <TableCell className="tabular-nums">{formatAud(Number(ingredient.currentPriceAP))}</TableCell>
+                    <TableCell>
+                      <Badge variant={ingredient.isActive ? "default" : "outline"}>
+                        {ingredient.isActive ? "Active" : "Inactive"}
+                      </Badge>
+                    </TableCell>
+                    <TableCell className="text-right">
+                      <Button
+                        variant="ghost"
+                        size="icon-sm"
+                        onClick={() => openEdit(ingredient)}
+                        aria-label={`Edit ${ingredient.name}`}
+                      >
+                        <Pencil />
+                      </Button>
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </div>
+        )}
+        </CardContent>
+      </Card>
 
       <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent>
+        <DialogContent className="sm:max-w-xl">
           <DialogHeader>
-            <DialogTitle>{editing ? "Edit Ingredient" : "Add Ingredient"}</DialogTitle>
+            <DialogTitle>{editing ? "Edit Ingredient" : "Create Ingredient"}</DialogTitle>
+            <DialogDescription>
+              Capture the purchasing unit, yield and price baseline the costing engine should trust.
+            </DialogDescription>
           </DialogHeader>
-          <div className="space-y-3">
-            <div>
-              <label className="text-sm font-medium">Name</label>
-              <Input
-                value={form.name}
-                onChange={(e) => setForm({ ...form, name: e.target.value })}
-              />
+
+          <div className="flex flex-col gap-5 pt-1">
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div className="flex flex-col gap-1.5 sm:col-span-2">
+                <Label htmlFor="ingredient-name">Ingredient name</Label>
+                <Input
+                  id="ingredient-name"
+                  value={form.name}
+                  onChange={(event) => setForm({ ...form, name: event.target.value })}
+                  placeholder="e.g. Chicken thigh, bone-in"
+                />
+              </div>
+
+              <div className="flex flex-col gap-1.5">
+                <Label htmlFor="ingredient-unit">Base unit</Label>
+                <Select
+                  value={form.baseUnit}
+                  onValueChange={(value) => setForm({ ...form, baseUnit: value })}
+                >
+                  <SelectTrigger id="ingredient-unit">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectGroup>
+                      {UNITS.map((unit) => (
+                        <SelectItem key={unit} value={unit}>
+                          {unit}
+                        </SelectItem>
+                      ))}
+                    </SelectGroup>
+                  </SelectContent>
+                </Select>
+              </div>
+
+              <div className="flex flex-col gap-1.5">
+                <Label htmlFor="ingredient-price">Price AP (AUD per unit)</Label>
+                <Input
+                  id="ingredient-price"
+                  type="number"
+                  inputMode="decimal"
+                  step="0.01"
+                  min={0}
+                  value={form.currentPriceAP}
+                  onChange={(event) =>
+                    setForm({ ...form, currentPriceAP: Number(event.target.value) })
+                  }
+                />
+              </div>
+
+              <div className="flex flex-col gap-1.5">
+                <Label htmlFor="ingredient-yield">Default yield %</Label>
+                <Input
+                  id="ingredient-yield"
+                  type="number"
+                  inputMode="decimal"
+                  min={1}
+                  max={100}
+                  value={form.defaultYieldPct}
+                  onChange={(event) =>
+                    setForm({ ...form, defaultYieldPct: Number(event.target.value) })
+                  }
+                />
+              </div>
+
+              <div className="rounded-xl border border-border/70 bg-secondary/50 flex items-center justify-between gap-4 px-4 py-4">
+                <div className="flex flex-col gap-1">
+                  <p className="text-sm font-semibold text-foreground">Use in live calculations</p>
+                  <p className="text-sm leading-6 text-muted-foreground">
+                    Inactive ingredients stay in history but stop appearing as active costing inputs.
+                  </p>
+                </div>
+                <Switch
+                  checked={form.isActive}
+                  onCheckedChange={(checked) => setForm({ ...form, isActive: checked })}
+                  aria-label="Toggle ingredient active state"
+                />
+              </div>
             </div>
-            <div>
-              <label className="text-sm font-medium">Base Unit</label>
-              <select
-                value={form.baseUnit}
-                onChange={(e) => setForm({ ...form, baseUnit: e.target.value })}
-                className="w-full border rounded px-3 py-2 text-sm"
-              >
-                {UNITS.map((u) => <option key={u}>{u}</option>)}
-              </select>
-            </div>
-            <div>
-              <label className="text-sm font-medium">Default Yield %</label>
-              <Input
-                type="number"
-                min={1}
-                max={100}
-                value={form.defaultYieldPct}
-                onChange={(e) => setForm({ ...form, defaultYieldPct: Number(e.target.value) })}
-              />
-            </div>
-            <div>
-              <label className="text-sm font-medium">Current Price AP (AUD/unit)</label>
-              <Input
-                type="number"
-                step="0.01"
-                min={0}
-                value={form.currentPriceAP}
-                onChange={(e) => setForm({ ...form, currentPriceAP: Number(e.target.value) })}
-              />
-            </div>
-            {error && <p className="text-sm text-red-600">{error}</p>}
+
+            {error ? (
+              <Alert variant="destructive">
+                <FlaskConical className="h-4 w-4" />
+                <AlertTitle>Ingredient could not be saved</AlertTitle>
+                <AlertDescription>{error}</AlertDescription>
+              </Alert>
+            ) : null}
+
+            <Alert>
+              <FlaskConical className="h-4 w-4" />
+              <AlertTitle>Why this matters</AlertTitle>
+              <AlertDescription>Recipe theoretical cost updates as soon as ingredient price or yield changes, so keep this catalogue conservative and clean.</AlertDescription>
+            </Alert>
+
             <Button className="w-full" onClick={handleSave} disabled={saving}>
-              {saving ? "Saving..." : "Save"}
+              {saving ? (
+                <>
+                  <Loader2 data-icon="inline-start" className="animate-spin" />
+                  Saving Ingredient
+                </>
+              ) : editing ? (
+                "Save Ingredient Changes"
+              ) : (
+                "Create Ingredient"
+              )}
             </Button>
           </div>
         </DialogContent>

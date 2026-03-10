@@ -72,5 +72,10 @@ export function handleTenantError(error: unknown): NextResponse {
       { status: error.status }
     );
   }
-  throw error; // re-throw non-tenant errors
+  const message = error instanceof Error ? error.message : String(error);
+  console.error("[API] Unhandled error:", error);
+  return NextResponse.json(
+    { error: "Internal server error", detail: message },
+    { status: 500 }
+  );
 }

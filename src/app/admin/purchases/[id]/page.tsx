@@ -1,0 +1,304 @@
+"use client";
+
+import { useEffect, useMemo, useState } from "react";
+import { useParams, useRouter } from "next/navigation";
+import { ArrowLeft } from "lucide-react";
+import { useSession } from "@/lib/auth-client";
+import { formatAud } from "@/lib/format";
+import { Badge } from "@/components/ui/badge";
+import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
+import { Skeleton } from "@/components/ui/skeleton";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
+
+interface BatchDetailLine {
+  id: string;
+  quantityAP: number;
+  unit: string;
+  totalCost: number;
+  baseQuantity: number;
+  baseUnitCost: number;
+  invoiceUnit: string | null;
+  invoiceUnitCost: number | null;
+  ingredient: { name: string; baseUnit: string };
+}
+
+interface UnmatchedLine {
+  name: string;
+  reason: string;
+}
+
+interface BatchDetail {
+  id: string;
+  invoiceDate: string;
+  invoiceRef: string | null;
+  importedAt: string;
+  supplier: { name: string };
+  lines: BatchDetailLine[];
+  unmatchedLines: UnmatchedLine[] | null;
+}
+
+// rerender-memo-with-default-value: hoist non-primitive defaults
+const EMPTY_LINES: BatchDetailLine[] = [];
+const EMPTY_UNMATCHED: UnmatchedLine[] = [];
+
+export default function PurchaseDetailPage() {
+  const { id } = useParams<{ id: string }>();
+  const router = useRouter();
+  const session = useSession();
+  const [batch, setBatch] = useState<BatchDetail | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [notFound, setNotFound] = useState(false);
+
+  useEffect(() => {
+    if (session.isPending || !session.data) return;
+    setLoading(true);
+    fetch(`/api/purchases/${id}`)
+      .then(async (r) => {
+        if (r.status === 404) {
+          setNotFound(true);
+          return;
+        }
+        if (!r.ok) throw new Error("Failed to load");
+        setBatch(await r.json());
+      })
+      .catch(() => setNotFound(true))
+      .finally(() => setLoading(false));
+  }, [id, session.isPending, session.data]);
+
+  // js-combine-iterations: compute total + rows in one pass
+  const { rows, total } = useMemo(() => {
+    const lines = batch?.lines ?? EMPTY_LINES;
+    let sum = 0;
+    const rows = lines.map((line) => {
+      sum += Number(line.totalCost);
+      return {
+        id: line.id,
+        name: line.ingredient.name,
+        qtyAP: Number(line.quantityAP),
+        unit: line.unit,
+        invoiceUnitCost:
+          line.invoiceUnitCost !== null ? Number(line.invoiceUnitCost) : null,
+        baseQty: Number(line.baseQuantity),
+        baseUnit: line.ingredient.baseUnit,
+        baseUnitCost: Number(line.baseUnitCost),
+        totalCost: Number(line.totalCost),
+      };
+    });
+    return { rows, total: sum };
+  }, [batch]);
+
+  const unmatched = batch?.unmatchedLines ?? EMPTY_UNMATCHED;
+
+  if (loading) {
+    return (
+      <div className="flex flex-col gap-6">
+        <Skeleton className="h-5 w-32" />
+        <div className="flex flex-col gap-2">
+          <Skeleton className="h-8 w-64" />
+          <Skeleton className="h-4 w-48" />
+        </div>
+        <Skeleton className="h-64 w-full" />
+        <div className="flex justify-end">
+          <Skeleton className="h-36 w-72" />
+        </div>
+      </div>
+    );
+  }
+
+  if (notFound || !batch) {
+    return (
+      <div className="flex flex-col gap-4">
+        <button
+          onClick={() => router.push("/admin/purchases")}
+          className="flex w-fit items-center gap-1.5 text-sm text-muted-foreground transition-colors hover:text-foreground"
+        >
+          <ArrowLeft className="size-4" />
+          Purchases
+        </button>
+        <p className="text-sm text-muted-foreground">Invoice not found.</p>
+      </div>
+    );
+  }
+
+  const invoiceDate = new Date(batch.invoiceDate).toLocaleDateString("en-AU", {
+    dateStyle: "long",
+  });
+  const importedAt = new Date(batch.importedAt).toLocaleDateString("en-AU", {
+    dateStyle: "medium",
+  });
+
+  return (
+    <div className="flex flex-col gap-6">
+      {/* Back breadcrumb */}
+      <button
+        onClick={() => router.push("/admin/purchases")}
+        className="flex w-fit items-center gap-1.5 text-sm text-muted-foreground transition-colors hover:text-foreground"
+      >
+        <ArrowLeft className="size-4" />
+        Purchases
+      </button>
+
+      {/* Header */}
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+        <div className="flex flex-col gap-1">
+          <div className="flex items-center gap-3">
+            <h1 className="text-2xl font-bold tracking-tight text-foreground">
+              {batch.supplier.name}
+            </h1>
+            {batch.invoiceRef ? (
+              <Badge variant="outline" className="font-mono">
+                {batch.invoiceRef}
+              </Badge>
+            ) : null}
+          </div>
+          <p className="text-sm text-muted-foreground">
+            <span className="font-medium text-foreground">Invoice date:</span>{" "}
+            {invoiceDate}
+            <span className="mx-2 text-border">·</span>
+            <span className="font-medium text-foreground">Imported:</span>{" "}
+            {importedAt}
+          </p>
+        </div>
+        <div className="text-left sm:text-right">
+          <p className="text-2xl font-bold tabular-nums text-foreground">
+            {formatAud(total)}
+          </p>
+          <p className="text-xs text-muted-foreground">
+            {rows.length} tracked
+            {unmatched.length > 0 ? ` · ${unmatched.length} untracked` : ""}
+          </p>
+        </div>
+      </div>
+
+      {/* Tracked lines table */}
+      <Card>
+        <CardHeader>
+          <CardTitle>Tracked Line Items</CardTitle>
+          <CardDescription>
+            Invoice quantities and costs as normalized by the purchase engine.
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          <div className="rounded-md border">
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Ingredient</TableHead>
+                  <TableHead className="text-right">Qty</TableHead>
+                  <TableHead>Unit</TableHead>
+                  <TableHead className="text-right">Unit Cost</TableHead>
+                  <TableHead className="text-right">Base Qty</TableHead>
+                  <TableHead className="text-right">Cost / Base</TableHead>
+                  <TableHead className="text-right">Total</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {rows.map((row) => (
+                  <TableRow key={row.id}>
+                    <TableCell className="font-medium">{row.name}</TableCell>
+                    <TableCell className="text-right tabular-nums">
+                      {row.qtyAP.toLocaleString("en-AU", {
+                        maximumFractionDigits: 3,
+                      })}
+                    </TableCell>
+                    <TableCell>
+                      <Badge variant="secondary" className="font-mono text-xs">
+                        {row.unit}
+                      </Badge>
+                    </TableCell>
+                    <TableCell className="text-right tabular-nums text-muted-foreground">
+                      {row.invoiceUnitCost !== null
+                        ? formatAud(row.invoiceUnitCost)
+                        : "—"}
+                    </TableCell>
+                    <TableCell className="text-right tabular-nums text-muted-foreground">
+                      {row.baseQty.toLocaleString("en-AU", {
+                        maximumFractionDigits: 3,
+                      })}{" "}
+                      <span className="text-xs">{row.baseUnit}</span>
+                    </TableCell>
+                    <TableCell className="text-right tabular-nums text-xs text-muted-foreground">
+                      {formatAud(row.baseUnitCost)}/{row.baseUnit}
+                    </TableCell>
+                    <TableCell className="text-right tabular-nums font-semibold">
+                      {formatAud(row.totalCost)}
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </div>
+        </CardContent>
+      </Card>
+
+      {/* Untracked items */}
+      {unmatched.length > 0 ? (
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-muted-foreground">Untracked Items</CardTitle>
+            <CardDescription>
+              Items from the invoice that could not be matched to ingredients in your database. Add these ingredients to include them in cost tracking.
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <div className="rounded-md border border-dashed">
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Invoice Item</TableHead>
+                    <TableHead>Reason</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {unmatched.map((item, i) => (
+                    <TableRow key={i} className="text-muted-foreground">
+                      <TableCell className="font-medium">{item.name}</TableCell>
+                      <TableCell className="text-xs">{item.reason}</TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </div>
+          </CardContent>
+        </Card>
+      ) : null}
+
+      {/* Pricing summary */}
+      <div className="flex justify-end">
+        <div className="w-full max-w-xs rounded-xl border border-border/70 bg-secondary/50 px-5 py-4">
+          <p className="mb-3 text-[0.65rem] font-semibold uppercase tracking-[0.12em] text-muted-foreground">
+            Pricing Summary
+          </p>
+          <div className="flex flex-col gap-2">
+            <div className="flex justify-between text-sm">
+              <span className="text-muted-foreground">Tracked items</span>
+              <span className="tabular-nums font-medium">{formatAud(total)}</span>
+            </div>
+            <div className="flex justify-between text-sm">
+              <span className="text-muted-foreground">Lines tracked</span>
+              <span className="tabular-nums">{rows.length}</span>
+            </div>
+            {unmatched.length > 0 ? (
+              <div className="flex justify-between text-sm">
+                <span className="text-muted-foreground">Lines untracked</span>
+                <span className="tabular-nums text-muted-foreground">{unmatched.length}</span>
+              </div>
+            ) : null}
+            <div className="my-1 h-px bg-border/70" />
+            <div className="flex justify-between text-sm font-semibold">
+              <span>Total (tracked)</span>
+              <span className="tabular-nums">{formatAud(total)}</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

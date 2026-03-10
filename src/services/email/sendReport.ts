@@ -1,5 +1,5 @@
 // src/services/email/sendReport.ts
-// Kitchen CFO AI-v2 — Email Delivery via Resend
+// ProfitLens — Email Delivery via Resend
 // Sprint 4 / Phase 6 implementation.
 // Retry 3x with exponential backoff.
 
@@ -11,7 +11,7 @@ import type { WeeklyMetricsJSON } from "@/domain/types";
 function getResend() {
   return new Resend(process.env.RESEND_API_KEY!);
 }
-const FROM_EMAIL = process.env.RESEND_FROM_EMAIL ?? "reports@kitchencfo.app";
+const FROM_EMAIL = process.env.RESEND_FROM_EMAIL ?? "reports@profitlens.app";
 
 async function sendWithRetry(
   fn: () => Promise<void>,
@@ -39,7 +39,7 @@ export async function sendOwnerReport(
     await resend.emails.send({
       from: FROM_EMAIL,
       to: toEmail,
-      subject: `Kitchen CFO | Weekly Report | ${metrics.restaurant} | ${metrics.weekStart} – ${metrics.weekEnd}`,
+      subject: `ProfitLens | Weekly Profit Report | ${metrics.restaurant} | ${metrics.weekStart} – ${metrics.weekEnd}`,
       html: ownerReportHtml(metrics, narrative),
     });
   });
@@ -55,7 +55,7 @@ export async function sendChefReport(
     await resend.emails.send({
       from: FROM_EMAIL,
       to: toEmail,
-      subject: `Kitchen CFO | Chef Briefing | ${metrics.weekStart} – ${metrics.weekEnd}`,
+      subject: `ProfitLens | Kitchen Briefing | ${metrics.weekStart} – ${metrics.weekEnd}`,
       html: chefReportHtml(metrics, narrative),
     });
   });

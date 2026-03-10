@@ -199,7 +199,7 @@ export function generateChefNarrative(metrics: WeeklyMetricsJSON): string {
     const top = metrics.wasteFlags[0];
     focus = `This week's focus: ${top.ingredientName} — check prep quantities against recipe specs.`;
   } else if (metrics.varianceDirection === "UNDER") {
-    focus = `This week's focus: maintain current efficiency — food cost is ${pct(Math.abs(metrics.varianceAud))} below theoretical.`;
+    focus = `This week's focus: maintain current efficiency — food cost is ${aud(Math.abs(metrics.varianceAud))} (${pct(Math.abs(metrics.variancePct))}) below theoretical.`;
   } else {
     focus = `This week's focus: keep food cost moving toward the ${pct(metrics.foodCostTargetPct)} target — the team is close.`;
   }

@@ -1,0 +1,13 @@
+<svg width="256" height="256" viewBox="0 0 256 256" xmlns="http://www.w3.org/2000/svg">
+  <circle cx="128" cy="128" r="110" fill="#1F7A63"/>
+  <circle cx="128" cy="128" r="70" fill="none" stroke="#FFFFFF" stroke-width="10" opacity="0.9"/>
+  <polyline
+    points="80,150 110,120 140,135 175,95"
+    fill="none"
+    stroke="#F59E0B"
+    stroke-width="10"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+  />
+  <polygon points="175,95 190,102 178,115" fill="#F59E0B"/>
+</svg>

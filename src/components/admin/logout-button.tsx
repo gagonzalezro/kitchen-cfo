@@ -15,13 +15,13 @@ export function LogoutButton() {
 
   return (
     <Button
-      variant="ghost"
+      variant="outline"
       size="sm"
-      className="w-full justify-start text-sidebar-foreground/70 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
+      className="justify-start border-white/15 bg-white/10 text-white hover:border-white/20 hover:bg-white/16 hover:text-white"
       onClick={handleSignOut}
     >
-      <LogOut aria-hidden="true" data-icon="inline-start" />
-      Sign Out
+      <LogOut data-icon="inline-start" />
+      Sign out
     </Button>
   );
 }

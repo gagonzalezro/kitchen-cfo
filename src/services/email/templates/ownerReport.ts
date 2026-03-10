@@ -1,85 +1,133 @@
 // src/services/email/templates/ownerReport.ts
-// Kitchen CFO — Owner Report Email (HTML)
+// ProfitLens — Owner Report Email (HTML)
 // Rules: max 640px, HTML tables for layout, inline styles only, no external images.
 
 import type { WeeklyMetricsJSON } from "@/domain/types";
+
+function formatAud(v: number) {
+  return new Intl.NumberFormat("en-AU", { style: "currency", currency: "AUD", maximumFractionDigits: 0 }).format(Math.abs(v));
+}
+function formatPct(v: number) { return `${v.toFixed(1)}%`; }
 
 export function ownerReportHtml(
   metrics: WeeklyMetricsJSON,
   narrative: string
 ): string {
-  const dciColor = metrics.dci === "HIGH" ? "#16a34a" : metrics.dci === "MEDIUM" ? "#d97706" : "#dc2626";
-  const varianceColor = metrics.varianceDirection === "OVER" ? "#dc2626" : metrics.varianceDirection === "UNDER" ? "#16a34a" : "#6b7280";
+  const dciColor = metrics.dci === "HIGH" ? "#14713a" : metrics.dci === "MEDIUM" ? "#b45309" : "#991b1b";
+  const dciLabel = metrics.dci === "HIGH" ? "HIGH — Full confidence" : metrics.dci === "MEDIUM" ? "MEDIUM — Partial coverage" : "LOW — Verify before acting";
+  const isOver = metrics.varianceDirection === "OVER";
+  const isUnder = metrics.varianceDirection === "UNDER";
+  const varianceColor = isOver ? "#991b1b" : isUnder ? "#14713a" : "#5f6b7a";
+  const varianceLabel = isOver ? `+${formatAud(metrics.varianceAud)} above plan` : isUnder ? `${formatAud(Math.abs(metrics.varianceAud))} under plan` : "On plan";
+  const fcOver = metrics.foodCostRealPct > metrics.foodCostTargetPct;
+
+  const paragraphs = narrative.split(/\n\n+/).filter(Boolean);
+  const firstPara = paragraphs[0] ?? narrative;
+  const restPara = paragraphs.slice(1).join("\n\n");
 
   return `<!DOCTYPE html>
-<html>
-<head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head>
-<body style="margin:0;padding:0;background:#f3f4f6;font-family:Arial,sans-serif">
-<table width="100%" cellpadding="0" cellspacing="0" style="background:#f3f4f6;padding:20px 0">
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>ProfitLens — Weekly Report</title>
+</head>
+<body style="margin:0;padding:0;background:#f2f5f4;font-family:Arial,Helvetica,sans-serif;-webkit-text-size-adjust:100%">
+<table width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#f2f5f4;padding:32px 16px">
 <tr><td align="center">
-<table width="640" cellpadding="0" cellspacing="0" style="background:#fff;border-radius:8px;overflow:hidden">
+<table width="600" cellpadding="0" cellspacing="0" border="0" style="background:#ffffff;border-radius:10px;overflow:hidden;border:1px solid #d8e3de;max-width:600px">
 
-<!-- Header -->
-<tr><td style="background:#1e293b;padding:24px 32px">
-  <p style="margin:0;color:#94a3b8;font-size:12px;text-transform:uppercase;letter-spacing:1px">Kitchen CFO</p>
-  <h1 style="margin:4px 0 0;color:#fff;font-size:22px">${metrics.restaurant} — Weekly Report</h1>
-  <p style="margin:4px 0 0;color:#94a3b8;font-size:13px">${metrics.weekStart} to ${metrics.weekEnd}</p>
+<!-- HEADER -->
+<tr><td style="background:#020617;padding:32px 32px 28px">
+  <p style="margin:0 0 8px;color:#22c55e;font-size:11px;letter-spacing:2px;text-transform:uppercase;font-weight:700">ProfitLens</p>
+  <h1 style="margin:0;color:#ffffff;font-size:22px;font-weight:700;letter-spacing:-0.5px;line-height:1.2">${metrics.restaurant}</h1>
+  <p style="margin:6px 0 0;color:#94a3b8;font-size:13px">Weekly Executive Brief &nbsp;·&nbsp; ${metrics.weekStart} – ${metrics.weekEnd}</p>
 </td></tr>
 
-<!-- DCI Badge -->
-<tr><td style="padding:12px 32px;background:#f8fafc;border-bottom:1px solid #e2e8f0">
-  <span style="color:${dciColor};font-size:13px;font-weight:bold">Data Confidence: ${metrics.dci}</span>
-  ${metrics.dciReasons.length > 0 ? `<span style="color:#6b7280;font-size:12px;margin-left:8px">${metrics.dciReasons[0]}</span>` : ""}
+<!-- DCI BANNER -->
+<tr><td style="padding:12px 32px;background:#f8fbfa;border-bottom:1px solid #dfe7e4">
+  <table width="100%" cellpadding="0" cellspacing="0" border="0">
+    <tr>
+      <td>
+        <span style="display:inline-block;padding:3px 10px;border-radius:99px;background:${dciColor}18;color:${dciColor};font-size:12px;font-weight:700;letter-spacing:0.3px">DCI ${dciLabel}</span>
+      </td>
+      ${metrics.dciReasons[0] ? `<td style="text-align:right;font-size:12px;color:#7a8d87">${metrics.dciReasons[0]}</td>` : ""}
+    </tr>
+  </table>
 </td></tr>
 
-<!-- Key Metrics -->
-<tr><td style="padding:24px 32px">
-  <table width="100%" cellpadding="8" cellspacing="0">
-    <tr style="background:#f8fafc">
-      <td style="text-align:center;border-radius:4px">
-        <p style="margin:0;font-size:11px;color:#6b7280;text-transform:uppercase">Total Sales</p>
-        <p style="margin:4px 0 0;font-size:24px;font-weight:bold;color:#1e293b">$${metrics.salesTotal.toFixed(2)}</p>
+<!-- KPI GRID -->
+<tr><td style="padding:24px 32px 0">
+  <table width="100%" cellpadding="0" cellspacing="0" border="0">
+    <tr>
+      <td width="25%" style="padding:0 6px 0 0;vertical-align:top">
+        <div style="background:#f8fbfa;border:1px solid #dfe7e4;border-radius:8px;padding:14px 14px 12px;text-align:left">
+          <p style="margin:0;font-size:10px;color:#7a8d87;text-transform:uppercase;letter-spacing:1.5px;font-weight:600">Sales</p>
+          <p style="margin:6px 0 0;font-size:22px;font-weight:700;color:#1f2937;letter-spacing:-0.5px">${formatAud(metrics.salesTotal)}</p>
+          <p style="margin:3px 0 0;font-size:11px;color:#9aada8">${metrics.salesDaysCount} days</p>
+        </div>
       </td>
-      <td style="text-align:center">
-        <p style="margin:0;font-size:11px;color:#6b7280;text-transform:uppercase">Food Cost %</p>
-        <p style="margin:4px 0 0;font-size:24px;font-weight:bold;color:#1e293b">${metrics.foodCostRealPct.toFixed(1)}%</p>
-        <p style="margin:2px 0 0;font-size:11px;color:#6b7280">Target: ${metrics.foodCostTargetPct}%</p>
+      <td width="25%" style="padding:0 6px;vertical-align:top">
+        <div style="background:#f8fbfa;border:1px solid ${fcOver ? "#d97706" : "#dfe7e4"};border-radius:8px;padding:14px 14px 12px;text-align:left">
+          <p style="margin:0;font-size:10px;color:#7a8d87;text-transform:uppercase;letter-spacing:1.5px;font-weight:600">Food Cost</p>
+          <p style="margin:6px 0 0;font-size:22px;font-weight:700;color:${fcOver ? "#b45309" : "#14713a"};letter-spacing:-0.5px">${formatPct(metrics.foodCostRealPct)}</p>
+          <p style="margin:3px 0 0;font-size:11px;color:#9aada8">Target ${formatPct(metrics.foodCostTargetPct)}</p>
+        </div>
       </td>
-      <td style="text-align:center">
-        <p style="margin:0;font-size:11px;color:#6b7280;text-transform:uppercase">Variance</p>
-        <p style="margin:4px 0 0;font-size:24px;font-weight:bold;color:${varianceColor}">${metrics.varianceAud >= 0 ? "+" : ""}$${metrics.varianceAud.toFixed(2)}</p>
-        <p style="margin:2px 0 0;font-size:11px;color:#6b7280">${metrics.varianceDirection}</p>
+      <td width="25%" style="padding:0 6px;vertical-align:top">
+        <div style="background:#f8fbfa;border:1px solid ${isOver ? "#dc2626" : "#dfe7e4"};border-radius:8px;padding:14px 14px 12px;text-align:left">
+          <p style="margin:0;font-size:10px;color:#7a8d87;text-transform:uppercase;letter-spacing:1.5px;font-weight:600">${isOver ? "Margin Leak" : "Efficiency"}</p>
+          <p style="margin:6px 0 0;font-size:22px;font-weight:700;color:${varianceColor};letter-spacing:-0.5px">${formatAud(metrics.varianceAud)}</p>
+          <p style="margin:3px 0 0;font-size:11px;color:#9aada8">${varianceLabel}</p>
+        </div>
       </td>
-      <td style="text-align:center">
-        <p style="margin:0;font-size:11px;color:#6b7280;text-transform:uppercase">Potential Savings</p>
-        <p style="margin:4px 0 0;font-size:24px;font-weight:bold;color:#16a34a">$${metrics.potentialSavingsAud.toFixed(2)}</p>
+      <td width="25%" style="padding:0 0 0 6px;vertical-align:top">
+        <div style="background:#f0fdf4;border:1px solid #bbf7d0;border-radius:8px;padding:14px 14px 12px;text-align:left">
+          <p style="margin:0;font-size:10px;color:#166534;text-transform:uppercase;letter-spacing:1.5px;font-weight:600">Recoverable</p>
+          <p style="margin:6px 0 0;font-size:22px;font-weight:700;color:#16a34a;letter-spacing:-0.5px">${formatAud(metrics.potentialSavingsAud)}</p>
+          <p style="margin:3px 0 0;font-size:11px;color:#15803d">opportunity</p>
+        </div>
       </td>
     </tr>
   </table>
 </td></tr>
 
-<!-- Narrative -->
-<tr><td style="padding:0 32px 24px">
-  <h2 style="font-size:15px;color:#1e293b;margin:0 0 12px">Executive Summary</h2>
-  <p style="font-size:14px;line-height:1.6;color:#374151;margin:0;white-space:pre-wrap">${narrative}</p>
+<!-- NARRATIVE -->
+<tr><td style="padding:24px 32px">
+  <p style="margin:0 0 6px;font-size:11px;color:#7a8d87;text-transform:uppercase;letter-spacing:1.5px;font-weight:600">Executive Summary</p>
+  <div style="border:1px solid #dfe7e4;border-radius:8px;overflow:hidden">
+    <div style="padding:16px 18px;background:#f8fbfa;border-bottom:1px solid #dfe7e4">
+      <p style="margin:0;font-size:14px;line-height:1.7;color:#1f2937;font-weight:500">${firstPara}</p>
+    </div>
+    ${restPara ? `<div style="padding:16px 18px"><p style="margin:0;font-size:14px;line-height:1.7;color:#4b5563;white-space:pre-wrap">${restPara}</p></div>` : ""}
+  </div>
 </td></tr>
 
-<!-- Top Alerts -->
+<!-- TOP COST ALERTS -->
 ${metrics.topMarginDrops.length > 0 ? `
 <tr><td style="padding:0 32px 24px">
-  <h2 style="font-size:15px;color:#1e293b;margin:0 0 12px">Top Cost Alerts</h2>
-  <table width="100%" cellpadding="8" cellspacing="0" style="border:1px solid #fee2e2;border-radius:6px">
-    ${metrics.topMarginDrops.slice(0, 3).map((d) => `
-    <tr style="border-bottom:1px solid #fee2e2">
-      <td style="font-size:13px;color:#374151">${d.ingredientName}</td>
-      <td style="text-align:right;font-size:13px;font-weight:bold;color:#dc2626">+$${d.weeklyImpactAud.toFixed(2)}</td>
+  <p style="margin:0 0 10px;font-size:11px;color:#7a8d87;text-transform:uppercase;letter-spacing:1.5px;font-weight:600">Top Cost Alerts</p>
+  <table width="100%" cellpadding="0" cellspacing="0" border="0" style="border:1px solid #fcd7c8;border-radius:8px;overflow:hidden">
+    <tr style="background:#fff8f5">
+      <td style="padding:8px 14px;font-size:11px;color:#9a7060;font-weight:600;text-transform:uppercase;letter-spacing:1px">Ingredient</td>
+      <td style="padding:8px 14px;font-size:11px;color:#9a7060;font-weight:600;text-transform:uppercase;letter-spacing:1px;text-align:right">Weekly Impact</td>
+    </tr>
+    ${metrics.topMarginDrops.slice(0, 3).map((d, i) => `
+    <tr style="border-top:1px solid #fcd7c8${i === 0 ? "" : ""}">
+      <td style="padding:10px 14px;font-size:13px;color:#374151;font-weight:500">${d.ingredientName}</td>
+      <td style="padding:10px 14px;font-size:13px;font-weight:700;color:#991b1b;text-align:right">+${formatAud(d.weeklyImpactAud)}</td>
     </tr>`).join("")}
   </table>
 </td></tr>` : ""}
 
-<!-- Footer -->
-<tr><td style="padding:16px 32px;background:#f8fafc;border-top:1px solid #e2e8f0">
-  <p style="margin:0;font-size:11px;color:#9ca3af">Generated by Kitchen CFO AI-v2 on ${new Date(metrics.generatedAt).toLocaleString("en-AU")}. All figures in AUD.</p>
+<!-- FOOTER -->
+<tr><td style="padding:16px 32px;background:#f8fbfa;border-top:1px solid #dfe7e4">
+  <table width="100%" cellpadding="0" cellspacing="0" border="0">
+    <tr>
+      <td style="font-size:11px;color:#9aada8">ProfitLens · ${new Date(metrics.generatedAt).toLocaleDateString("en-AU", { day: "numeric", month: "long", year: "numeric" })}</td>
+      <td style="text-align:right;font-size:11px;color:#9aada8">All figures in AUD · Pilot access</td>
+    </tr>
+  </table>
 </td></tr>
 
 </table>
