@@ -16,17 +16,7 @@ import { Card, CardHeader, CardTitle, CardDescription, CardContent } from "@/com
 import { Empty, EmptyHeader, EmptyTitle, EmptyDescription, EmptyMedia } from "@/components/ui/empty";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Alert, AlertTitle, AlertDescription } from "@/components/ui/alert";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-  AlertDialogTrigger,
-} from "@/components/ui/alert-dialog";
+import { TablePagination, useTablePagination } from "@/components/admin/table-pagination";
 import { Button } from "@/components/ui/button";
 import {
   Table,
@@ -67,6 +57,7 @@ export default function SalesPage() {
   const [isDragging, setIsDragging] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [deleting, setDeleting] = useState<string | null>(null);
+  const [deleteConfirm, setDeleteConfirm] = useState<string | null>(null);
   const [result, setResult] = useState<UploadResult | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -146,6 +137,7 @@ export default function SalesPage() {
     totalLines: batches.reduce((sum, b) => sum + b._count.lines, 0),
     latestBatch: batches[0],
   }), [batches]);
+  const batchesPagination = useTablePagination(batches);
   const unmappedCount = result?.unmappedItems?.length ?? 0;
   const coveragePct =
     result?.ok && (result.linesImported ?? 0) + (result.linesRejected ?? 0) > 0
@@ -418,7 +410,7 @@ export default function SalesPage() {
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {batches.map((batch) => (
+                {batchesPagination.pageItems.map((batch) => (
                   <TableRow key={batch.id}>
                     <TableCell className="font-medium tabular-nums">
                       {batch.weekStart === batch.weekEnd
@@ -435,45 +427,48 @@ export default function SalesPage() {
                       {new Date(batch.importedAt).toLocaleDateString()}
                     </TableCell>
                     <TableCell>
-                      <AlertDialog>
-                        <AlertDialogTrigger asChild>
+                      {deleteConfirm === batch.id ? (
+                        <div className="flex items-center justify-end gap-1.5">
+                          <span className="text-xs text-muted-foreground whitespace-nowrap">Delete?</span>
+                          <Button
+                            variant="destructive"
+                            size="sm"
+                            onClick={() => { void handleDelete(batch.id); setDeleteConfirm(null); }}
+                            disabled={deleting === batch.id}
+                          >
+                            {deleting === batch.id ? <Loader2 className="size-3 animate-spin" /> : "Confirm"}
+                          </Button>
                           <Button
                             variant="ghost"
-                            size="icon-sm"
-                            className="text-muted-foreground hover:text-destructive"
+                            size="sm"
+                            onClick={() => setDeleteConfirm(null)}
                             disabled={deleting === batch.id}
-                            aria-label={`Delete batch ${batch.id.slice(0, 8)}`}
                           >
-                            {deleting === batch.id ? (
-                              <Loader2 className="size-4 animate-spin" />
-                            ) : (
-                              <Trash2 className="size-4" />
-                            )}
+                            Cancel
                           </Button>
-                        </AlertDialogTrigger>
-                        <AlertDialogContent>
-                          <AlertDialogHeader>
-                            <AlertDialogTitle>Delete this batch?</AlertDialogTitle>
-                            <AlertDialogDescription>
-                              This will permanently remove {batch._count.lines} sales lines. This cannot be undone.
-                            </AlertDialogDescription>
-                          </AlertDialogHeader>
-                          <AlertDialogFooter>
-                            <AlertDialogCancel>Cancel</AlertDialogCancel>
-                            <AlertDialogAction
-                              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
-                              onClick={() => handleDelete(batch.id)}
-                            >
-                              Delete
-                            </AlertDialogAction>
-                          </AlertDialogFooter>
-                        </AlertDialogContent>
-                      </AlertDialog>
+                        </div>
+                      ) : (
+                        <Button
+                          variant="ghost"
+                          size="icon-sm"
+                          className="float-right text-muted-foreground hover:text-destructive"
+                          disabled={deleting === batch.id}
+                          onClick={() => setDeleteConfirm(batch.id)}
+                          aria-label={`Delete batch ${batch.id.slice(0, 8)}`}
+                        >
+                          {deleting === batch.id ? (
+                            <Loader2 className="size-4 animate-spin" />
+                          ) : (
+                            <Trash2 className="size-4" />
+                          )}
+                        </Button>
+                      )}
                     </TableCell>
                   </TableRow>
                 ))}
               </TableBody>
             </Table>
+            <TablePagination pagination={batchesPagination} />
           </div>
         )}
         </CardContent>

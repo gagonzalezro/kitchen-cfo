@@ -5,6 +5,7 @@ import {
   AlertCircle,
   CheckCircle2,
   Database,
+  Leaf,
   Loader2,
   Package,
   ShoppingBag,
@@ -25,7 +26,7 @@ import { Alert, AlertTitle, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { toast } from "sonner";
 
-type ImportType = "inventory" | "menuitems" | "subrecipes" | "suppliers";
+type ImportType = "inventory" | "menuitems" | "subrecipes" | "suppliers" | "mmitem";
 
 interface ImportResult {
   ok: boolean;
@@ -74,6 +75,15 @@ const IMPORT_CONFIGS = [
     fileName: "orders.json",
     icon: Truck,
     target: "Supplier",
+  },
+  {
+    type: "mmitem" as ImportType,
+    title: "MarketMan Item",
+    description:
+      "Single ingredient export from MarketMan item detail. Imports name, base unit, price, yield and pack size conversions.",
+    fileName: "item-detail.json",
+    icon: Leaf,
+    target: "Ingredient",
   },
 ] as const;
 

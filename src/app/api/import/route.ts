@@ -10,13 +10,15 @@ import {
   MenuItemsJsonSchema,
   SubRecipesJsonSchema,
   SuppliersJsonSchema,
+  MarketManItemJsonSchema,
   mapUnit,
+  buildConversions,
 } from "@/validators/importJson";
 import { Unit } from "@prisma/client";
 
-type ImportType = "inventory" | "menuitems" | "subrecipes" | "suppliers";
+type ImportType = "inventory" | "menuitems" | "subrecipes" | "suppliers" | "mmitem";
 
-const VALID_TYPES = new Set<ImportType>(["inventory", "menuitems", "subrecipes", "suppliers"]);
+const VALID_TYPES = new Set<ImportType>(["inventory", "menuitems", "subrecipes", "suppliers", "mmitem"]);
 
 export async function POST(request: NextRequest) {
   try {
@@ -53,6 +55,8 @@ export async function POST(request: NextRequest) {
         return importSubRecipes(raw, restaurantId);
       case "suppliers":
         return importSuppliers(raw, restaurantId);
+      case "mmitem":
+        return importMarketManItem(raw, restaurantId);
     }
   } catch (error) {
     return handleTenantError(error);
@@ -371,6 +375,65 @@ async function importSuppliers(raw: unknown, restaurantId: string) {
       updated: alreadyExist,
       skipped,
     },
+    { status: 201 }
+  );
+}
+
+// ── MarketMan Item Detail → Ingredient (upsert single) ──
+
+async function importMarketManItem(raw: unknown, restaurantId: string) {
+  const parsed = MarketManItemJsonSchema.safeParse(raw);
+  if (!parsed.success) {
+    return NextResponse.json(
+      { error: "Validation failed", details: parsed.error.flatten() },
+      { status: 400 }
+    );
+  }
+
+  const { Item, CountDefs } = parsed.data;
+  const name = Item.Name.trim();
+  const baseUnit = mapUnit(Item.ItemMeasureTypeName);
+  const currentPriceAP = Item.LocalPrice ?? 0;
+  const defaultYieldPct = Item.Loss != null ? Math.max(1, 100 - Item.Loss) : 100;
+  const conversions = buildConversions(CountDefs);
+
+  const existing = await prisma.ingredient.findFirst({
+    where: { restaurantId, name },
+    select: { id: true },
+  });
+
+  const now = new Date();
+  if (existing) {
+    await prisma.ingredient.update({
+      where: { id: existing.id },
+      data: {
+        baseUnit,
+        currentPriceAP,
+        defaultYieldPct,
+        conversions: conversions as object ?? null,
+        priceUpdatedAt: now,
+      },
+    });
+    return NextResponse.json(
+      { type: "mmitem", total: 1, created: 0, updated: 1, skipped: 0 },
+      { status: 201 }
+    );
+  }
+
+  await prisma.ingredient.create({
+    data: {
+      restaurantId,
+      name,
+      baseUnit,
+      currentPriceAP,
+      defaultYieldPct,
+      conversions: conversions as object ?? undefined,
+      isActive: true,
+    },
+  });
+
+  return NextResponse.json(
+    { type: "mmitem", total: 1, created: 1, updated: 0, skipped: 0 },
     { status: 201 }
   );
 }

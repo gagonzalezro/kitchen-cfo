@@ -6,6 +6,7 @@ import Link from "next/link";
 import { useSession } from "@/lib/auth-client";
 import { formatAud, formatPct } from "@/lib/format";
 import { TableToolbar } from "@/components/admin/table-toolbar";
+import { TablePagination, useTablePagination } from "@/components/admin/table-pagination";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -15,14 +16,6 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
 import { Skeleton } from "@/components/ui/skeleton";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
 import {
   Select,
   SelectContent,
@@ -83,7 +76,7 @@ export default function ReportsPage() {
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
 
-  // Generate dialog state
+  // Generate form state
   const [generateOpen, setGenerateOpen] = useState(false);
   const [weekStart, setWeekStart] = useState("");
   const [weekEnd, setWeekEnd] = useState("");
@@ -91,7 +84,7 @@ export default function ReportsPage() {
   const [generating, setGenerating] = useState(false);
   const [genResult, setGenResult] = useState<GenerateResult | null>(null);
 
-  // Feedback dialog state
+  // Feedback form state
   const [selectedReport, setSelectedReport] = useState<string | null>(null);
   const [rating, setRating] = useState("5");
   const [comment, setComment] = useState("");
@@ -162,12 +155,18 @@ export default function ReportsPage() {
     setFeedbackSaving(false);
   }
 
-  function openGenerateDialog() {
+  function openGenerateForm() {
     setGenResult(null);
     setWeekStart("");
     setWeekEnd("");
     setSendEmail(false);
     setGenerateOpen(true);
+  }
+
+  function openFeedback(reportId: string) {
+    setRating("5");
+    setComment("");
+    setSelectedReport(reportId);
   }
 
   const filteredReports = useMemo(() => {
@@ -182,11 +181,17 @@ export default function ReportsPage() {
       );
     });
   }, [reports, search]);
+  const reportsPagination = useTablePagination(filteredReports);
 
   const { latestReport, totalSavings } = useMemo(() => ({
     latestReport: reports[0],
     totalSavings: reports.reduce((sum, report) => sum + Number(report.savingsEstimated), 0),
   }), [reports]);
+
+  const selectedReportData = useMemo(
+    () => reports.find((r) => r.id === selectedReport) ?? null,
+    [reports, selectedReport]
+  );
 
   return (
     <div className="flex flex-col gap-8">
@@ -248,6 +253,138 @@ export default function ReportsPage() {
         </div>
       </div>
 
+      {/* Inline generate report form */}
+      {generateOpen ? (
+        <Card>
+          <CardHeader>
+            <CardTitle>Generate Weekly Report</CardTitle>
+            <CardDescription>
+              Select the reporting window, optionally trigger email delivery, and run the metrics engine plus narrative layer.
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            {genResult?.ok ? (
+              <div className="flex flex-col gap-5">
+                <Alert>
+                  <Sparkles className="h-4 w-4" />
+                  <AlertTitle>Report generated · {genResult.status ?? "READY"}</AlertTitle>
+                  <AlertDescription>
+                    DCI {genResult.dci ?? "—"} · ref {genResult.reportId?.slice(0, 8) ?? "pending"}…
+                  </AlertDescription>
+                </Alert>
+                <div className="grid grid-cols-3 gap-3">
+                  <div className="rounded-xl border border-border/70 bg-secondary/50 px-4 py-4">
+                    <p className="text-[0.65rem] font-semibold uppercase tracking-[0.12em] text-muted-foreground">Sales</p>
+                    <p className="mt-1 text-xl font-semibold tracking-[-0.03em] text-foreground">{formatAud(genResult.salesTotal ?? 0)}</p>
+                    <p className="text-xs text-muted-foreground">weekly revenue</p>
+                  </div>
+                  <div className="rounded-xl border border-border/70 bg-secondary/50 px-4 py-4">
+                    <p className="text-[0.65rem] font-semibold uppercase tracking-[0.12em] text-muted-foreground">Real FC%</p>
+                    <p className="mt-1 text-xl font-semibold tracking-[-0.03em] text-foreground">{formatPct(genResult.foodCostRealPct ?? 0)}</p>
+                    <p className="text-xs text-muted-foreground">cost ratio</p>
+                  </div>
+                  <div className="rounded-xl border border-border/70 bg-secondary/50 px-4 py-4">
+                    <p className="text-[0.65rem] font-semibold uppercase tracking-[0.12em] text-muted-foreground">Savings</p>
+                    <p className="mt-1 text-xl font-semibold tracking-[-0.03em] text-foreground">{formatAud(genResult.potentialSavingsAud ?? 0)}</p>
+                    <p className="text-xs text-muted-foreground">recoverable</p>
+                  </div>
+                </div>
+                <div className="flex gap-3">
+                  <Button
+                    variant="outline"
+                    className="flex-1"
+                    onClick={() => { setGenerateOpen(false); setGenResult(null); }}
+                  >
+                    Close
+                  </Button>
+                  {genResult.reportId ? (
+                    <Button asChild className="flex-1">
+                      <Link href={`/reports/${genResult.reportId}`}>
+                        <ExternalLink data-icon="inline-start" />
+                        View Full Report
+                      </Link>
+                    </Button>
+                  ) : null}
+                </div>
+              </div>
+            ) : (
+              <div className="flex flex-col gap-5">
+                {genResult && !genResult.ok ? (
+                  <Alert variant="destructive">
+                    <Sparkles className="h-4 w-4" />
+                    <AlertTitle>Report generation failed</AlertTitle>
+                    <AlertDescription>
+                      {genResult.error ?? "The report pipeline did not complete successfully."}
+                      {genResult.code ? (
+                        <p className="mt-1 font-mono text-xs text-current/75">{genResult.code}</p>
+                      ) : null}
+                    </AlertDescription>
+                  </Alert>
+                ) : null}
+
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <div className="flex flex-col gap-1.5">
+                    <Label htmlFor="report-week-start">Week start</Label>
+                    <Input
+                      id="report-week-start"
+                      type="date"
+                      value={weekStart}
+                      onChange={(event) => setWeekStart(event.target.value)}
+                    />
+                  </div>
+                  <div className="flex flex-col gap-1.5">
+                    <Label htmlFor="report-week-end">Week end</Label>
+                    <Input
+                      id="report-week-end"
+                      type="date"
+                      value={weekEnd}
+                      onChange={(event) => setWeekEnd(event.target.value)}
+                    />
+                  </div>
+                </div>
+
+                <div className="rounded-xl border border-border/70 bg-secondary/50 flex items-center justify-between gap-4 px-4 py-4">
+                  <div className="flex flex-col gap-1">
+                    <p className="text-sm font-semibold text-foreground">Send report email</p>
+                    <p className="text-sm leading-6 text-muted-foreground">
+                      Pipeline will attempt email delivery immediately after generation.
+                    </p>
+                  </div>
+                  <Switch
+                    checked={sendEmail}
+                    onCheckedChange={setSendEmail}
+                    aria-label="Toggle report email delivery"
+                  />
+                </div>
+
+                <div className="flex gap-3">
+                  <Button
+                    variant="outline"
+                    className="flex-1"
+                    onClick={() => { setGenerateOpen(false); setGenResult(null); }}
+                  >
+                    Cancel
+                  </Button>
+                  <Button className="flex-1" onClick={handleGenerate} disabled={generating}>
+                    {generating ? (
+                      <>
+                        <Loader2 data-icon="inline-start" className="animate-spin" />
+                        Generating Report
+                      </>
+                    ) : (
+                      <>
+                        <Zap data-icon="inline-start" />
+                        Generate Report
+                      </>
+                    )}
+                  </Button>
+                </div>
+              </div>
+            )}
+          </CardContent>
+        </Card>
+      ) : null}
+
       <div className="grid gap-5 xl:grid-cols-[minmax(0,1.25fr)_minmax(20rem,0.75fr)]">
         {/* History card */}
         <Card>
@@ -260,7 +397,7 @@ export default function ReportsPage() {
                   Track generated weeks, confidence levels and estimated savings. Jump directly to the full report or leave accuracy feedback.
                 </CardDescription>
               </div>
-              <Button size="sm" onClick={openGenerateDialog} className="shrink-0 mt-0.5">
+              <Button size="sm" onClick={openGenerateForm} className="shrink-0 mt-0.5">
                 <Zap data-icon="inline-start" className="size-3.5" />
                 Generate Report
               </Button>
@@ -271,7 +408,10 @@ export default function ReportsPage() {
               <TableToolbar
                 searchPlaceholder="Filter by week, status or DCI..."
                 searchValue={search}
-                onSearch={setSearch}
+                onSearch={(term) => {
+                  setSearch(term);
+                  reportsPagination.resetPage();
+                }}
                 count={filteredReports.length}
               />
             )}
@@ -295,7 +435,7 @@ export default function ReportsPage() {
                     </EmptyDescription>
                   </EmptyHeader>
                   <EmptyContent>
-                    <Button onClick={openGenerateDialog}>
+                    <Button onClick={openGenerateForm}>
                       <Zap data-icon="inline-start" />
                       Generate first report
                     </Button>
@@ -320,7 +460,7 @@ export default function ReportsPage() {
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {filteredReports.map((report) => (
+                    {reportsPagination.pageItems.map((report) => (
                       <TableRow key={report.id}>
                         <TableCell className="font-medium tabular-nums">
                           {new Date(report.weekStart).toLocaleDateString()} –{" "}
@@ -345,7 +485,7 @@ export default function ReportsPage() {
                             <Button
                               variant="ghost"
                               size="icon-sm"
-                              onClick={() => setSelectedReport(report.id)}
+                              onClick={() => openFeedback(report.id)}
                               title="Rate report accuracy"
                               aria-label={`Rate report ${report.id}`}
                             >
@@ -362,6 +502,7 @@ export default function ReportsPage() {
                     ))}
                   </TableBody>
                 </Table>
+                <TablePagination pagination={reportsPagination} />
               </div>
             )}
           </CardContent>
@@ -414,7 +555,7 @@ export default function ReportsPage() {
                 <p className="max-w-[200px] text-xs text-muted-foreground">
                   Your first weekly report preview will appear here.
                 </p>
-                <Button variant="outline" size="sm" onClick={openGenerateDialog} className="mt-2">
+                <Button variant="outline" size="sm" onClick={openGenerateForm} className="mt-2">
                   Generate Now
                 </Button>
               </div>
@@ -423,199 +564,74 @@ export default function ReportsPage() {
         </Card>
       </div>
 
-      {/* Generate Report Dialog */}
-      <Dialog
-        open={generateOpen}
-        onOpenChange={(open) => {
-          setGenerateOpen(open);
-          if (!open) setGenResult(null);
-        }}
-      >
-        <DialogContent className="sm:max-w-lg">
-          <DialogHeader>
-            <DialogTitle>Generate Weekly Report</DialogTitle>
-            <DialogDescription>
-              Select the reporting window, optionally trigger email delivery, and run the metrics engine plus narrative layer.
-            </DialogDescription>
-          </DialogHeader>
-
-          {genResult?.ok ? (
-            <div className="flex flex-col gap-5 py-1">
-              <Alert>
-                <Sparkles className="h-4 w-4" />
-                <AlertTitle>Report generated · {genResult.status ?? "READY"}</AlertTitle>
-                <AlertDescription>
-                  DCI {genResult.dci ?? "—"} · ref {genResult.reportId?.slice(0, 8) ?? "pending"}…
-                </AlertDescription>
-              </Alert>
-              <div className="grid grid-cols-3 gap-3">
-                <div className="rounded-xl border border-border/70 bg-secondary/50 px-4 py-4">
-                  <p className="text-[0.65rem] font-semibold uppercase tracking-[0.12em] text-muted-foreground">Sales</p>
-                  <p className="mt-1 text-xl font-semibold tracking-[-0.03em] text-foreground">{formatAud(genResult.salesTotal ?? 0)}</p>
-                  <p className="text-xs text-muted-foreground">weekly revenue</p>
-                </div>
-                <div className="rounded-xl border border-border/70 bg-secondary/50 px-4 py-4">
-                  <p className="text-[0.65rem] font-semibold uppercase tracking-[0.12em] text-muted-foreground">Real FC%</p>
-                  <p className="mt-1 text-xl font-semibold tracking-[-0.03em] text-foreground">{formatPct(genResult.foodCostRealPct ?? 0)}</p>
-                  <p className="text-xs text-muted-foreground">cost ratio</p>
-                </div>
-                <div className="rounded-xl border border-border/70 bg-secondary/50 px-4 py-4">
-                  <p className="text-[0.65rem] font-semibold uppercase tracking-[0.12em] text-muted-foreground">Savings</p>
-                  <p className="mt-1 text-xl font-semibold tracking-[-0.03em] text-foreground">{formatAud(genResult.potentialSavingsAud ?? 0)}</p>
-                  <p className="text-xs text-muted-foreground">recoverable</p>
-                </div>
-              </div>
-              <DialogFooter className="gap-2 sm:gap-0">
-                <Button
-                  variant="outline"
-                  onClick={() => {
-                    setGenerateOpen(false);
-                    setGenResult(null);
-                  }}
-                >
-                  Close
-                </Button>
-                {genResult.reportId && (
-                  <Button asChild>
-                    <Link href={`/reports/${genResult.reportId}`}>
-                      <ExternalLink data-icon="inline-start" />
-                      View Full Report
-                    </Link>
-                  </Button>
-                )}
-              </DialogFooter>
-            </div>
-          ) : (
-            <div className="flex flex-col gap-5 py-1">
-              {genResult && !genResult.ok && (
-                <Alert variant="destructive">
-                  <Sparkles className="h-4 w-4" />
-                  <AlertTitle>Report generation failed</AlertTitle>
-                  <AlertDescription>
-                    {genResult.error ?? "The report pipeline did not complete successfully."}
-                    {genResult.code ? (
-                      <p className="mt-1 font-mono text-xs text-current/75">{genResult.code}</p>
-                    ) : null}
-                  </AlertDescription>
-                </Alert>
-              )}
-
+      {/* Inline feedback form */}
+      {selectedReport ? (
+        <Card>
+          <CardHeader>
+            <CardTitle>Rate Report Accuracy</CardTitle>
+            <CardDescription>
+              {selectedReportData
+                ? `${new Date(selectedReportData.weekStart).toLocaleDateString()} – ${new Date(selectedReportData.weekEnd).toLocaleDateString()} · `
+                : ""}
+              Capture whether the numbers and narrative matched what actually happened in the kitchen.
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <div className="flex flex-col gap-5">
               <div className="grid gap-4 sm:grid-cols-2">
                 <div className="flex flex-col gap-1.5">
-                  <Label htmlFor="report-week-start">Week start</Label>
-                  <Input
-                    id="report-week-start"
-                    type="date"
-                    value={weekStart}
-                    onChange={(event) => setWeekStart(event.target.value)}
-                  />
-                </div>
-                <div className="flex flex-col gap-1.5">
-                  <Label htmlFor="report-week-end">Week end</Label>
-                  <Input
-                    id="report-week-end"
-                    type="date"
-                    value={weekEnd}
-                    onChange={(event) => setWeekEnd(event.target.value)}
-                  />
+                  <Label htmlFor="feedback-rating">Accuracy rating</Label>
+                  <Select value={rating} onValueChange={setRating}>
+                    <SelectTrigger id="feedback-rating">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectGroup>
+                        <SelectItem value="1">1 · Poor</SelectItem>
+                        <SelectItem value="2">2 · Weak</SelectItem>
+                        <SelectItem value="3">3 · Fair</SelectItem>
+                        <SelectItem value="4">4 · Strong</SelectItem>
+                        <SelectItem value="5">5 · Excellent</SelectItem>
+                      </SelectGroup>
+                    </SelectContent>
+                  </Select>
                 </div>
               </div>
 
-              <div className="rounded-xl border border-border/70 bg-secondary/50 flex items-center justify-between gap-4 px-4 py-4">
-                <div className="flex flex-col gap-1">
-                  <p className="text-sm font-semibold text-foreground">Send report email</p>
-                  <p className="text-sm leading-6 text-muted-foreground">
-                    Pipeline will attempt email delivery immediately after generation.
-                  </p>
-                </div>
-                <Switch
-                  checked={sendEmail}
-                  onCheckedChange={setSendEmail}
-                  aria-label="Toggle report email delivery"
+              <div className="flex flex-col gap-1.5">
+                <Label htmlFor="feedback-comment">Comment</Label>
+                <Textarea
+                  id="feedback-comment"
+                  rows={4}
+                  value={comment}
+                  onChange={(event) => setComment(event.target.value)}
+                  placeholder="Anything the narrative or numbers missed…"
                 />
               </div>
 
-              <DialogFooter className="gap-2 sm:gap-0">
-                <Button variant="outline" onClick={() => setGenerateOpen(false)}>
+              <div className="flex gap-3">
+                <Button
+                  variant="outline"
+                  className="flex-1"
+                  onClick={() => { setSelectedReport(null); setComment(""); setRating("5"); }}
+                >
                   Cancel
                 </Button>
-                <Button onClick={handleGenerate} disabled={generating}>
-                  {generating ? (
+                <Button className="flex-1" onClick={handleFeedback} disabled={feedbackSaving}>
+                  {feedbackSaving ? (
                     <>
                       <Loader2 data-icon="inline-start" className="animate-spin" />
-                      Generating Report
+                      Saving Feedback
                     </>
                   ) : (
-                    <>
-                      <Zap data-icon="inline-start" />
-                      Generate Report
-                    </>
+                    "Submit Feedback"
                   )}
                 </Button>
-              </DialogFooter>
+              </div>
             </div>
-          )}
-        </DialogContent>
-      </Dialog>
-
-      {/* Feedback Dialog */}
-      <Dialog open={Boolean(selectedReport)} onOpenChange={(open) => !open && setSelectedReport(null)}>
-        <DialogContent className="sm:max-w-md">
-          <DialogHeader>
-            <DialogTitle>Rate Report Accuracy</DialogTitle>
-            <DialogDescription>
-              Capture whether the numbers and narrative matched what actually happened in the kitchen.
-            </DialogDescription>
-          </DialogHeader>
-
-          <div className="flex flex-col gap-4 py-1">
-            <div className="flex flex-col gap-1.5">
-              <Label htmlFor="feedback-rating">Accuracy rating</Label>
-              <Select value={rating} onValueChange={setRating}>
-                <SelectTrigger id="feedback-rating">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectGroup>
-                    <SelectItem value="1">1 · Poor</SelectItem>
-                    <SelectItem value="2">2 · Weak</SelectItem>
-                    <SelectItem value="3">3 · Fair</SelectItem>
-                    <SelectItem value="4">4 · Strong</SelectItem>
-                    <SelectItem value="5">5 · Excellent</SelectItem>
-                  </SelectGroup>
-                </SelectContent>
-              </Select>
-            </div>
-
-            <div className="flex flex-col gap-1.5">
-              <Label htmlFor="feedback-comment">Comment</Label>
-              <Textarea
-                id="feedback-comment"
-                rows={4}
-                value={comment}
-                onChange={(event) => setComment(event.target.value)}
-                placeholder="Anything the narrative or numbers missed…"
-              />
-            </div>
-          </div>
-
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setSelectedReport(null)}>
-              Cancel
-            </Button>
-            <Button onClick={handleFeedback} disabled={feedbackSaving}>
-              {feedbackSaving ? (
-                <>
-                  <Loader2 data-icon="inline-start" className="animate-spin" />
-                  Saving Feedback
-                </>
-              ) : (
-                "Submit Feedback"
-              )}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+          </CardContent>
+        </Card>
+      ) : null}
     </div>
   );
 }

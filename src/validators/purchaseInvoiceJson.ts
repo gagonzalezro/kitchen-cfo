@@ -16,6 +16,7 @@ const InvoiceItemSchema = z
       .record(z.string(), z.number())
       .optional()
       .nullable(),
+    ReceiveTypeSelectedID: z.number().optional().nullable(),
   })
   .strip();
 

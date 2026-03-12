@@ -20,18 +20,8 @@ import { Card, CardHeader, CardTitle, CardDescription, CardContent } from "@/com
 import { Empty, EmptyHeader, EmptyTitle, EmptyDescription, EmptyMedia, EmptyContent } from "@/components/ui/empty";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Alert, AlertTitle, AlertDescription } from "@/components/ui/alert";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-  AlertDialogTrigger,
-} from "@/components/ui/alert-dialog";
 import { TableToolbar } from "@/components/admin/table-toolbar";
+import { TablePagination, useTablePagination } from "@/components/admin/table-pagination";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -72,6 +62,7 @@ interface PurchaseBatch {
   importedAt: string;
   supplier: { name: string };
   _count: { lines: number };
+  totalCost: number;
 }
 
 interface PurchaseLine {
@@ -98,6 +89,7 @@ export default function PurchasesPage() {
   ]);
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState<string | null>(null);
+  const [deleteConfirm, setDeleteConfirm] = useState<string | null>(null);
   const [result, setResult] = useState<{ ok: boolean; message: string } | null>(null);
 
   // Invoice JSON upload state
@@ -237,6 +229,7 @@ export default function PurchasesPage() {
         (b.invoiceRef ?? "").toLowerCase().includes(q)
     );
   }, [batches, search]);
+  const batchesPagination = useTablePagination(filteredBatches);
 
   const totalImportedLines = useMemo(
     () => batches.reduce((sum, b) => sum + b._count.lines, 0),
@@ -598,7 +591,10 @@ export default function PurchasesPage() {
           <TableToolbar
             searchPlaceholder="Filter by supplier or reference..."
             searchValue={search}
-            onSearch={setSearch}
+            onSearch={(term) => {
+              setSearch(term);
+              batchesPagination.resetPage();
+            }}
             count={filteredBatches.length}
           />
         )}
@@ -633,12 +629,13 @@ export default function PurchasesPage() {
                   <TableHead>Supplier</TableHead>
                   <TableHead>Reference</TableHead>
                   <TableHead>Lines</TableHead>
+                  <TableHead className="text-right">Total</TableHead>
                   <TableHead>Imported At</TableHead>
                   <TableHead className="w-10" />
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {filteredBatches.map((batch) => (
+                {batchesPagination.pageItems.map((batch) => (
                   <TableRow
                     key={batch.id}
                     className="cursor-pointer"
@@ -658,49 +655,55 @@ export default function PurchasesPage() {
                       )}
                     </TableCell>
                     <TableCell className="tabular-nums">{batch._count.lines}</TableCell>
+                    <TableCell className="text-right tabular-nums font-medium">
+                      {formatAud(batch.totalCost)}
+                    </TableCell>
                     <TableCell className="text-muted-foreground">
                       {new Date(batch.importedAt).toLocaleDateString()}
                     </TableCell>
                     <TableCell onClick={(e) => e.stopPropagation()}>
-                      <AlertDialog>
-                        <AlertDialogTrigger asChild>
+                      {deleteConfirm === batch.id ? (
+                        <div className="flex items-center justify-end gap-1.5">
+                          <span className="text-xs text-muted-foreground whitespace-nowrap">Delete?</span>
+                          <Button
+                            variant="destructive"
+                            size="sm"
+                            onClick={() => { void handleDelete(batch.id); setDeleteConfirm(null); }}
+                            disabled={deleting === batch.id}
+                          >
+                            {deleting === batch.id ? <Loader2 className="size-3 animate-spin" /> : "Confirm"}
+                          </Button>
                           <Button
                             variant="ghost"
-                            size="icon-sm"
-                            className="text-muted-foreground hover:text-destructive"
+                            size="sm"
+                            onClick={() => setDeleteConfirm(null)}
                             disabled={deleting === batch.id}
-                            aria-label={`Delete batch ${batch.id.slice(0, 8)}`}
                           >
-                            {deleting === batch.id ? (
-                              <Loader2 className="size-4 animate-spin" />
-                            ) : (
-                              <Trash2 className="size-4" />
-                            )}
+                            Cancel
                           </Button>
-                        </AlertDialogTrigger>
-                        <AlertDialogContent>
-                          <AlertDialogHeader>
-                            <AlertDialogTitle>Delete this batch?</AlertDialogTitle>
-                            <AlertDialogDescription>
-                              This will permanently remove {batch._count.lines} purchase lines from {batch.supplier.name}. This cannot be undone.
-                            </AlertDialogDescription>
-                          </AlertDialogHeader>
-                          <AlertDialogFooter>
-                            <AlertDialogCancel>Cancel</AlertDialogCancel>
-                            <AlertDialogAction
-                              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
-                              onClick={() => handleDelete(batch.id)}
-                            >
-                              Delete
-                            </AlertDialogAction>
-                          </AlertDialogFooter>
-                        </AlertDialogContent>
-                      </AlertDialog>
+                        </div>
+                      ) : (
+                        <Button
+                          variant="ghost"
+                          size="icon-sm"
+                          className="text-muted-foreground hover:text-destructive"
+                          disabled={deleting === batch.id}
+                          onClick={() => setDeleteConfirm(batch.id)}
+                          aria-label={`Delete batch ${batch.id.slice(0, 8)}`}
+                        >
+                          {deleting === batch.id ? (
+                            <Loader2 className="size-4 animate-spin" />
+                          ) : (
+                            <Trash2 className="size-4" />
+                          )}
+                        </Button>
+                      )}
                     </TableCell>
                   </TableRow>
                 ))}
               </TableBody>
             </Table>
+            <TablePagination pagination={batchesPagination} />
           </div>
         )}
         </CardContent>

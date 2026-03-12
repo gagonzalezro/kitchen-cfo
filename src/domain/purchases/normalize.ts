@@ -60,6 +60,21 @@ export function normalizeToBaseQuantity(
     }
   }
 
+  // 1b. Unit-name as conversion key (cross-unit: e.g. KG→EACH stored as conversions["kg"])
+  if (ingredientConversions) {
+    const key = unit.toLowerCase();
+    const factor = ingredientConversions[key];
+    if (factor && factor > 0) {
+      const baseQty = qty.mul(factor);
+      return {
+        baseQuantity: baseQty,
+        baseUnitCost: computeBaseUnitCost(cost, baseQty),
+        normalized: true,
+        conversionNote: `${unit} × ${factor} → ${ingredientBaseUnit}`,
+      };
+    }
+  }
+
   // 2. Standard sub-unit (G→KG, ML→L)
   const normRule = UNIT_NORMALIZATION[unit.toUpperCase()];
   if (normRule && normRule.baseUnit === ingredientBaseUnit) {

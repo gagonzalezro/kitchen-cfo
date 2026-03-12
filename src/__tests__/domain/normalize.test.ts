@@ -80,6 +80,21 @@ describe("normalizeToBaseQuantity", () => {
     expect(result.baseQuantity.toNumber()).toBe(20); // 2 × 10
   });
 
+  it("converts KG → EACH via conversions map (cross-unit, e.g. pineapple invoiced by weight)", () => {
+    // 1 EA = 2 KG → conversions["kg"] = 0.5 (1 KG = 0.5 EACH)
+    const result = normalizeToBaseQuantity({
+      quantityAP: 10, // 10 KG received
+      unit: "KG",
+      totalCost: 42.50,
+      ingredientConversions: { kg: 0.5 },
+      ingredientBaseUnit: "EACH",
+    });
+    expect(result.baseQuantity.toNumber()).toBe(5);    // 10 × 0.5 = 5 EACH
+    expect(result.baseUnitCost.toNumber()).toBe(8.5);  // 42.50 / 5
+    expect(result.normalized).toBe(true);
+    expect(result.conversionNote).toBe("KG × 0.5 → EACH");
+  });
+
   it("throws NormalizationError when no conversion path exists", () => {
     expect(() =>
       normalizeToBaseQuantity({

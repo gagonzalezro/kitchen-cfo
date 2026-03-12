@@ -21,11 +21,17 @@ export async function GET(request: NextRequest) {
       include: {
         supplier: { select: { name: true } },
         _count: { select: { lines: true } },
+        lines: { select: { totalCost: true } },
       },
       orderBy: { invoiceDate: "desc" },
     });
 
-    return NextResponse.json(batches);
+    const result = batches.map(({ lines, ...batch }) => ({
+      ...batch,
+      totalCost: lines.reduce((sum, l) => sum + Number(l.totalCost), 0),
+    }));
+
+    return NextResponse.json(result);
   } catch (error) {
     return handleTenantError(error);
   }

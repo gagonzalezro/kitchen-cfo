@@ -75,18 +75,19 @@ async function main() {
   }
   console.log(`  Suppliers: ${Object.keys(suppliers).length} created`);
 
-  // ─── Ingredients (Top 10) ───
+  // ─── Ingredients (Top 10 + Tomatoes) ───
   const ingredientData = [
-    { name: "Chicken Thigh (bone-in)", baseUnit: "KG" as const, defaultYieldPct: 75,  currentPriceAP: 8.50 },
-    { name: "Beef Chuck",              baseUnit: "KG" as const, defaultYieldPct: 82,  currentPriceAP: 16.00 },
-    { name: "Avocado (Hass)",          baseUnit: "KG" as const, defaultYieldPct: 68,  currentPriceAP: 11.00 },
-    { name: "Corn Tortilla (15cm)",    baseUnit: "EACH" as const, defaultYieldPct: 100, currentPriceAP: 0.18 },
-    { name: "Flour Tortilla (30cm)",   baseUnit: "EACH" as const, defaultYieldPct: 100, currentPriceAP: 0.35 },
-    { name: "Pinto Beans (dried)",     baseUnit: "KG" as const, defaultYieldPct: 100, currentPriceAP: 4.20 },
-    { name: "Jasmine Rice",            baseUnit: "KG" as const, defaultYieldPct: 100, currentPriceAP: 2.80 },
-    { name: "Chipotle in Adobo",       baseUnit: "KG" as const, defaultYieldPct: 95,  currentPriceAP: 14.50 },
-    { name: "Mozzarella Cheese",       baseUnit: "KG" as const, defaultYieldPct: 100, currentPriceAP: 12.00 },
-    { name: "Chocolate (cooking)",     baseUnit: "KG" as const, defaultYieldPct: 100, currentPriceAP: 9.50 },
+    { name: "Chicken Thigh (bone-in)", baseUnit: "KG" as const,   defaultYieldPct: 75,  currentPriceAP: 8.50  },
+    { name: "Beef Chuck",              baseUnit: "KG" as const,   defaultYieldPct: 82,  currentPriceAP: 16.00 },
+    { name: "Avocado (Hass)",          baseUnit: "KG" as const,   defaultYieldPct: 68,  currentPriceAP: 11.00 },
+    { name: "Corn Tortilla (15cm)",    baseUnit: "EACH" as const, defaultYieldPct: 100, currentPriceAP: 0.18  },
+    { name: "Flour Tortilla (30cm)",   baseUnit: "EACH" as const, defaultYieldPct: 100, currentPriceAP: 0.35  },
+    { name: "Pinto Beans (dried)",     baseUnit: "KG" as const,   defaultYieldPct: 100, currentPriceAP: 4.20  },
+    { name: "Jasmine Rice",            baseUnit: "KG" as const,   defaultYieldPct: 100, currentPriceAP: 2.80  },
+    { name: "Chipotle in Adobo",       baseUnit: "KG" as const,   defaultYieldPct: 95,  currentPriceAP: 14.50 },
+    { name: "Mozzarella Cheese",       baseUnit: "KG" as const,   defaultYieldPct: 100, currentPriceAP: 12.00 },
+    { name: "Chocolate (cooking)",     baseUnit: "KG" as const,   defaultYieldPct: 100, currentPriceAP: 9.50  },
+    { name: "Tomatoes",                baseUnit: "KG" as const,   defaultYieldPct: 100, currentPriceAP: 4.33, conversions: { box: 9 } },
   ];
 
   const ingredients: Record<string, string> = {};

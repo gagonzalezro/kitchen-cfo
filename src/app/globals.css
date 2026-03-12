@@ -191,6 +191,26 @@
     @apply rounded-xl border border-border/70 bg-card px-5 py-4;
   }
 
+  [data-slot="table"] {
+    --table-inline-padding: 5px;
+  }
+
+  /* Compact spacing for shared UI elements when rendered inside data tables. */
+  [data-slot="table"] [data-slot="table-head"],
+  [data-slot="table"] [data-slot="table-cell"],
+  [data-slot="table"] [data-slot="badge"],
+  [data-slot="table"] [data-slot="button"],
+  [data-slot="table"] [data-slot="input"],
+  [data-slot="table"] [data-slot="textarea"],
+  [data-slot="table"] [data-slot="select-trigger"],
+  [data-slot="table"] [data-slot="switch"],
+  [data-slot="table"] [data-slot="checkbox"] {
+    /* important: beat utility classes like px-* emitted by Tailwind/shadcn */
+    padding-inline: var(--table-inline-padding) !important;
+    padding-left: var(--table-inline-padding) !important;
+    padding-right: var(--table-inline-padding) !important;
+  }
+
   /* Alert tone overrides (used by AdminStatusAlert) */
   .tone-success {
     background-color: var(--tone-success-bg);

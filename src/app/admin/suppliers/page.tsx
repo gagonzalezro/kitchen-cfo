@@ -8,26 +8,10 @@ import { Empty, EmptyHeader, EmptyTitle, EmptyDescription, EmptyMedia, EmptyCont
 import { Skeleton } from "@/components/ui/skeleton";
 import { Alert, AlertTitle, AlertDescription } from "@/components/ui/alert";
 import { TableToolbar } from "@/components/admin/table-toolbar";
+import { TablePagination, useTablePagination } from "@/components/admin/table-pagination";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
 import {
   Table,
   TableBody,
@@ -86,6 +70,7 @@ export default function SuppliersPage() {
     setEditing(null);
     setForm(DEFAULT_FORM);
     setError("");
+    setDeleteTarget(null);
     setOpen(true);
   }
 
@@ -97,6 +82,7 @@ export default function SuppliersPage() {
       leadTimeDays: supplier.leadTimeDays,
     });
     setError("");
+    setDeleteTarget(null);
     setOpen(true);
   }
 
@@ -155,6 +141,7 @@ export default function SuppliersPage() {
         (s.email && s.email.toLowerCase().includes(q))
     );
   }, [suppliers, search]);
+  const suppliersPagination = useTablePagination(filteredSuppliers);
 
   const { totalCount, withEmail, avgLeadTime } = useMemo(() => {
     if (!suppliers.length) return { totalCount: 0, withEmail: 0, avgLeadTime: 0 };
@@ -222,6 +209,91 @@ export default function SuppliersPage() {
         </div>
       </div>
 
+      {/* Inline create / edit form */}
+      {open ? (
+        <Card>
+          <CardHeader>
+            <CardTitle>{editing ? "Edit Supplier" : "Add Supplier"}</CardTitle>
+            <CardDescription>
+              {editing
+                ? "Update supplier contact details and delivery lead time."
+                : "Add a new supplier to your directory."}
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <div className="flex flex-col gap-5">
+              <div className="flex flex-col gap-4">
+                <div className="flex flex-col gap-1.5">
+                  <Label htmlFor="supplier-name">Supplier name</Label>
+                  <Input
+                    id="supplier-name"
+                    value={form.name}
+                    onChange={(e) => setForm({ ...form, name: e.target.value })}
+                    placeholder="e.g. Fresh Produce Co"
+                  />
+                </div>
+
+                <div className="flex flex-col gap-1.5">
+                  <Label htmlFor="supplier-email">Email (optional)</Label>
+                  <Input
+                    id="supplier-email"
+                    type="email"
+                    value={form.email}
+                    onChange={(e) => setForm({ ...form, email: e.target.value })}
+                    placeholder="orders@supplier.com"
+                  />
+                </div>
+
+                <div className="flex flex-col gap-1.5">
+                  <Label htmlFor="supplier-lead-time">Lead time (days)</Label>
+                  <Input
+                    id="supplier-lead-time"
+                    type="number"
+                    inputMode="numeric"
+                    min={0}
+                    max={90}
+                    value={form.leadTimeDays}
+                    onChange={(e) =>
+                      setForm({ ...form, leadTimeDays: Number(e.target.value) })
+                    }
+                  />
+                </div>
+              </div>
+
+              {error ? (
+                <Alert variant="destructive">
+                  <Truck className="h-4 w-4" />
+                  <AlertTitle>Could not save supplier</AlertTitle>
+                  <AlertDescription>{error}</AlertDescription>
+                </Alert>
+              ) : null}
+
+              <div className="flex gap-3">
+                <Button
+                  variant="outline"
+                  className="flex-1"
+                  onClick={() => { setOpen(false); setError(""); }}
+                >
+                  Cancel
+                </Button>
+                <Button className="flex-1" onClick={handleSave} disabled={saving}>
+                  {saving ? (
+                    <>
+                      <Loader2 data-icon="inline-start" className="animate-spin" />
+                      Saving…
+                    </>
+                  ) : editing ? (
+                    "Save Changes"
+                  ) : (
+                    "Create Supplier"
+                  )}
+                </Button>
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+      ) : null}
+
       <Card>
         <CardHeader>
           <CardTitle>Supplier Directory</CardTitle>
@@ -234,7 +306,10 @@ export default function SuppliersPage() {
             <TableToolbar
               searchPlaceholder="Filter suppliers by name or email..."
               searchValue={search}
-              onSearch={setSearch}
+              onSearch={(term) => {
+                setSearch(term);
+                suppliersPagination.resetPage();
+              }}
               count={filteredSuppliers.length}
             />
           )}
@@ -276,11 +351,11 @@ export default function SuppliersPage() {
                     <TableHead>Email</TableHead>
                     <TableHead>Lead Time</TableHead>
                     <TableHead>Purchases</TableHead>
-                    <TableHead className="w-24 text-right">Actions</TableHead>
+                    <TableHead className="w-40 text-right">Actions</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {filteredSuppliers.map((supplier) => (
+                  {suppliersPagination.pageItems.map((supplier) => (
                     <TableRow key={supplier.id}>
                       <TableCell className="font-medium text-foreground">{supplier.name}</TableCell>
                       <TableCell className="text-muted-foreground">
@@ -295,127 +370,57 @@ export default function SuppliersPage() {
                         </Badge>
                       </TableCell>
                       <TableCell className="text-right">
-                        <div className="flex items-center justify-end gap-1">
-                          <Button
-                            variant="ghost"
-                            size="icon-sm"
-                            onClick={() => openEdit(supplier)}
-                            aria-label={`Edit ${supplier.name}`}
-                          >
-                            <Pencil />
-                          </Button>
-                          <Button
-                            variant="ghost"
-                            size="icon-sm"
-                            onClick={() => setDeleteTarget(supplier)}
-                            aria-label={`Delete ${supplier.name}`}
-                            disabled={supplier._count.purchases > 0}
-                          >
-                            <Trash2 />
-                          </Button>
-                        </div>
+                        {deleteTarget?.id === supplier.id ? (
+                          <div className="flex items-center justify-end gap-1.5">
+                            <span className="text-xs text-muted-foreground whitespace-nowrap">Delete?</span>
+                            <Button
+                              variant="destructive"
+                              size="sm"
+                              onClick={handleDelete}
+                              disabled={deleting}
+                            >
+                              {deleting ? <Loader2 className="size-3 animate-spin" /> : "Confirm"}
+                            </Button>
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              onClick={() => setDeleteTarget(null)}
+                              disabled={deleting}
+                            >
+                              Cancel
+                            </Button>
+                          </div>
+                        ) : (
+                          <div className="flex items-center justify-end gap-1">
+                            <Button
+                              variant="ghost"
+                              size="icon-sm"
+                              onClick={() => openEdit(supplier)}
+                              aria-label={`Edit ${supplier.name}`}
+                            >
+                              <Pencil />
+                            </Button>
+                            <Button
+                              variant="ghost"
+                              size="icon-sm"
+                              onClick={() => setDeleteTarget(supplier)}
+                              aria-label={`Delete ${supplier.name}`}
+                              disabled={supplier._count.purchases > 0}
+                            >
+                              <Trash2 />
+                            </Button>
+                          </div>
+                        )}
                       </TableCell>
                     </TableRow>
                   ))}
                 </TableBody>
               </Table>
+              <TablePagination pagination={suppliersPagination} />
             </div>
           )}
         </CardContent>
       </Card>
-
-      {/* Create / Edit Dialog */}
-      <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent className="sm:max-w-md">
-          <DialogHeader>
-            <DialogTitle>{editing ? "Edit Supplier" : "Add Supplier"}</DialogTitle>
-            <DialogDescription>
-              {editing
-                ? "Update supplier contact details and delivery lead time."
-                : "Add a new supplier to your directory."}
-            </DialogDescription>
-          </DialogHeader>
-
-          <div className="flex flex-col gap-5 pt-1">
-            <div className="flex flex-col gap-4">
-              <div className="flex flex-col gap-1.5">
-                <Label htmlFor="supplier-name">Supplier name</Label>
-                <Input
-                  id="supplier-name"
-                  value={form.name}
-                  onChange={(e) => setForm({ ...form, name: e.target.value })}
-                  placeholder="e.g. Fresh Produce Co"
-                />
-              </div>
-
-              <div className="flex flex-col gap-1.5">
-                <Label htmlFor="supplier-email">Email (optional)</Label>
-                <Input
-                  id="supplier-email"
-                  type="email"
-                  value={form.email}
-                  onChange={(e) => setForm({ ...form, email: e.target.value })}
-                  placeholder="orders@supplier.com"
-                />
-              </div>
-
-              <div className="flex flex-col gap-1.5">
-                <Label htmlFor="supplier-lead-time">Lead time (days)</Label>
-                <Input
-                  id="supplier-lead-time"
-                  type="number"
-                  inputMode="numeric"
-                  min={0}
-                  max={90}
-                  value={form.leadTimeDays}
-                  onChange={(e) =>
-                    setForm({ ...form, leadTimeDays: Number(e.target.value) })
-                  }
-                />
-              </div>
-            </div>
-
-            {error ? (
-              <Alert variant="destructive">
-                <Truck className="h-4 w-4" />
-                <AlertTitle>Could not save supplier</AlertTitle>
-                <AlertDescription>{error}</AlertDescription>
-              </Alert>
-            ) : null}
-
-            <Button className="w-full" onClick={handleSave} disabled={saving}>
-              {saving ? (
-                <>
-                  <Loader2 data-icon="inline-start" className="animate-spin" />
-                  Saving…
-                </>
-              ) : editing ? (
-                "Save Changes"
-              ) : (
-                "Create Supplier"
-              )}
-            </Button>
-          </div>
-        </DialogContent>
-      </Dialog>
-
-      {/* Delete Confirmation */}
-      <AlertDialog open={!!deleteTarget} onOpenChange={(o) => { if (!o) setDeleteTarget(null); }}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Delete supplier?</AlertDialogTitle>
-            <AlertDialogDescription>
-              This will permanently remove <strong>{deleteTarget?.name}</strong> from your directory. This action cannot be undone.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel disabled={deleting}>Cancel</AlertDialogCancel>
-            <AlertDialogAction onClick={handleDelete} disabled={deleting}>
-              {deleting ? "Deleting…" : "Delete"}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
     </div>
   );
 }

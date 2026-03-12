@@ -103,3 +103,61 @@ export const SuppliersJsonSchema = z.object({
 });
 
 export type VendorLine = z.infer<typeof VendorLineSchema>;
+
+// ── MarketMan Item Detail (single ingredient JSON export) ──
+
+const MMCountDefSchema = z.object({
+  Text: z.string(),
+  Units: z.number(),
+  PackNickname: z.string().nullable().optional(),
+  UOMOnHandConversionRatio: z.number().nullable().optional(),
+}).strip();
+
+export const MarketManItemJsonSchema = z.object({
+  Item: z.object({
+    ID: z.number(),
+    Name: z.string().min(1),
+    ItemMeasureTypeName: z.string().default("Ea"),
+    LocalPrice: z.number().nullable().optional(),
+    Loss: z.number().nullable().optional(),
+  }).strip(),
+  CountDefs: z.array(MMCountDefSchema).default([]),
+}).strip();
+
+export type MarketManItemJson = z.infer<typeof MarketManItemJsonSchema>;
+
+/**
+ * Build Ingredient.conversions from MarketMan CountDefs.
+ *
+ * Two kinds of conversions are extracted:
+ * 1. Pack conversions (Units > 1): 1 pack = Units base units.
+ *    Key = PackNickname ?? first word of Text (e.g. "box" → 9 KG).
+ * 2. Cross-unit conversions (Units ≤ 1, UOMOnHandConversionRatio ≠ 1):
+ *    1 invoice-unit = ratio base units (e.g. "kg" → 0.666 EACH for pineapples).
+ *    Key = first word of Text, value = UOMOnHandConversionRatio.
+ *
+ * Returns null if no conversions found.
+ */
+export function buildConversions(
+  countDefs: Array<{ Text: string; Units: number; PackNickname?: string | null; UOMOnHandConversionRatio?: number | null }>
+): Record<string, number> | null {
+  const result: Record<string, number> = {};
+  for (const def of countDefs) {
+    if (def.Units > 1) {
+      // Pack conversion: use UOMOnHandConversionRatio (true base-unit total) if available.
+      // e.g. "Case (6 × 2 L)" has Units=2 but UOMOnHandConversionRatio=12 (6×2).
+      const raw = def.PackNickname?.trim() || def.Text.split(" ")[0];
+      const key = raw?.toLowerCase();
+      if (key) result[key] = def.UOMOnHandConversionRatio ?? def.Units;
+    } else if (
+      def.UOMOnHandConversionRatio != null &&
+      def.UOMOnHandConversionRatio > 0 &&
+      def.UOMOnHandConversionRatio !== 1.0
+    ) {
+      // Cross-unit conversion: 1 invoice-unit = ratio base units (e.g. 1 KG = 0.666 EACH)
+      const key = def.Text.split(" ")[0].toLowerCase();
+      if (key) result[key] = def.UOMOnHandConversionRatio;
+    }
+  }
+  return Object.keys(result).length > 0 ? result : null;
+}

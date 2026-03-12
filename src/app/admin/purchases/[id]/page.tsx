@@ -1,11 +1,13 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
-import { ArrowLeft } from "lucide-react";
+import { ArrowLeft, RefreshCw } from "lucide-react";
+import { toast } from "sonner";
 import { useSession } from "@/lib/auth-client";
 import { formatAud } from "@/lib/format";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
@@ -29,9 +31,17 @@ interface BatchDetailLine {
   ingredient: { name: string; baseUnit: string };
 }
 
+interface UnmatchedCandidate {
+  ingredientName: string;
+  score: number;
+  method: string;
+}
+
 interface UnmatchedLine {
   name: string;
+  cleanedName?: string;
   reason: string;
+  candidates?: UnmatchedCandidate[];
 }
 
 interface BatchDetail {
@@ -55,22 +65,47 @@ export default function PurchaseDetailPage() {
   const [batch, setBatch] = useState<BatchDetail | null>(null);
   const [loading, setLoading] = useState(true);
   const [notFound, setNotFound] = useState(false);
+  const [reprocessing, setReprocessing] = useState(false);
+
+  const fetchBatch = useCallback(async () => {
+    setLoading(true);
+    try {
+      const r = await fetch(`/api/purchases/${id}`);
+      if (r.status === 404) { setNotFound(true); return; }
+      if (!r.ok) throw new Error("Failed to load");
+      setBatch(await r.json());
+    } catch {
+      setNotFound(true);
+    } finally {
+      setLoading(false);
+    }
+  }, [id]);
 
   useEffect(() => {
     if (session.isPending || !session.data) return;
-    setLoading(true);
-    fetch(`/api/purchases/${id}`)
-      .then(async (r) => {
-        if (r.status === 404) {
-          setNotFound(true);
-          return;
-        }
-        if (!r.ok) throw new Error("Failed to load");
-        setBatch(await r.json());
-      })
-      .catch(() => setNotFound(true))
-      .finally(() => setLoading(false));
-  }, [id, session.isPending, session.data]);
+    fetchBatch();
+  }, [session.isPending, session.data, fetchBatch]);
+
+  async function handleReprocess() {
+    setReprocessing(true);
+    try {
+      const r = await fetch(`/api/purchases/${id}/reprocess`, { method: "POST" });
+      const data = await r.json();
+      if (!r.ok) {
+        toast.error(data.error ?? "Reprocess failed");
+        return;
+      }
+      toast.success(
+        `${data.linesCreated} item${data.linesCreated === 1 ? "" : "s"} matched` +
+          (data.stillUnmatched > 0 ? ` · ${data.stillUnmatched} still untracked` : ""),
+      );
+      await fetchBatch();
+    } catch {
+      toast.error("Reprocess failed");
+    } finally {
+      setReprocessing(false);
+    }
+  }
 
   // js-combine-iterations: compute total + rows in one pass
   const { rows, total } = useMemo(() => {
@@ -242,10 +277,23 @@ export default function PurchaseDetailPage() {
       {unmatched.length > 0 ? (
         <Card>
           <CardHeader>
-            <CardTitle className="text-muted-foreground">Untracked Items</CardTitle>
-            <CardDescription>
-              Items from the invoice that could not be matched to ingredients in your database. Add these ingredients to include them in cost tracking.
-            </CardDescription>
+            <div className="flex items-start justify-between gap-4">
+              <div className="flex flex-col gap-1.5">
+                <CardTitle className="text-muted-foreground">Untracked Items</CardTitle>
+                <CardDescription>
+                  Items that could not be matched. Add ingredients or conversions, then reprocess.
+                </CardDescription>
+              </div>
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={reprocessing}
+                onClick={handleReprocess}
+              >
+                <RefreshCw className={`size-4 ${reprocessing ? "animate-spin" : ""}`} />
+                {reprocessing ? "Reprocessing…" : "Reprocess"}
+              </Button>
+            </div>
           </CardHeader>
           <CardContent>
             <div className="rounded-md border border-dashed">
@@ -259,8 +307,29 @@ export default function PurchaseDetailPage() {
                 <TableBody>
                   {unmatched.map((item, i) => (
                     <TableRow key={i} className="text-muted-foreground">
-                      <TableCell className="font-medium">{item.name}</TableCell>
-                      <TableCell className="text-xs">{item.reason}</TableCell>
+                      <TableCell className="font-medium">
+                        {item.name}
+                        {item.cleanedName && item.cleanedName !== item.name ? (
+                          <span className="block text-xs text-muted-foreground/60">
+                            cleaned: {item.cleanedName}
+                          </span>
+                        ) : null}
+                      </TableCell>
+                      <TableCell className="text-xs">
+                        {item.reason}
+                        {item.candidates && item.candidates.length > 0 ? (
+                          <ul className="mt-1.5 space-y-0.5">
+                            {item.candidates.map((c, j) => (
+                              <li key={j} className="text-muted-foreground/70">
+                                {c.ingredientName}{" "}
+                                <span className="text-muted-foreground/50">
+                                  (score {c.score}, {c.method})
+                                </span>
+                              </li>
+                            ))}
+                          </ul>
+                        ) : null}
+                      </TableCell>
                     </TableRow>
                   ))}
                 </TableBody>

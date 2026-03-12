@@ -15,6 +15,12 @@ import {
   normalizeToBaseQuantity,
   NormalizationError,
 } from "@/domain/purchases/normalize";
+import {
+  resolveIngredientMatch,
+  type IngredientLite,
+  type MatchConfidence,
+  type MatchMethod,
+} from "@/domain/purchases/matcher";
 import { Decimal } from "decimal.js";
 
 export async function POST(request: NextRequest) {
@@ -44,7 +50,7 @@ export async function POST(request: NextRequest) {
           message: `This invoice was already uploaded on ${existing.importedAt.toISOString().slice(0, 10)}`,
           existingBatchId: existing.id,
         },
-        { status: 409 }
+        { status: 409 },
       );
     }
 
@@ -60,7 +66,7 @@ export async function POST(request: NextRequest) {
     if (!parsed.success) {
       return NextResponse.json(
         { error: "JSON validation failed", details: parsed.error.flatten() },
-        { status: 400 }
+        { status: 400 },
       );
     }
 
@@ -71,7 +77,7 @@ export async function POST(request: NextRequest) {
     if (isNaN(Date.parse(invoiceDate))) {
       return NextResponse.json(
         { error: `Could not parse invoice date: "${Doc.Date}"` },
-        { status: 400 }
+        { status: 400 },
       );
     }
 
@@ -90,10 +96,20 @@ export async function POST(request: NextRequest) {
     }
 
     // Load all ingredients for fuzzy matching
-    const allIngredients = await prisma.ingredient.findMany({
-      where: { restaurantId },
-      select: { id: true, name: true, baseUnit: true, conversions: true },
-    });
+    const allIngredients: IngredientLite[] = (
+      await prisma.ingredient.findMany({
+        where: { restaurantId },
+        select: { id: true, name: true, baseUnit: true, conversions: true },
+      })
+    ).map((ing) => ({
+      ...ing,
+      conversions: ing.conversions as Record<string, number> | null,
+    }));
+
+    console.log("[upload] ingredients loaded:", allIngredients.length);
+    allIngredients.forEach((ing) =>
+      console.log(`  - "${ing.name}" (baseUnit=${ing.baseUnit}, conversions=${JSON.stringify(ing.conversions)})`),
+    );
 
     // Match invoice items to ingredients
     type MatchedLine = {
@@ -105,41 +121,125 @@ export async function POST(request: NextRequest) {
       invoiceUnitCost: Decimal | null;
       baseQuantity: Decimal;
       baseUnitCost: Decimal;
+      // Audit fields (in-memory only, not persisted to DB)
+      rawInvoiceName: string;
+      cleanedInvoiceName: string;
+      matchMethod: MatchMethod;
+      matchScore: number;
+      matchConfidence: MatchConfidence;
+      secondBestScore: number;
+    };
+
+    type RawItem = {
+      Quantity: number;
+      ReceiveQuantity: number;
+      Total: number;
+      ItemMeasureTypeName: string;
+      ConversionRatioByReceiveType?: Record<string, number> | null;
+      ReceiveTypeSelectedID?: number | null;
+    };
+
+    type UnmatchedItem = {
+      name: string;
+      cleanedName: string;
+      reason: string;
+      candidates?: Array<{
+        ingredientName: string;
+        score: number;
+        method: string;
+      }>;
+      /** Raw MarketMan item data — stored for reprocessing */
+      rawItem: RawItem;
     };
 
     const matchedLines: MatchedLine[] = [];
-    const unmatchedItems: Array<{ name: string; reason: string }> = [];
+    const unmatchedItems: UnmatchedItem[] = [];
+    const matchSummary = { high: 0, medium: 0, ambiguous: 0, unmatched: 0 };
+
+    const extractRawItem = (item: (typeof Items)[number]): RawItem => ({
+      Quantity: item.Quantity,
+      ReceiveQuantity: item.ReceiveQuantity,
+      Total: item.Total,
+      ItemMeasureTypeName: item.ItemMeasureTypeName,
+      ConversionRatioByReceiveType: item.ConversionRatioByReceiveType,
+      ReceiveTypeSelectedID: item.ReceiveTypeSelectedID,
+    });
 
     for (const item of Items) {
       if (!item.Name?.trim()) continue;
 
-      // Fuzzy match: case-insensitive contains
-      const itemNameLower = item.Name.toLowerCase();
-      const ingredient = allIngredients.find(
-        (ing) =>
-          ing.name.toLowerCase() === itemNameLower ||
-          ing.name.toLowerCase().includes(itemNameLower) ||
-          itemNameLower.includes(ing.name.toLowerCase())
-      );
+      const result = resolveIngredientMatch(item.Name, allIngredients);
 
-      if (!ingredient) {
+      console.log(`[upload] "${item.Name}" → ${result.kind}`, {
+        cleanedName: result.cleanedInvoiceName,
+        ...(result.kind === "matched" && {
+          ingredientName: result.ingredientName,
+          score: result.score,
+          method: result.method,
+          confidence: result.confidence,
+          secondBestScore: result.secondBestScore,
+        }),
+        ...(result.kind === "ambiguous" && {
+          candidates: result.candidates.map((c) => `${c.ingredientName}(${c.score})`).join(", "),
+        }),
+      });
+
+      if (result.kind === "unmatched") {
+        matchSummary.unmatched++;
         unmatchedItems.push({
           name: item.Name,
+          cleanedName: result.cleanedInvoiceName,
           reason: "No matching ingredient found",
+          rawItem: extractRawItem(item),
         });
         continue;
       }
 
-      // Compute quantity in measure unit
+      if (result.kind === "ambiguous") {
+        matchSummary.ambiguous++;
+        unmatchedItems.push({
+          name: item.Name,
+          cleanedName: result.cleanedInvoiceName,
+          reason: result.reason,
+          candidates: result.candidates.map((c) => ({
+            ingredientName: c.ingredientName,
+            score: c.score,
+            method: c.method,
+          })),
+          rawItem: extractRawItem(item),
+        });
+        continue;
+      }
+
+      // kind === "matched"
+      if (result.confidence === "HIGH") matchSummary.high++;
+      else matchSummary.medium++;
+
+      const ingredient = allIngredients.find(
+        (ing) => ing.id === result.ingredientId,
+      )!;
+
+      // Compute quantity in measure unit.
+      // MarketMan uses ReceiveTypeSelectedID to indicate which key in
+      // ConversionRatioByReceiveType to use (0 is valid — don't coerce with ||)
+      const selectedKey =
+        item.ReceiveTypeSelectedID != null
+          ? String(item.ReceiveTypeSelectedID)
+          : "1";
       const conversionRatio =
-        item.ConversionRatioByReceiveType?.["1"] ?? 1;
-      const receiveQty = item.ReceiveQuantity > 0 ? item.ReceiveQuantity : item.Quantity;
+        (item.ConversionRatioByReceiveType?.[selectedKey] ??
+          item.ConversionRatioByReceiveType?.["1"]) ??
+        1;
+      const receiveQty =
+        item.ReceiveQuantity > 0 ? item.ReceiveQuantity : item.Quantity;
       const quantityInMeasureUnit = receiveQty * conversionRatio;
 
       if (quantityInMeasureUnit <= 0) {
         unmatchedItems.push({
           name: item.Name,
+          cleanedName: result.cleanedInvoiceName,
           reason: "Quantity is zero or negative",
+          rawItem: extractRawItem(item),
         });
         continue;
       }
@@ -148,11 +248,11 @@ export async function POST(request: NextRequest) {
       const totalCost = item.Total;
 
       try {
-        const result = normalizeToBaseQuantity({
+        const normResult = normalizeToBaseQuantity({
           quantityAP: quantityInMeasureUnit,
           unit,
           totalCost,
-          ingredientConversions: ingredient.conversions as Record<string, number> | null,
+          ingredientConversions: ingredient.conversions,
           ingredientBaseUnit: ingredient.baseUnit,
         });
 
@@ -170,16 +270,30 @@ export async function POST(request: NextRequest) {
           totalCost: new Decimal(totalCost),
           invoiceUnit: item.ItemMeasureTypeName,
           invoiceUnitCost,
-          baseQuantity: result.baseQuantity,
-          baseUnitCost: result.baseUnitCost,
+          baseQuantity: normResult.baseQuantity,
+          baseUnitCost: normResult.baseUnitCost,
+          rawInvoiceName: item.Name,
+          cleanedInvoiceName: result.cleanedInvoiceName,
+          matchMethod: result.method,
+          matchScore: result.score,
+          matchConfidence: result.confidence,
+          secondBestScore: result.secondBestScore,
         });
       } catch (err) {
+        const reason =
+          err instanceof NormalizationError
+            ? `${err.message} (matched: "${ingredient.name}")`
+            : "Normalization failed";
+        console.log(`[upload] "${item.Name}" → NORMALIZATION FAILED:`, reason, {
+          unit,
+          ingredientBaseUnit: ingredient.baseUnit,
+          ingredientConversions: ingredient.conversions,
+        });
         unmatchedItems.push({
           name: item.Name,
-          reason:
-            err instanceof NormalizationError
-              ? err.message
-              : "Normalization failed",
+          cleanedName: result.cleanedInvoiceName,
+          reason,
+          rawItem: extractRawItem(item),
         });
       }
     }
@@ -190,8 +304,9 @@ export async function POST(request: NextRequest) {
           error:
             "No purchase lines could be matched to ingredients. Check ingredient names match your invoice items.",
           unmatchedItems,
+          matchSummary,
         },
-        { status: 400 }
+        { status: 400 },
       );
     }
 
@@ -204,7 +319,8 @@ export async function POST(request: NextRequest) {
           invoiceDate: new Date(invoiceDate),
           invoiceRef: Doc.Number ?? null,
           fileHash,
-          unmatchedLines: unmatchedItems.length > 0 ? unmatchedItems : undefined,
+          unmatchedLines:
+            unmatchedItems.length > 0 ? unmatchedItems : undefined,
           lines: {
             create: matchedLines.map((ml) => ({
               ingredientId: ml.ingredientId,
@@ -239,6 +355,19 @@ export async function POST(request: NextRequest) {
       .toDecimalPlaces(2)
       .toNumber();
 
+    // Debug matches for pilot-phase auditing
+    const debugMatches = matchedLines.map((ml) => ({
+      rawName: ml.rawInvoiceName,
+      cleanedName: ml.cleanedInvoiceName,
+      matchedIngredient: allIngredients.find(
+        (ing) => ing.id === ml.ingredientId,
+      )?.name,
+      score: ml.matchScore,
+      method: ml.matchMethod,
+      confidence: ml.matchConfidence,
+      secondBestScore: ml.secondBestScore,
+    }));
+
     return NextResponse.json(
       {
         batchId: batch.id,
@@ -248,9 +377,11 @@ export async function POST(request: NextRequest) {
         linesCreated: matchedLines.length,
         linesSkipped: unmatchedItems.length,
         totalCost,
+        matchSummary,
+        debugMatches,
         unmatchedItems,
       },
-      { status: 201 }
+      { status: 201 },
     );
   } catch (error) {
     return handleTenantError(error);
