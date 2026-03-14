@@ -29,7 +29,7 @@ export function AppTopNav({ navItems, trailingAction, className }: AppTopNavProp
   return (
     <header
       className={cn(
-        "sticky top-0 z-50 flex h-14 w-full items-center border-b border-white/[0.07] bg-[#080f1e] px-4 backdrop-blur-sm md:px-8",
+        "sticky top-0 z-50 flex h-14 w-full items-center border-b border-white/[0.07] bg-[#1F7A63] px-4 md:px-8",
         className
       )}
     >

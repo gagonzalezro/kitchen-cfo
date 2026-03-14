@@ -3,15 +3,12 @@
 // Rules: max 640px, HTML tables for layout, inline styles only, no external images.
 
 import type { WeeklyMetricsJSON } from "@/domain/types";
-
-function formatAud(v: number) {
-  return new Intl.NumberFormat("en-AU", { style: "currency", currency: "AUD", maximumFractionDigits: 0 }).format(Math.abs(v));
-}
-function formatPct(v: number) { return `${v.toFixed(1)}%`; }
+import { formatAud, formatPct, emailFooter } from "./helpers";
 
 export function ownerReportHtml(
   metrics: WeeklyMetricsJSON,
-  narrative: string
+  narrative: string,
+  reportId: string
 ): string {
   const dciColor = metrics.dci === "HIGH" ? "#14713a" : metrics.dci === "MEDIUM" ? "#b45309" : "#991b1b";
   const dciLabel = metrics.dci === "HIGH" ? "HIGH — Full confidence" : metrics.dci === "MEDIUM" ? "MEDIUM — Partial coverage" : "LOW — Verify before acting";
@@ -49,7 +46,7 @@ export function ownerReportHtml(
   <table width="100%" cellpadding="0" cellspacing="0" border="0">
     <tr>
       <td>
-        <span style="display:inline-block;padding:3px 10px;border-radius:99px;background:${dciColor}18;color:${dciColor};font-size:12px;font-weight:700;letter-spacing:0.3px">DCI ${dciLabel}</span>
+        <span style="display:inline-block;padding:3px 10px;border-radius:99px;background:${dciColor}18;color:${dciColor};font-size:12px;font-weight:700;letter-spacing:0.3px">DCI ${metrics.dciScore != null ? `${metrics.dciScore}% ` : ""}${dciLabel}</span>
       </td>
       ${metrics.dciReasons[0] ? `<td style="text-align:right;font-size:12px;color:#7a8d87">${metrics.dciReasons[0]}</td>` : ""}
     </tr>
@@ -112,23 +109,15 @@ ${metrics.topMarginDrops.length > 0 ? `
       <td style="padding:8px 14px;font-size:11px;color:#9a7060;font-weight:600;text-transform:uppercase;letter-spacing:1px">Ingredient</td>
       <td style="padding:8px 14px;font-size:11px;color:#9a7060;font-weight:600;text-transform:uppercase;letter-spacing:1px;text-align:right">Weekly Impact</td>
     </tr>
-    ${metrics.topMarginDrops.slice(0, 3).map((d, i) => `
-    <tr style="border-top:1px solid #fcd7c8${i === 0 ? "" : ""}">
+    ${metrics.topMarginDrops.slice(0, 3).map((d) => `
+    <tr style="border-top:1px solid #fcd7c8">
       <td style="padding:10px 14px;font-size:13px;color:#374151;font-weight:500">${d.ingredientName}</td>
       <td style="padding:10px 14px;font-size:13px;font-weight:700;color:#991b1b;text-align:right">+${formatAud(d.weeklyImpactAud)}</td>
     </tr>`).join("")}
   </table>
 </td></tr>` : ""}
 
-<!-- FOOTER -->
-<tr><td style="padding:16px 32px;background:#f8fbfa;border-top:1px solid #dfe7e4">
-  <table width="100%" cellpadding="0" cellspacing="0" border="0">
-    <tr>
-      <td style="font-size:11px;color:#9aada8">ProfitLens · ${new Date(metrics.generatedAt).toLocaleDateString("en-AU", { day: "numeric", month: "long", year: "numeric" })}</td>
-      <td style="text-align:right;font-size:11px;color:#9aada8">All figures in AUD · Pilot access</td>
-    </tr>
-  </table>
-</td></tr>
+${emailFooter(reportId, metrics.generatedAt)}
 
 </table>
 </td></tr>

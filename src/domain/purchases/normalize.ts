@@ -122,3 +122,63 @@ export class NormalizationError extends Error {
     this.name = "NormalizationError";
   }
 }
+
+// ---------------------------------------------------------------------------
+// Normalization fallback — try alternative scored candidates when top fails
+// ---------------------------------------------------------------------------
+
+export interface FallbackCandidate {
+  ingredient: { id: string; name: string; baseUnit: string; conversions: Record<string, number> | null };
+  score: number;
+  method: string;
+}
+
+/**
+ * When the top-scored ingredient match fails normalization (e.g. KG→L impossible),
+ * iterate through alternative candidates sorted by score and try each one.
+ * Returns the first candidate that normalizes successfully, or null.
+ */
+export function tryNormalizeFallback(params: {
+  candidates: FallbackCandidate[];
+  failedIngredientId: string;
+  quantityAP: number;
+  unit: string;
+  totalCost: number;
+  invoiceUnit?: string;
+  minScore?: number;
+}): {
+  ingredientId: string;
+  ingredientName: string;
+  normResult: NormalizationResult;
+  score: number;
+  method: string;
+} | null {
+  const { candidates, failedIngredientId, minScore = 180 } = params;
+
+  for (const candidate of candidates) {
+    if (candidate.ingredient.id === failedIngredientId) continue;
+    if (candidate.score < minScore) break; // sorted descending
+
+    try {
+      const normResult = normalizeToBaseQuantity({
+        quantityAP: params.quantityAP,
+        unit: params.unit,
+        totalCost: params.totalCost,
+        invoiceUnit: params.invoiceUnit,
+        ingredientConversions: candidate.ingredient.conversions,
+        ingredientBaseUnit: candidate.ingredient.baseUnit,
+      });
+      return {
+        ingredientId: candidate.ingredient.id,
+        ingredientName: candidate.ingredient.name,
+        normResult,
+        score: candidate.score,
+        method: candidate.method,
+      };
+    } catch {
+      continue;
+    }
+  }
+
+  return null;
+}

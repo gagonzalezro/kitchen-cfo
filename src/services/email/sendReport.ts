@@ -32,7 +32,8 @@ async function sendWithRetry(
 export async function sendOwnerReport(
   metrics: WeeklyMetricsJSON,
   narrative: string,
-  toEmail: string
+  toEmail: string,
+  reportId: string
 ): Promise<void> {
   const resend = getResend();
   await sendWithRetry(async () => {
@@ -40,7 +41,7 @@ export async function sendOwnerReport(
       from: FROM_EMAIL,
       to: toEmail,
       subject: `ProfitLens | Weekly Profit Report | ${metrics.restaurant} | ${metrics.weekStart} – ${metrics.weekEnd}`,
-      html: ownerReportHtml(metrics, narrative),
+      html: ownerReportHtml(metrics, narrative, reportId),
     });
   });
 }
@@ -48,7 +49,8 @@ export async function sendOwnerReport(
 export async function sendChefReport(
   metrics: WeeklyMetricsJSON,
   narrative: string,
-  toEmail: string
+  toEmail: string,
+  reportId: string
 ): Promise<void> {
   const resend = getResend();
   await sendWithRetry(async () => {
@@ -56,7 +58,7 @@ export async function sendChefReport(
       from: FROM_EMAIL,
       to: toEmail,
       subject: `ProfitLens | Kitchen Briefing | ${metrics.weekStart} – ${metrics.weekEnd}`,
-      html: chefReportHtml(metrics, narrative),
+      html: chefReportHtml(metrics, narrative, reportId),
     });
   });
 }

@@ -6,6 +6,7 @@ import { ArrowLeft, RefreshCw } from "lucide-react";
 import { toast } from "sonner";
 import { useSession } from "@/lib/auth-client";
 import { formatAud } from "@/lib/format";
+import { SortableTableHead, useTableSort } from "@/components/admin/sortable-table-head";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
@@ -14,10 +15,10 @@ import {
   Table,
   TableBody,
   TableCell,
-  TableHead,
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { sortItems } from "@/lib/table-sort";
 
 interface BatchDetailLine {
   id: string;
@@ -58,6 +59,17 @@ interface BatchDetail {
 const EMPTY_LINES: BatchDetailLine[] = [];
 const EMPTY_UNMATCHED: UnmatchedLine[] = [];
 
+type TrackedLineSortKey =
+  | "ingredient"
+  | "qty"
+  | "unit"
+  | "unitCost"
+  | "baseQty"
+  | "baseUnitCost"
+  | "total";
+
+type UnmatchedLineSortKey = "item" | "reason";
+
 export default function PurchaseDetailPage() {
   const { id } = useParams<{ id: string }>();
   const router = useRouter();
@@ -66,6 +78,14 @@ export default function PurchaseDetailPage() {
   const [loading, setLoading] = useState(true);
   const [notFound, setNotFound] = useState(false);
   const [reprocessing, setReprocessing] = useState(false);
+  const trackedSort = useTableSort<TrackedLineSortKey>({
+    key: "ingredient",
+    direction: "asc",
+  });
+  const unmatchedSort = useTableSort<UnmatchedLineSortKey>({
+    key: "item",
+    direction: "asc",
+  });
 
   const fetchBatch = useCallback(async () => {
     setLoading(true);
@@ -128,8 +148,29 @@ export default function PurchaseDetailPage() {
     });
     return { rows, total: sum };
   }, [batch]);
+  const sortedRows = useMemo(
+    () =>
+      sortItems(rows, trackedSort.sort, {
+        ingredient: (row) => row.name,
+        qty: (row) => row.qtyAP,
+        unit: (row) => row.unit,
+        unitCost: (row) => row.invoiceUnitCost,
+        baseQty: (row) => row.baseQty,
+        baseUnitCost: (row) => row.baseUnitCost,
+        total: (row) => row.totalCost,
+      }),
+    [rows, trackedSort.sort]
+  );
 
   const unmatched = batch?.unmatchedLines ?? EMPTY_UNMATCHED;
+  const sortedUnmatched = useMemo(
+    () =>
+      sortItems(unmatched, unmatchedSort.sort, {
+        item: (item) => item.name,
+        reason: (item) => item.reason,
+      }),
+    [unmatched, unmatchedSort.sort]
+  );
 
   if (loading) {
     return (
@@ -225,17 +266,31 @@ export default function PurchaseDetailPage() {
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead>Ingredient</TableHead>
-                  <TableHead className="text-right">Qty</TableHead>
-                  <TableHead>Unit</TableHead>
-                  <TableHead className="text-right">Unit Cost</TableHead>
-                  <TableHead className="text-right">Base Qty</TableHead>
-                  <TableHead className="text-right">Cost / Base</TableHead>
-                  <TableHead className="text-right">Total</TableHead>
+                  <SortableTableHead column="ingredient" label="Ingredient" sort={trackedSort.sort} onSort={trackedSort.toggleSort}>
+                    Ingredient
+                  </SortableTableHead>
+                  <SortableTableHead column="qty" label="Quantity" sort={trackedSort.sort} onSort={trackedSort.toggleSort} align="right">
+                    Qty
+                  </SortableTableHead>
+                  <SortableTableHead column="unit" label="Unit" sort={trackedSort.sort} onSort={trackedSort.toggleSort}>
+                    Unit
+                  </SortableTableHead>
+                  <SortableTableHead column="unitCost" label="Unit Cost" sort={trackedSort.sort} onSort={trackedSort.toggleSort} align="right">
+                    Unit Cost
+                  </SortableTableHead>
+                  <SortableTableHead column="baseQty" label="Base Quantity" sort={trackedSort.sort} onSort={trackedSort.toggleSort} align="right">
+                    Base Qty
+                  </SortableTableHead>
+                  <SortableTableHead column="baseUnitCost" label="Cost per Base Unit" sort={trackedSort.sort} onSort={trackedSort.toggleSort} align="right">
+                    Cost / Base
+                  </SortableTableHead>
+                  <SortableTableHead column="total" label="Total" sort={trackedSort.sort} onSort={trackedSort.toggleSort} align="right">
+                    Total
+                  </SortableTableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {rows.map((row) => (
+                {sortedRows.map((row) => (
                   <TableRow key={row.id}>
                     <TableCell className="font-medium">{row.name}</TableCell>
                     <TableCell className="text-right tabular-nums">
@@ -300,13 +355,17 @@ export default function PurchaseDetailPage() {
               <Table>
                 <TableHeader>
                   <TableRow>
-                    <TableHead>Invoice Item</TableHead>
-                    <TableHead>Reason</TableHead>
+                    <SortableTableHead column="item" label="Invoice Item" sort={unmatchedSort.sort} onSort={unmatchedSort.toggleSort}>
+                      Invoice Item
+                    </SortableTableHead>
+                    <SortableTableHead column="reason" label="Reason" sort={unmatchedSort.sort} onSort={unmatchedSort.toggleSort}>
+                      Reason
+                    </SortableTableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {unmatched.map((item, i) => (
-                    <TableRow key={i} className="text-muted-foreground">
+                  {sortedUnmatched.map((item, i) => (
+                    <TableRow key={`${item.name}-${item.reason}-${i}`} className="text-muted-foreground">
                       <TableCell className="font-medium">
                         {item.name}
                         {item.cleanedName && item.cleanedName !== item.name ? (

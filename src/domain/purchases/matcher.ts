@@ -230,33 +230,46 @@ function classifyConfidence(
 // Main entry point
 // ---------------------------------------------------------------------------
 
-export function resolveIngredientMatch(
+export interface ScoredCandidate {
+  ingredient: IngredientLite;
+  score: number;
+  method: MatchMethod;
+}
+
+/**
+ * Returns all matching candidates sorted by score (descending).
+ * Used by upload/reprocess routes for normalization fallback:
+ * when the top match fails normalization, try the next candidate.
+ */
+export function scoreAllCandidates(
   invoiceName: string,
   ingredients: IngredientLite[],
-): MatchResult {
+): { candidates: ScoredCandidate[]; cleanedInvoiceName: string } {
   const cleaned = cleanInvoiceName(invoiceName);
-
-  // Score all ingredients
-  const scored: Array<{
-    ing: IngredientLite;
-    score: number;
-    method: MatchMethod;
-  }> = [];
+  const candidates: ScoredCandidate[] = [];
 
   for (const ing of ingredients) {
     const { score, method } = scoreCandidate(ing.name, cleaned, ing.conversions);
     if (score > 0) {
-      scored.push({ ing, score, method });
+      candidates.push({ ingredient: ing, score, method });
     }
   }
+
+  candidates.sort((a, b) => b.score - a.score);
+  return { candidates, cleanedInvoiceName: cleaned };
+}
+
+export function resolveIngredientMatch(
+  invoiceName: string,
+  ingredients: IngredientLite[],
+): MatchResult {
+  const { candidates: scored, cleanedInvoiceName: cleaned } =
+    scoreAllCandidates(invoiceName, ingredients);
 
   // No candidates at all
   if (scored.length === 0) {
     return { kind: "unmatched", cleanedInvoiceName: cleaned };
   }
-
-  // Sort descending by score
-  scored.sort((a, b) => b.score - a.score);
 
   const best = scored[0];
   const secondBestScore = scored.length > 1 ? scored[1].score : 0;
@@ -266,8 +279,8 @@ export function resolveIngredientMatch(
   if (confidence) {
     return {
       kind: "matched",
-      ingredientId: best.ing.id,
-      ingredientName: best.ing.name,
+      ingredientId: best.ingredient.id,
+      ingredientName: best.ingredient.name,
       score: best.score,
       method: best.method,
       confidence,
@@ -280,8 +293,8 @@ export function resolveIngredientMatch(
   const candidates: IngredientCandidate[] = scored
     .slice(0, MAX_AMBIGUOUS_CANDIDATES)
     .map((s) => ({
-      ingredientId: s.ing.id,
-      ingredientName: s.ing.name,
+      ingredientId: s.ingredient.id,
+      ingredientName: s.ingredient.name,
       score: s.score,
       method: s.method,
     }));

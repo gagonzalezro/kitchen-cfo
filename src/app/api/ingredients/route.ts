@@ -1,5 +1,5 @@
 // src/app/api/ingredients/route.ts
-// GET /api/ingredients — list active ingredients for restaurant
+// GET /api/ingredients — list all ingredients for restaurant (active + inactive)
 // POST /api/ingredients — create ingredient
 
 import { NextRequest, NextResponse } from "next/server";
@@ -12,7 +12,7 @@ export async function GET(request: NextRequest) {
     const { restaurantId } = await requireTenantRestaurantId();
 
     const ingredients = await prisma.ingredient.findMany({
-      where: { restaurantId, isActive: true },
+      where: { restaurantId },
       orderBy: { name: "asc" },
     });
 

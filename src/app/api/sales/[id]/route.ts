@@ -1,9 +1,35 @@
 // src/app/api/sales/[id]/route.ts
+// GET /api/sales/[id] — single sales batch with lines + posItem
 // DELETE /api/sales/[id] — delete a sales batch with SENT report protection
 
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { requireTenantRestaurantId, handleTenantError } from "@/lib/tenant";
+
+export async function GET(
+  _request: NextRequest,
+  { params }: { params: Promise<{ id: string }> }
+) {
+  try {
+    const { restaurantId } = await requireTenantRestaurantId();
+    const { id } = await params;
+    const batch = await prisma.salesBatch.findFirst({
+      where: { id, restaurantId },
+      include: {
+        lines: {
+          include: { posItem: true },
+          orderBy: { date: "asc" },
+        },
+      },
+    });
+    if (!batch) {
+      return NextResponse.json({ error: "Not found" }, { status: 404 });
+    }
+    return NextResponse.json(batch);
+  } catch (error) {
+    return handleTenantError(error);
+  }
+}
 
 export async function DELETE(
   request: NextRequest,

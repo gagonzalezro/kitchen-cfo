@@ -3,6 +3,7 @@ import { Badge } from "@/components/ui/badge";
 import { formatAud, formatKg, formatPct } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import type { WeeklyMetricsJSON } from "@/domain/types";
+import { clampPercent } from "./utils";
 
 type Props = {
   metrics: Pick<
@@ -17,10 +18,6 @@ type Props = {
     | "recipeCoveragePct"
   >;
 };
-
-function clampPercent(value: number) {
-  return Math.max(8, Math.min(100, Math.round(value)));
-}
 
 function HealthyState({ icon: Icon, title, description }: { icon: React.ElementType; title: string; description: string }) {
   return (
@@ -209,39 +206,39 @@ export function ReportInsightLists({ metrics }: Props) {
       </div>
 
       {/* Confidence + Positive Signals — full width */}
-      <article className="report-card flex flex-col gap-6 px-8 py-8 lg:col-span-2">
-        <div className="flex flex-col gap-1">
-          <h3 className="text-base font-semibold tracking-[-0.02em] text-foreground">
-            Data Confidence and Positive Signals
+      <article className="report-card flex flex-col gap-4 px-6 py-6 lg:col-span-2">
+        <div className="flex flex-col gap-0.5">
+          <h3 className="text-sm font-semibold tracking-[-0.01em] text-foreground">
+            Data Confidence & Positive Signals
           </h3>
-          <p className="text-sm text-muted-foreground">
-            Coverage explains how much trust to place in the report. Wins show what to protect next week.
+          <p className="text-xs text-muted-foreground">
+            Coverage drives report trust. Wins show what to protect.
           </p>
         </div>
 
-        <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,0.9fr)]">
-          <div className="grid gap-3 sm:grid-cols-3">
-            <div className="rounded-[0.9rem] border border-border/80 bg-secondary/55 p-5">
+        <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,0.9fr)]">
+          <div className="grid gap-2 sm:grid-cols-3">
+            <div className="rounded-xl border border-border/80 bg-secondary/55 px-4 py-3.5">
               <p className="text-[0.6rem] font-semibold uppercase tracking-[0.16em] text-muted-foreground">
                 Sales Coverage
               </p>
-              <p className="mt-2 text-xl font-semibold tracking-[-0.03em] text-foreground">
+              <p className="mt-1 text-lg font-semibold tracking-[-0.03em] text-foreground">
                 {formatPct(metrics.dciSalesCoverage)}
               </p>
             </div>
-            <div className="rounded-[0.9rem] border border-border/80 bg-secondary/55 p-5">
+            <div className="rounded-xl border border-border/80 bg-secondary/55 px-4 py-3.5">
               <p className="text-[0.6rem] font-semibold uppercase tracking-[0.16em] text-muted-foreground">
                 Purchase Coverage
               </p>
-              <p className="mt-2 text-xl font-semibold tracking-[-0.03em] text-foreground">
+              <p className="mt-1 text-lg font-semibold tracking-[-0.03em] text-foreground">
                 {formatPct(metrics.dciPurchaseCoverage)}
               </p>
             </div>
-            <div className="rounded-[0.9rem] border border-border/80 bg-secondary/55 p-5">
+            <div className="rounded-xl border border-border/80 bg-secondary/55 px-4 py-3.5">
               <p className="text-[0.6rem] font-semibold uppercase tracking-[0.16em] text-muted-foreground">
                 Recipe Coverage
               </p>
-              <p className="mt-2 text-xl font-semibold tracking-[-0.03em] text-foreground">
+              <p className="mt-1 text-lg font-semibold tracking-[-0.03em] text-foreground">
                 {formatPct(metrics.recipeCoveragePct)}
               </p>
             </div>
@@ -251,7 +248,7 @@ export function ReportInsightLists({ metrics }: Props) {
             {metrics.dciReasons.slice(0, 2).map((reason) => (
               <div
                 key={reason}
-                className="rounded-[0.9rem] border border-border/80 bg-background px-5 py-3.5 text-sm text-muted-foreground"
+                className="rounded-xl border border-border/80 bg-background px-4 py-3 text-sm text-muted-foreground"
               >
                 {reason}
               </div>
@@ -260,7 +257,7 @@ export function ReportInsightLists({ metrics }: Props) {
               wins.map((win) => (
                 <div
                   key={win.metric}
-                  className="rounded-[0.9rem] border border-(--tone-success-border) bg-(--tone-success-bg) px-5 py-3.5"
+                  className="rounded-xl border border-(--tone-success-border) bg-(--tone-success-bg) px-4 py-3"
                 >
                   <span className="text-sm font-semibold text-(--tone-success-foreground)">
                     {win.metric}
@@ -273,7 +270,7 @@ export function ReportInsightLists({ metrics }: Props) {
                 </div>
               ))
             ) : (
-              <div className="rounded-[0.9rem] border border-border/80 bg-background px-5 py-3.5 text-sm text-muted-foreground">
+              <div className="rounded-xl border border-border/80 bg-background px-4 py-3 text-sm text-muted-foreground">
                 No standout positive signals captured this week.
               </div>
             )}

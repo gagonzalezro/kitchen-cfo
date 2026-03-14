@@ -151,10 +151,10 @@ export async function POST(request: NextRequest) {
 
         await Promise.all([
           restaurant.ownerEmail
-            ? sendOwnerReport(metricsJson, ownerNarrative, restaurant.ownerEmail)
+            ? sendOwnerReport(metricsJson, ownerNarrative, restaurant.ownerEmail, report.id)
             : Promise.resolve(),
           restaurant.chefEmail
-            ? sendChefReport(metricsJson, chefNarrative, restaurant.chefEmail)
+            ? sendChefReport(metricsJson, chefNarrative, restaurant.chefEmail, report.id)
             : Promise.resolve(),
         ]);
 

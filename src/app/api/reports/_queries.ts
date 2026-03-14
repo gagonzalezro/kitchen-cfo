@@ -10,19 +10,73 @@ import type {
   IngredientData,
 } from "@/domain/engine/calculateWeeklyMetrics";
 
+// Minimal recipe shape for sub-recipe ingredient expansion
+interface RecipeForExpansion {
+  id: string;
+  yieldServings: string | number;
+  ingredients: Array<{
+    ingredientId: string;
+    quantityEP: string | number;
+    yieldPctOverride: string | number | null;
+    ingredient: { defaultYieldPct: string | number };
+  }>;
+  subRecipes: Array<{ subRecipeId: string; quantity: string | number }>;
+}
+
+/**
+ * Recursively expands a recipe's ingredient lines, including sub-recipe contributions.
+ * multiplier: cumulative factor applied to each ingredient's quantityEP.
+ * visited: cycle guard.
+ */
+function expandRecipeIngredients(
+  recipeId: string,
+  multiplier: number,
+  recipeMap: Map<string, RecipeForExpansion>,
+  visited: Set<string>,
+): SalesLineData["recipeIngredients"] {
+  if (visited.has(recipeId)) return [];
+  const recipe = recipeMap.get(recipeId);
+  if (!recipe) return [];
+
+  const next = new Set(visited);
+  next.add(recipeId);
+
+  const result: SalesLineData["recipeIngredients"] = [];
+
+  for (const ri of recipe.ingredients) {
+    result.push({
+      ingredientId: ri.ingredientId,
+      quantityEP: Number(ri.quantityEP),
+      recipeFactor: multiplier,
+      yieldPct: ri.yieldPctOverride
+        ? Number(ri.yieldPctOverride)
+        : Number(ri.ingredient.defaultYieldPct),
+    });
+  }
+
+  for (const sr of recipe.subRecipes) {
+    const subRecipe = recipeMap.get(sr.subRecipeId);
+    if (!subRecipe) continue;
+    const subYield = Number(subRecipe.yieldServings) || 1;
+    const subMultiplier = multiplier * (Number(sr.quantity) / subYield);
+    result.push(...expandRecipeIngredients(sr.subRecipeId, subMultiplier, recipeMap, next));
+  }
+
+  return result;
+}
+
 export async function fetchReportData(
   restaurantId: string,
   weekStart: string,
-  weekEnd: string
+  weekEnd: string,
 ): Promise<EngineInput> {
   const startDate = new Date(weekStart);
   const endDate = new Date(weekEnd);
 
-  const [restaurant, salesLines, purchaseBatches, activeIngredients, previousReport] =
+  const [restaurant, salesLines, purchaseBatches, activeIngredients, previousReport, allRecipes] =
     await Promise.all([
       prisma.restaurant.findUniqueOrThrow({ where: { id: restaurantId } }),
 
-      // Query by SalesLine.date — works with daily OR weekly uploads
       prisma.salesLine.findMany({
         where: {
           salesBatch: { restaurantId },
@@ -30,19 +84,10 @@ export async function fetchReportData(
         },
         include: {
           posItem: {
-            include: {
-              recipes: {
-                include: {
-                  recipe: {
-                    include: {
-                      ingredients: { include: { ingredient: true } },
-                    },
-                  },
-                },
-              },
-            },
+            // Only need recipeId + recipeFactor; recipe ingredients come from recipeMap
+            include: { recipes: { select: { recipeId: true, recipeFactor: true } } },
           },
-          recipes: true,
+          recipes: true, // SalesLineRecipe[] — which recipes contributed to this line
         },
       }),
 
@@ -65,7 +110,22 @@ export async function fetchReportData(
         orderBy: { weekStart: "desc" },
         select: { metricsJson: true },
       }),
+
+      // All recipes with ingredients + sub-recipe IDs for recursive expansion
+      prisma.recipe.findMany({
+        where: { restaurantId },
+        include: {
+          ingredients: { include: { ingredient: true } },
+          subRecipes: { select: { subRecipeId: true, quantity: true } },
+        },
+      }),
     ]);
+
+  // Build lookup map for recursive sub-recipe expansion
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const recipeMap = new Map<string, RecipeForExpansion>(
+    allRecipes.map((r) => [r.id, r as unknown as RecipeForExpansion]),
+  );
 
   // ─── Transform sales ───
   const salesLineData: SalesLineData[] = [];
@@ -78,21 +138,19 @@ export async function fetchReportData(
 
     for (const slr of line.recipes) {
       const posItemRecipe = line.posItem.recipes.find(
-        (pir) => pir.recipeId === slr.recipeId
+        (pir) => pir.recipeId === slr.recipeId,
       );
       if (!posItemRecipe) continue;
 
-      const recipe = posItemRecipe.recipe;
-      for (const ri of recipe.ingredients) {
-        recipeIngredients.push({
-          ingredientId: ri.ingredientId,
-          quantityEP: Number(ri.quantityEP),
-          recipeFactor: Number(posItemRecipe.recipeFactor),
-          yieldPct: ri.yieldPctOverride
-            ? Number(ri.yieldPctOverride)
-            : Number(ri.ingredient.defaultYieldPct),
-        });
-      }
+      // Expand recipe (and its sub-recipes recursively) into flat ingredient list
+      recipeIngredients.push(
+        ...expandRecipeIngredients(
+          slr.recipeId,
+          Number(posItemRecipe.recipeFactor),
+          recipeMap,
+          new Set(),
+        ),
+      );
     }
 
     salesLineData.push({
@@ -104,7 +162,7 @@ export async function fetchReportData(
     });
   }
 
-  // ─── Transform purchases (use baseQuantity/baseUnitCost from schema patch) ───
+  // ─── Transform purchases ───
   const purchaseLines: PurchaseLineData[] = purchaseBatches.flatMap((batch) =>
     batch.lines.map((line) => ({
       ingredientId: line.ingredientId,
@@ -113,10 +171,10 @@ export async function fetchReportData(
         line.baseUnitCost ??
           (Number(line.quantityAP) > 0
             ? Number(line.totalCost) / Number(line.quantityAP)
-            : 0)
+            : 0),
       ),
       totalCost: Number(line.totalCost),
-    }))
+    })),
   );
 
   // ─── Transform ingredients ───
@@ -160,14 +218,13 @@ export async function fetchReportData(
 export async function validateReportData(
   restaurantId: string,
   weekStart: string,
-  weekEnd: string
+  weekEnd: string,
 ): Promise<string[]> {
   const errors: string[] = [];
   const startDate = new Date(weekStart);
   const endDate = new Date(weekEnd);
 
   const [salesCount, purchaseCount] = await Promise.all([
-    // Check SalesLine.date range — works with daily OR weekly uploads
     prisma.salesLine.count({
       where: {
         salesBatch: { restaurantId },

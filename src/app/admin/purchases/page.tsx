@@ -17,11 +17,13 @@ import { useSession } from "@/lib/auth-client";
 import { cn } from "@/lib/utils";
 import { formatAud } from "@/lib/format";
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from "@/components/ui/card";
+import { MetricCard } from "@/components/admin/metric-card";
 import { Empty, EmptyHeader, EmptyTitle, EmptyDescription, EmptyMedia, EmptyContent } from "@/components/ui/empty";
-import { Skeleton } from "@/components/ui/skeleton";
+import { TableSkeleton } from "@/components/admin/table-skeleton";
 import { Alert, AlertTitle, AlertDescription } from "@/components/ui/alert";
 import { TableToolbar } from "@/components/admin/table-toolbar";
 import { TablePagination, useTablePagination } from "@/components/admin/table-pagination";
+import { SortableTableHead, useTableSort } from "@/components/admin/sortable-table-head";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -43,6 +45,7 @@ import {
 } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
 import { toast } from "sonner";
+import { sortItems } from "@/lib/table-sort";
 
 interface Ingredient {
   id: string;
@@ -73,6 +76,14 @@ interface PurchaseLine {
 }
 
 const UNITS = ["KG", "G", "L", "ML", "EACH"];
+
+type PurchaseBatchSortKey =
+  | "invoiceDate"
+  | "supplier"
+  | "reference"
+  | "lines"
+  | "total"
+  | "importedAt";
 
 export default function PurchasesPage() {
   const session = useSession();
@@ -107,7 +118,13 @@ export default function PurchasesPage() {
     unmatchedItems?: Array<{ name: string; reason: string }>;
     error?: string;
     message?: string;
+    existingBatchId?: string;
   } | null>(null);
+  const [replacing, setReplacing] = useState(false);
+  const { sort, toggleSort } = useTableSort<PurchaseBatchSortKey>({
+    key: "invoiceDate",
+    direction: "desc",
+  });
 
 
   async function load() {
@@ -197,7 +214,11 @@ export default function PurchasesPage() {
       const data = await res.json().catch(() => ({ error: `Server error (${res.status})` }));
 
       if (res.status === 409) {
-        setUploadResult({ ok: false, error: data.message ?? "Duplicate file" });
+        setUploadResult({
+          ok: false,
+          error: data.message ?? "Duplicate file",
+          existingBatchId: data.existingBatchId,
+        });
       } else if (res.ok || res.status === 201) {
         setUploadResult({ ok: true, ...data });
         setInvoiceFile(null);
@@ -210,6 +231,29 @@ export default function PurchasesPage() {
     }
 
     setUploading(false);
+  }
+
+  async function handleReplace() {
+    if (!uploadResult?.existingBatchId || !invoiceFile) return;
+    setReplacing(true);
+
+    const delRes = await fetch(`/api/purchases/${uploadResult.existingBatchId}`, {
+      method: "DELETE",
+    });
+    if (!delRes.ok) {
+      const err = await delRes.json().catch(() => ({ error: "Delete failed" }));
+      setUploadResult({ ok: false, error: err.error ?? "Could not delete existing batch" });
+      setReplacing(false);
+      return;
+    }
+
+    // Remove from local list
+    setBatches((prev) => prev.filter((b) => b.id !== uploadResult.existingBatchId));
+    setUploadResult(null);
+    setReplacing(false);
+
+    // Retry upload
+    await handleInvoiceUpload();
   }
 
   function updateLine(index: number, field: keyof PurchaseLine, value: string | number) {
@@ -229,7 +273,19 @@ export default function PurchasesPage() {
         (b.invoiceRef ?? "").toLowerCase().includes(q)
     );
   }, [batches, search]);
-  const batchesPagination = useTablePagination(filteredBatches);
+  const sortedBatches = useMemo(
+    () =>
+      sortItems(filteredBatches, sort, {
+        invoiceDate: (batch) => new Date(batch.invoiceDate),
+        supplier: (batch) => batch.supplier.name,
+        reference: (batch) => batch.invoiceRef,
+        lines: (batch) => batch._count.lines,
+        total: (batch) => batch.totalCost,
+        importedAt: (batch) => new Date(batch.importedAt),
+      }),
+    [filteredBatches, sort]
+  );
+  const batchesPagination = useTablePagination(sortedBatches);
 
   const totalImportedLines = useMemo(
     () => batches.reduce((sum, b) => sum + b._count.lines, 0),
@@ -248,42 +304,10 @@ export default function PurchasesPage() {
         </div>
 
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          <Card>
-            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-              <CardTitle className="text-sm font-medium">Invoice Batches</CardTitle>
-            </CardHeader>
-            <CardContent>
-              <div className="text-2xl font-bold">{batches.length}</div>
-              <p className="text-xs text-muted-foreground">saved purchase imports</p>
-            </CardContent>
-          </Card>
-          <Card>
-            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-              <CardTitle className="text-sm font-medium">Suppliers</CardTitle>
-            </CardHeader>
-            <CardContent>
-              <div className="text-2xl font-bold">{suppliers.length}</div>
-              <p className="text-xs text-muted-foreground">available to allocate</p>
-            </CardContent>
-          </Card>
-          <Card>
-            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-              <CardTitle className="text-sm font-medium">Draft Lines</CardTitle>
-            </CardHeader>
-            <CardContent>
-              <div className="text-2xl font-bold">{lines.length}</div>
-              <p className="text-xs text-muted-foreground">currently in this invoice</p>
-            </CardContent>
-          </Card>
-          <Card>
-            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-              <CardTitle className="text-sm font-medium">Draft Total</CardTitle>
-            </CardHeader>
-            <CardContent>
-              <div className="text-2xl font-bold">{formatAud(draftTotal)}</div>
-              <p className="text-xs text-muted-foreground">invoice amount being entered</p>
-            </CardContent>
-          </Card>
+          <MetricCard label="Invoice Batches" value={batches.length} description="saved purchase imports" />
+          <MetricCard label="Suppliers" value={suppliers.length} description="available to allocate" />
+          <MetricCard label="Draft Lines" value={lines.length} description="currently in this invoice" />
+          <MetricCard label="Draft Total" value={formatAud(draftTotal)} description="invoice amount being entered" />
         </div>
       </div>
 
@@ -372,7 +396,24 @@ export default function PurchasesPage() {
                   <Alert variant="destructive">
                     <AlertCircle className="size-4" />
                     <AlertTitle>Import failed</AlertTitle>
-                    <AlertDescription className="text-xs">{uploadResult.error}</AlertDescription>
+                    <AlertDescription className="text-xs">
+                      {uploadResult.error}
+                      {uploadResult.existingBatchId && (
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          className="mt-2 w-full"
+                          disabled={replacing}
+                          onClick={handleReplace}
+                        >
+                          {replacing ? (
+                            <><Loader2 className="size-3 animate-spin" />Replacing…</>
+                          ) : (
+                            "Delete existing & re-import"
+                          )}
+                        </Button>
+                      )}
+                    </AlertDescription>
                   </Alert>
                 )
               )}
@@ -599,13 +640,7 @@ export default function PurchasesPage() {
           />
         )}
         {loading ? (
-          <div className="space-y-4">
-            <Skeleton className="h-10 w-full" />
-            <Skeleton className="h-10 w-full" />
-            <Skeleton className="h-10 w-full" />
-            <Skeleton className="h-10 w-full" />
-            <Skeleton className="h-10 w-full" />
-          </div>
+          <TableSkeleton columns={7} />
         ) : batches.length === 0 ? (
           <div className="py-8">
             <Empty>
@@ -625,12 +660,30 @@ export default function PurchasesPage() {
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead>Invoice Date</TableHead>
-                  <TableHead>Supplier</TableHead>
-                  <TableHead>Reference</TableHead>
-                  <TableHead>Lines</TableHead>
-                  <TableHead className="text-right">Total</TableHead>
-                  <TableHead>Imported At</TableHead>
+                  <SortableTableHead column="invoiceDate" label="Invoice Date" sort={sort} onSort={toggleSort}>
+                    Invoice Date
+                  </SortableTableHead>
+                  <SortableTableHead column="supplier" label="Supplier" sort={sort} onSort={toggleSort}>
+                    Supplier
+                  </SortableTableHead>
+                  <SortableTableHead column="reference" label="Reference" sort={sort} onSort={toggleSort}>
+                    Reference
+                  </SortableTableHead>
+                  <SortableTableHead column="lines" label="Lines" sort={sort} onSort={toggleSort}>
+                    Lines
+                  </SortableTableHead>
+                  <SortableTableHead
+                    column="total"
+                    label="Total"
+                    sort={sort}
+                    onSort={toggleSort}
+                    align="right"
+                  >
+                    Total
+                  </SortableTableHead>
+                  <SortableTableHead column="importedAt" label="Imported At" sort={sort} onSort={toggleSort}>
+                    Imported At
+                  </SortableTableHead>
                   <TableHead className="w-10" />
                 </TableRow>
               </TableHeader>
@@ -639,7 +692,10 @@ export default function PurchasesPage() {
                   <TableRow
                     key={batch.id}
                     className="cursor-pointer"
+                    tabIndex={0}
+                    role="link"
                     onClick={() => router.push(`/admin/purchases/${batch.id}`)}
+                    onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); router.push(`/admin/purchases/${batch.id}`); } }}
                   >
                     <TableCell className="font-medium tabular-nums">
                       {new Date(batch.invoiceDate).toLocaleDateString()}

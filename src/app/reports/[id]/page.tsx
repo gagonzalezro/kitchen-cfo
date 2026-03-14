@@ -4,7 +4,7 @@
 
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ArrowLeft } from "lucide-react";
+import { ArrowLeft, ChefHat } from "lucide-react";
 import { AppTopNav } from "@/components/brand/app-top-nav";
 import { prisma } from "@/lib/db";
 import type { WeeklyMetricsJSON } from "@/domain/types";
@@ -22,8 +22,10 @@ const navItems = [
   { href: "/admin/ingredients", label: "Ingredients", matchPrefixes: ["/admin/ingredients"] },
   { href: "/admin/recipes", label: "Recipes" },
   { href: "/admin/sales", label: "Sales" },
-  { href: "/admin/purchases", label: "Purchases" },
+  { href: "/admin/purchases", label: "Purchases", matchPrefixes: ["/admin/purchases"] },
   { href: "/admin/reports", label: "Reports", matchPrefixes: ["/admin/reports", "/reports"] },
+  { href: "/admin/import", label: "Import" },
+  { href: "/admin/suppliers", label: "Suppliers" },
 ];
 
 function SectionHeader({
@@ -36,12 +38,10 @@ function SectionHeader({
   description: string;
 }) {
   return (
-    <div className="flex flex-col gap-3">
+    <div className="flex flex-col gap-1.5">
       <p className="eyebrow">{eyebrow}</p>
-      <div className="flex max-w-3xl flex-col gap-2">
-        <h2 className="text-lg font-semibold tracking-[-0.02em] text-foreground">{title}</h2>
-        <p className="text-pretty text-sm leading-6 text-muted-foreground">{description}</p>
-      </div>
+      <h2 className="text-lg font-semibold tracking-[-0.02em] text-foreground">{title}</h2>
+      <p className="max-w-3xl text-sm text-muted-foreground">{description}</p>
     </div>
   );
 }
@@ -61,13 +61,19 @@ export default async function ReportDetailPage({ params }: PageProps) {
     <div className="min-h-screen bg-background">
       <AppTopNav navItems={navItems} />
 
-      <main className="admin-shell">
-        <div className="admin-content">
-          <div className="flex items-center mb-2">
+      <main className="container mx-auto px-4 py-6 md:px-8 md:py-8 max-w-7xl">
+        <div className="flex flex-col gap-6">
+          <div className="flex items-center justify-between gap-3">
             <Button variant="ghost" size="sm" className="text-muted-foreground hover:text-foreground -ml-2" asChild>
               <Link href="/admin/reports">
                 <ArrowLeft data-icon="inline-start" className="size-4" />
                 Back to All Reports
+              </Link>
+            </Button>
+            <Button variant="outline" size="sm" asChild>
+              <Link href={`/chef/${id}`}>
+                <ChefHat data-icon="inline-start" className="size-4" />
+                Chef Panel
               </Link>
             </Button>
           </div>
@@ -77,6 +83,7 @@ export default async function ReportDetailPage({ params }: PageProps) {
             weekStart={metrics.weekStart}
             weekEnd={metrics.weekEnd}
             dci={metrics.dci}
+            dciScore={metrics.dciScore}
             status={report.status}
             foodCostTargetPct={metrics.foodCostTargetPct}
             recipeCoveragePct={metrics.recipeCoveragePct}
@@ -84,29 +91,29 @@ export default async function ReportDetailPage({ params }: PageProps) {
             dciReasons={metrics.dciReasons}
           />
 
-          <section className="flex flex-col gap-6">
+          <section className="flex flex-col gap-4">
             <SectionHeader
               eyebrow="Performance"
-              title="The financial outcome for the week at a glance."
-              description="These KPIs frame the trading result, cost behaviour, and how much recoverable margin is still on the table."
+              title="Financial outcome at a glance."
+              description="Trading result, cost behaviour, and recoverable margin."
             />
             <ReportKpiGrid metrics={metrics} />
           </section>
 
-          <section className="flex flex-col gap-6">
+          <section className="flex flex-col gap-4">
             <SectionHeader
               eyebrow="Analysis"
-              title="What drove the result inside the kitchen."
-              description="Margin leaks, waste signals, and confidence indicators are grouped separately so the team can move from diagnosis to action faster."
+              title="What drove the result."
+              description="Margin leaks, waste signals, and recommended actions."
             />
             <ReportInsightLists metrics={metrics} />
           </section>
 
-          <section className="flex flex-col gap-6">
+          <section className="flex flex-col gap-4">
             <SectionHeader
               eyebrow="Briefings"
-              title="Two narratives built from the same evidence."
-              description="The owner summary frames the commercial picture. The kitchen briefing turns the same week into an execution conversation."
+              title="Two narratives, same evidence."
+              description="Commercial framing for ownership. Execution focus for the kitchen."
             />
             <ReportNarratives
               ownerNarrative={report.narrativeOwner}

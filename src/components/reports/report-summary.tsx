@@ -8,6 +8,7 @@ type Props = {
   weekStart: string;
   weekEnd: string;
   dci: "HIGH" | "MEDIUM" | "LOW";
+  dciScore?: number;
   status: string;
   foodCostTargetPct: number;
   recipeCoveragePct: number;
@@ -62,6 +63,7 @@ export function ReportSummary({
   weekStart,
   weekEnd,
   dci,
+  dciScore,
   status,
   foodCostTargetPct,
   recipeCoveragePct,
@@ -78,7 +80,7 @@ export function ReportSummary({
           <div className="flex flex-wrap items-center gap-2">
             <Badge variant="outline">Weekly Profit Report</Badge>
             <Badge variant={STATUS_VARIANT[status] ?? "outline"}>{status}</Badge>
-            <Badge variant={config.badgeVariant}>DCI {dci}</Badge>
+            <Badge variant={config.badgeVariant}>DCI {dciScore != null ? `${dciScore}% ` : ""}{dci}</Badge>
           </div>
           <div className="flex flex-col gap-1">
             <h1 className="text-xl font-semibold tracking-[-0.03em] text-foreground sm:text-2xl">

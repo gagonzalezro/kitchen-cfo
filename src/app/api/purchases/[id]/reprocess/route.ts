@@ -9,9 +9,11 @@ import { mapMeasureUnit } from "@/validators/purchaseInvoiceJson";
 import {
   normalizeToBaseQuantity,
   NormalizationError,
+  tryNormalizeFallback,
 } from "@/domain/purchases/normalize";
 import {
   resolveIngredientMatch,
+  scoreAllCandidates,
   type IngredientLite,
 } from "@/domain/purchases/matcher";
 import { Decimal } from "decimal.js";
@@ -220,17 +222,46 @@ export async function POST(
           baseUnitCost: normResult.baseUnitCost,
         });
       } catch (err) {
-        const reason =
-          err instanceof NormalizationError
-            ? `${err.message} (matched: "${ingredient.name}")`
-            : "Normalization failed";
-        console.log(`[reprocess] "${item.name}" → NORMALIZATION FAILED:`, reason);
-        stillUnmatched.push({
-          name: item.name,
-          cleanedName: result.cleanedInvoiceName,
-          reason,
-          rawItem: raw,
+        // Top match failed normalization — try alternative candidates
+        const { candidates: allCandidates } = scoreAllCandidates(item.name, allIngredients);
+        const fallback = tryNormalizeFallback({
+          candidates: allCandidates,
+          failedIngredientId: ingredient.id,
+          quantityAP: quantityInMeasureUnit,
+          unit,
+          totalCost: raw.Total,
+          invoiceUnit: raw.ItemMeasureTypeName,
         });
+
+        if (fallback) {
+          console.log(`[reprocess] "${item.name}" → FALLBACK to "${fallback.ingredientName}" (score: ${fallback.score})`);
+          const invoiceUnitCost =
+            quantityInMeasureUnit > 0
+              ? new Decimal(raw.Total).div(quantityInMeasureUnit).toDecimalPlaces(4)
+              : null;
+          newLines.push({
+            ingredientId: fallback.ingredientId,
+            quantityAP: new Decimal(quantityInMeasureUnit),
+            unit,
+            totalCost: new Decimal(raw.Total),
+            invoiceUnit: raw.ItemMeasureTypeName,
+            invoiceUnitCost,
+            baseQuantity: fallback.normResult.baseQuantity,
+            baseUnitCost: fallback.normResult.baseUnitCost,
+          });
+        } else {
+          const reason =
+            err instanceof NormalizationError
+              ? `${err.message} (matched: "${ingredient.name}")`
+              : "Normalization failed";
+          console.log(`[reprocess] "${item.name}" → NORMALIZATION FAILED:`, reason);
+          stillUnmatched.push({
+            name: item.name,
+            cleanedName: result.cleanedInvoiceName,
+            reason,
+            rawItem: raw,
+          });
+        }
       }
     }
 

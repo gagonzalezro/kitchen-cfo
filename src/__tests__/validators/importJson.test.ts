@@ -57,4 +57,76 @@ describe("buildConversions", () => {
       case: 12.0,
     });
   });
+
+  // ── CatalogItems as conversion keys ──
+
+  it("adds CatalogItem names as conversion keys", () => {
+    const result = buildConversions(
+      [], // no CountDefs
+      [
+        { Name: "Lime Bulk", ItemUnits: 9.5 },
+        { Name: "Lime Bulk 10kg", ItemUnits: 9.5 },
+      ],
+    );
+    expect(result).toEqual({
+      "lime bulk": 9.5,
+      "lime bulk 10kg": 9.5,
+    });
+  });
+
+  it("skips deleted CatalogItems", () => {
+    const result = buildConversions(
+      [],
+      [
+        { Name: "Lime Bulk", ItemUnits: 9.5, IsDeleted: false },
+        { Name: "Old Lime Product", ItemUnits: 5.0, IsDeleted: true },
+      ],
+    );
+    expect(result).toEqual({ "lime bulk": 9.5 });
+  });
+
+  it("skips CatalogItems with short names (< 3 chars)", () => {
+    const result = buildConversions(
+      [],
+      [{ Name: "LB", ItemUnits: 9.5 }],
+    );
+    expect(result).toBeNull();
+  });
+
+  it("does not overwrite CountDefs keys with CatalogItem keys", () => {
+    const result = buildConversions(
+      [{ Text: "Box 9.5 Kg", Units: 9.5, PackNickname: "Box", UOMOnHandConversionRatio: 9.5 }],
+      [{ Name: "Box", ItemUnits: 1.0 }], // same key "box" but different value
+    );
+    // CountDefs "box" → 9.5 should win over CatalogItem "Box" → 1.0
+    expect(result).toEqual({ box: 9.5 });
+  });
+
+  it("merges CountDefs and CatalogItems into one conversions map", () => {
+    // Real Limes scenario from MarketMan
+    const countDefs = [
+      { Text: "Kg", Units: 1.0, PackNickname: null, UOMOnHandConversionRatio: 1.0 },
+      { Text: "Pack 9.5 Kg", Units: 9.5, PackNickname: null, UOMOnHandConversionRatio: 9.5 },
+      { Text: "Box 9.5 Kg", Units: 9.5, PackNickname: "Box", UOMOnHandConversionRatio: 9.5 },
+    ];
+    const catalogItems = [
+      { Name: "Lime Bulk", ItemUnits: 9.5 },
+      { Name: "Lime Bulk 10kg", ItemUnits: 9.5 },
+    ];
+    const result = buildConversions(countDefs, catalogItems);
+    expect(result).toEqual({
+      pack: 9.5,
+      box: 9.5,
+      "lime bulk": 9.5,
+      "lime bulk 10kg": 9.5,
+    });
+  });
+
+  it("defaults ItemUnits to 1 when zero or negative", () => {
+    const result = buildConversions(
+      [],
+      [{ Name: "Mens Staple Tee Black SMALL", ItemUnits: 0 }],
+    );
+    expect(result).toEqual({ "mens staple tee black small": 1 });
+  });
 });

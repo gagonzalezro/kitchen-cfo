@@ -1,5 +1,4 @@
 import { redirect } from "next/navigation";
-import { auth } from "@/lib/auth";
 import { AuthCallbackHandler } from "@/components/auth/auth-callback-handler";
 
 export const dynamic = "force-dynamic";
@@ -18,9 +17,7 @@ export default async function Home({ searchParams }: HomePageProps) {
     return <AuthCallbackHandler />;
   }
 
-  const { data: session } = await auth.getSession();
-  if (session?.user?.id) {
-    redirect("/admin/ingredients");
-  }
-  redirect("/auth/sign-in");
+  // Redirect to admin — middleware handles auth check and bounces
+  // unauthenticated users to /auth/sign-in
+  redirect("/admin/ingredients");
 }

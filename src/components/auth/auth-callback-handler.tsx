@@ -5,8 +5,8 @@
 // This component just renders a loading state while that exchange happens.
 export function AuthCallbackHandler() {
   return (
-    <div className="flex min-h-screen items-center justify-center bg-gray-50">
-      <p className="text-sm text-gray-600">Completing sign in…</p>
+    <div className="flex min-h-screen items-center justify-center bg-background">
+      <p className="text-sm text-muted-foreground">Completing sign in…</p>
     </div>
   );
 }

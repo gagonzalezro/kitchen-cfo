@@ -43,6 +43,7 @@ export interface WeeklyMetricsJSON {
 
   // — Data Confidence Index —
   dci: "HIGH" | "MEDIUM" | "LOW";
+  dciScore: number;              // 0-100, weighted percentage
   dciReasons: string[];
   dciSalesCoverage: number;    // days/7 * 100
   dciPurchaseCoverage: number; // purchased ingredients / total active * 100
@@ -110,9 +111,11 @@ export interface IngredientMetric {
 }
 
 // — DCI Calculation Rules —
-// HIGH:   salesDaysCount >= 7 AND dciPurchaseCoverage >= 90
-// MEDIUM: salesDaysCount >= 5 AND dciPurchaseCoverage >= 70
-// LOW:    salesDaysCount < 5 OR dciPurchaseCoverage < 70
+// Weighted score: sales (40%) + purchases (35%) + recipes (25%) = 0-100%
+// HIGH:   score >= 85
+// MEDIUM: score 60-84
+// LOW:    score < 60
+// G3 override: recipe coverage <60% forces LOW + caps score ≤59
 
 // — Recipe Coverage Rules —
 // ABORT   (<30%): Engine does not run. Report blocked.

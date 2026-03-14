@@ -39,6 +39,7 @@ function KpiCard({
   tone = "default",
   badge,
   badgeTone,
+  featured,
 }: {
   label: string;
   value: string;
@@ -47,6 +48,7 @@ function KpiCard({
   tone?: "default" | "warning" | "success" | "danger";
   badge?: string;
   badgeTone?: "warning" | "success" | "danger" | "default";
+  featured?: boolean;
 }) {
   const iconClass = cn(
     "flex size-10 items-center justify-center rounded-full",
@@ -85,7 +87,8 @@ function KpiCard({
           </div>
           <p
             className={cn(
-              "text-3xl font-semibold tracking-[-0.04em]",
+              "font-semibold tracking-[-0.04em]",
+              featured ? "text-4xl" : "text-3xl",
               tone === "danger" && "text-(--tone-danger-foreground)",
               tone === "warning" && "text-(--tone-warning-foreground)",
               tone === "success" && "text-(--tone-success-foreground)",
@@ -161,11 +164,12 @@ export function ReportKpiGrid({ metrics }: Props) {
       <KpiCard
         label="Recoverable Profit"
         value={formatRoundedAud(metrics.potentialSavingsAud)}
-        description="Estimated profit available if current leaks are tightened"
+        description={metrics.potentialSavingsAud > 0 ? "Tighten current leaks to capture this margin" : "All identified margin has been captured"}
         icon={TrendingUp}
         tone={metrics.potentialSavingsAud > 0 ? "warning" : "success"}
         badge={metrics.potentialSavingsAud > 0 ? "Opportunity" : "Captured"}
         badgeTone={metrics.potentialSavingsAud > 0 ? "warning" : "success"}
+        featured
       />
     </section>
   );

@@ -5,10 +5,12 @@ import { Loader2, Pencil, Plus, Trash2, Truck } from "lucide-react";
 import { useSession } from "@/lib/auth-client";
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from "@/components/ui/card";
 import { Empty, EmptyHeader, EmptyTitle, EmptyDescription, EmptyMedia, EmptyContent } from "@/components/ui/empty";
-import { Skeleton } from "@/components/ui/skeleton";
+import { TableSkeleton } from "@/components/admin/table-skeleton";
 import { Alert, AlertTitle, AlertDescription } from "@/components/ui/alert";
 import { TableToolbar } from "@/components/admin/table-toolbar";
+import { MetricCard } from "@/components/admin/metric-card";
 import { TablePagination, useTablePagination } from "@/components/admin/table-pagination";
+import { SortableTableHead, useTableSort } from "@/components/admin/sortable-table-head";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -22,6 +24,7 @@ import {
 } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
 import { toast } from "sonner";
+import { sortItems } from "@/lib/table-sort";
 
 interface Supplier {
   id: string;
@@ -38,6 +41,8 @@ const DEFAULT_FORM = {
   leadTimeDays: 2,
 };
 
+type SupplierSortKey = "name" | "email" | "leadTime" | "purchases";
+
 export default function SuppliersPage() {
   const session = useSession();
   const [suppliers, setSuppliers] = useState<Supplier[]>([]);
@@ -50,6 +55,10 @@ export default function SuppliersPage() {
   const [saving, setSaving] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<Supplier | null>(null);
   const [deleting, setDeleting] = useState(false);
+  const { sort, toggleSort } = useTableSort<SupplierSortKey>({
+    key: "name",
+    direction: "asc",
+  });
 
   async function load() {
     setLoading(true);
@@ -141,7 +150,17 @@ export default function SuppliersPage() {
         (s.email && s.email.toLowerCase().includes(q))
     );
   }, [suppliers, search]);
-  const suppliersPagination = useTablePagination(filteredSuppliers);
+  const sortedSuppliers = useMemo(
+    () =>
+      sortItems(filteredSuppliers, sort, {
+        name: (supplier) => supplier.name,
+        email: (supplier) => supplier.email,
+        leadTime: (supplier) => supplier.leadTimeDays,
+        purchases: (supplier) => supplier._count.purchases,
+      }),
+    [filteredSuppliers, sort]
+  );
+  const suppliersPagination = useTablePagination(sortedSuppliers);
 
   const { totalCount, withEmail, avgLeadTime } = useMemo(() => {
     if (!suppliers.length) return { totalCount: 0, withEmail: 0, avgLeadTime: 0 };
@@ -179,33 +198,9 @@ export default function SuppliersPage() {
         </div>
 
         <div className="grid gap-4 sm:grid-cols-3">
-          <Card>
-            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-              <CardTitle className="text-sm font-medium">Total Suppliers</CardTitle>
-            </CardHeader>
-            <CardContent>
-              <div className="text-2xl font-bold">{totalCount}</div>
-              <p className="text-xs text-muted-foreground">in directory</p>
-            </CardContent>
-          </Card>
-          <Card>
-            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-              <CardTitle className="text-sm font-medium">With Email</CardTitle>
-            </CardHeader>
-            <CardContent>
-              <div className="text-2xl font-bold">{withEmail}</div>
-              <p className="text-xs text-muted-foreground">contactable suppliers</p>
-            </CardContent>
-          </Card>
-          <Card>
-            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-              <CardTitle className="text-sm font-medium">Avg Lead Time</CardTitle>
-            </CardHeader>
-            <CardContent>
-              <div className="text-2xl font-bold">{avgLeadTime.toFixed(1)} days</div>
-              <p className="text-xs text-muted-foreground">average delivery window</p>
-            </CardContent>
-          </Card>
+          <MetricCard label="Total Suppliers" value={totalCount} description="in directory" />
+          <MetricCard label="With Email" value={withEmail} description="contactable suppliers" />
+          <MetricCard label="Avg Lead Time" value={`${avgLeadTime.toFixed(1)} days`} description="average delivery window" />
         </div>
       </div>
 
@@ -314,12 +309,7 @@ export default function SuppliersPage() {
             />
           )}
           {loading ? (
-            <div className="space-y-4">
-              <Skeleton className="h-10 w-full" />
-              <Skeleton className="h-10 w-full" />
-              <Skeleton className="h-10 w-full" />
-              <Skeleton className="h-10 w-full" />
-            </div>
+            <TableSkeleton columns={5} rows={4} />
           ) : suppliers.length === 0 ? (
             <div className="py-8">
               <Empty>
@@ -347,10 +337,18 @@ export default function SuppliersPage() {
               <Table>
                 <TableHeader>
                   <TableRow>
-                    <TableHead>Name</TableHead>
-                    <TableHead>Email</TableHead>
-                    <TableHead>Lead Time</TableHead>
-                    <TableHead>Purchases</TableHead>
+                    <SortableTableHead column="name" label="Name" sort={sort} onSort={toggleSort}>
+                      Name
+                    </SortableTableHead>
+                    <SortableTableHead column="email" label="Email" sort={sort} onSort={toggleSort}>
+                      Email
+                    </SortableTableHead>
+                    <SortableTableHead column="leadTime" label="Lead Time" sort={sort} onSort={toggleSort}>
+                      Lead Time
+                    </SortableTableHead>
+                    <SortableTableHead column="purchases" label="Purchases" sort={sort} onSort={toggleSort}>
+                      Purchases
+                    </SortableTableHead>
                     <TableHead className="w-40 text-right">Actions</TableHead>
                   </TableRow>
                 </TableHeader>

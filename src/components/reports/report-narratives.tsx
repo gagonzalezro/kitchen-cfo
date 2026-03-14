@@ -34,33 +34,33 @@ function NarrativeBlock({
   const restParagraphs = paragraphs.slice(1);
 
   return (
-    <article className="report-card flex h-full flex-col gap-6 px-8 py-8">
-      <div className="flex items-start justify-between gap-4">
-        <div className="flex flex-col gap-2">
-          <Badge variant="outline" className="w-fit">
-            {audience}
-          </Badge>
-          <div className="flex flex-col gap-1">
-            <h3 className="text-base font-semibold tracking-[-0.02em] text-foreground">
+    <article className="report-card flex h-full flex-col gap-4 px-6 py-6">
+      <div className="flex items-start justify-between gap-3">
+        <div className="flex flex-col gap-1.5">
+          <div className="flex items-center gap-2">
+            <Badge variant="outline" className="w-fit">
+              {audience}
+            </Badge>
+            <h3 className="text-sm font-semibold tracking-[-0.01em] text-foreground">
               {title}
             </h3>
-            <p className="max-w-xl text-sm text-muted-foreground">{description}</p>
           </div>
+          <p className="max-w-xl text-xs text-muted-foreground">{description}</p>
         </div>
-        <div className={`flex size-10 items-center justify-center rounded-2xl ${accentClass}`}>
-          <Icon className="size-4" />
+        <div className={`flex size-8 items-center justify-center rounded-xl ${accentClass}`}>
+          <Icon className="size-3.5" />
         </div>
       </div>
 
       {content ? (
-        <div className="flex flex-1 flex-col gap-4 mt-2">
+        <div className="flex flex-1 flex-col gap-3">
           {firstParagraph ? (
-            <p className="text-[0.95rem] font-medium leading-relaxed tracking-[-0.01em] text-foreground">
+            <p className="text-[0.9rem] font-medium leading-relaxed tracking-[-0.01em] text-foreground">
               {firstParagraph}
             </p>
           ) : null}
           {restParagraphs.length > 0 && (
-            <div className="flex flex-col gap-4">
+            <div className="flex flex-col gap-3">
               {restParagraphs.map((para, i) => (
                 <p key={i} className="text-sm leading-relaxed text-muted-foreground">
                   {para}
@@ -70,9 +70,9 @@ function NarrativeBlock({
           )}
         </div>
       ) : (
-        <div className="flex flex-1 items-center justify-center rounded-[1.2rem] border border-dashed border-border/70 bg-secondary/40 px-6 py-8 text-center">
-          <div className="flex flex-col gap-2">
-            <Icon className="mx-auto size-7 text-muted-foreground/50" />
+        <div className="flex flex-1 items-center justify-center rounded-xl border border-dashed border-border/70 bg-secondary/40 px-4 py-6 text-center">
+          <div className="flex flex-col gap-1.5">
+            <Icon className="mx-auto size-5 text-muted-foreground/50" />
             <p className="text-sm font-medium text-muted-foreground">No narrative available</p>
             <p className="text-xs text-muted-foreground/70">{emptyMessage}</p>
           </div>
@@ -87,7 +87,7 @@ export function ReportNarratives({ ownerNarrative, chefNarrative }: Props) {
     <div className="grid gap-5 xl:grid-cols-2">
       <NarrativeBlock
         title="Owner summary"
-        description="Commercial framing for the operator who needs to balance cash, confidence and where attention goes next."
+        description="Cash position, confidence and where attention goes next."
         audience="Ownership"
         icon={Building2}
         content={ownerNarrative}
@@ -96,7 +96,7 @@ export function ReportNarratives({ ownerNarrative, chefNarrative }: Props) {
       />
       <NarrativeBlock
         title="Kitchen briefing"
-        description="Operational framing for the chef or kitchen lead, tuned for execution and next-week focus."
+        description="Execution priorities and prep focus for next week."
         audience="Kitchen"
         icon={ChefHat}
         content={chefNarrative}

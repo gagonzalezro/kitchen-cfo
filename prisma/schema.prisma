@@ -140,15 +140,17 @@ model Recipe {
   id            String   @id @default(cuid())
   restaurantId  String
   name          String
-  yieldServings Int      @default(1) // portions per batch
+  yieldServings Decimal  @default(1) // portions per batch (supports decimals like 1.05)
   isActive      Boolean  @default(true)
   createdAt     DateTime @default(now())
   updatedAt     DateTime @updatedAt
 
-  restaurant  Restaurant         @relation(fields: [restaurantId], references: [id])
-  ingredients RecipeIngredient[]
-  posItems    PosItemRecipe[]
-  salesLines  SalesLineRecipe[]
+  restaurant        Restaurant         @relation(fields: [restaurantId], references: [id])
+  ingredients       RecipeIngredient[]
+  subRecipes        RecipeSubRecipe[]  @relation("parentRecipes")
+  usedAsSubRecipeIn RecipeSubRecipe[]  @relation("childRecipes")
+  posItems          PosItemRecipe[]
+  salesLines        SalesLineRecipe[]
 
   @@index([restaurantId])
 }
@@ -166,14 +168,32 @@ model RecipeIngredient {
   @@unique([recipeId, ingredientId])
 }
 
+model RecipeSubRecipe {
+  id          String  @id @default(cuid())
+  recipeId    String
+  subRecipeId String
+  quantity    Decimal @default(1) // servings of sub-recipe per batch of parent
+
+  recipe    Recipe @relation("parentRecipes", fields: [recipeId], references: [id], onDelete: Cascade)
+  subRecipe Recipe @relation("childRecipes", fields: [subRecipeId], references: [id])
+
+  @@unique([recipeId, subRecipeId])
+  @@index([recipeId])
+  @@index([subRecipeId])
+}
+
 // — POS Mapping —
 
 model PosItem {
-  id           String  @id @default(cuid())
+  id           String   @id @default(cuid())
   restaurantId String
-  posCode      String  // SKU/PLU from POS export
+  posCode      String   // SKU/PLU from POS export
   name         String
-  currentPrice Decimal @default(0) // selling price AUD
+  currentPrice Decimal  @default(0) // selling price AUD
+  category     String?              // menu category/group
+  foodCostAud  Decimal? @db.Decimal(10, 5) // theoretical cost per serving (BOMPrice)
+  foodCostPct  Decimal? @db.Decimal(8, 4)  // food cost ratio (e.g. 0.25 = 25%; can exceed 1.0)
+  isActive     Boolean  @default(true)
 
   restaurant Restaurant      @relation(fields: [restaurantId], references: [id])
   recipes    PosItemRecipe[]

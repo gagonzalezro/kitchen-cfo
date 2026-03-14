@@ -108,39 +108,43 @@ describe("calculateWeeklyMetrics — food cost math", () => {
 
 // ─── DCI ─────────────────────────────────────────────────────────────────────
 
-describe("calculateWeeklyMetrics — DCI", () => {
-  it("returns HIGH for 7 sales days with 100% purchase coverage", () => {
+describe("calculateWeeklyMetrics — DCI weighted score", () => {
+  it("returns HIGH with score 100 for 7 days, 100% purchase, 100% recipe", () => {
     const result = calculateWeeklyMetrics(BASE_INPUT);
     expect(result.dci).toBe("HIGH");
+    expect(result.dciScore).toBe(100);
     expect(result.dciSalesCoverage).toBe(100);   // 7/7 × 100
     expect(result.dciPurchaseCoverage).toBe(100); // 1/1 × 100
   });
 
-  it("returns MEDIUM for 5 sales days with full purchase coverage", () => {
+  it("returns HIGH for 5 sales days with full purchase + recipe coverage", () => {
+    // sales: 71.4×40=2856, purchase: 100×35=3500, recipe: 100×25=2500 → 8856/100=88.6 → HIGH
     const input: EngineInput = { ...BASE_INPUT, salesDaysCount: 5 };
     const result = calculateWeeklyMetrics(input);
-    // 5 ≥ 5 AND 100% ≥ 70% → MEDIUM (not HIGH because 5 < 7)
-    expect(result.dci).toBe("MEDIUM");
+    expect(result.dci).toBe("HIGH");
+    expect(result.dciScore).toBeCloseTo(88.6, 0);
   });
 
-  it("returns LOW for 3 sales days (below minimum threshold)", () => {
+  it("returns MEDIUM for 3 sales days with full purchase + recipe coverage", () => {
+    // sales: 42.9×40=1714, purchase: 100×35=3500, recipe: 100×25=2500 → 7714/100=77.1 → MEDIUM
     const input: EngineInput = { ...BASE_INPUT, salesDaysCount: 3 };
     const result = calculateWeeklyMetrics(input);
-    expect(result.dci).toBe("LOW");
+    expect(result.dci).toBe("MEDIUM");
+    expect(result.dciScore).toBeCloseTo(77.1, 0);
   });
 
-  it("returns LOW when purchase coverage is below 70%", () => {
-    // Add a second ingredient with no purchases → coverage = 1/2 = 50% < 70%
+  it("returns MEDIUM when purchase coverage is 50%", () => {
+    // sales: 100×40=4000, purchase: 50×35=1750, recipe: 100×25=2500 → 8250/100=82.5 → MEDIUM
     const input: EngineInput = {
       ...BASE_INPUT,
       ingredients: [
         CHICKEN,
         { id: "ing-2", name: "Avocado", baseUnit: "EACH", defaultYieldPct: 90, currentPriceAP: 5 },
       ],
-      // ing-2 not purchased
     };
     const result = calculateWeeklyMetrics(input);
-    expect(result.dci).toBe("LOW");
+    expect(result.dci).toBe("MEDIUM");
+    expect(result.dciScore).toBeCloseTo(82.5, 0);
     expect(result.dciPurchaseCoverage).toBe(50);
   });
 
@@ -148,6 +152,24 @@ describe("calculateWeeklyMetrics — DCI", () => {
     const input: EngineInput = { ...BASE_INPUT, salesDaysCount: 4 };
     const result = calculateWeeklyMetrics(input);
     expect(result.dciReasons.length).toBeGreaterThan(0);
+    expect(result.dciReasons.some((r) => r.includes("Sales data covers 4/7"))).toBe(true);
+  });
+
+  it("returns LOW when score is below 60", () => {
+    // 1 day sales, 1/3 purchase coverage, 100% recipe
+    // sales: 14.3×40=571, purchase: 33.3×35=1167, recipe: 100×25=2500 → 4238/100=42.4 → LOW
+    const input: EngineInput = {
+      ...BASE_INPUT,
+      salesDaysCount: 1,
+      ingredients: [
+        CHICKEN,
+        { id: "ing-2", name: "Avocado", baseUnit: "EACH", defaultYieldPct: 90, currentPriceAP: 5 },
+        { id: "ing-3", name: "Lime", baseUnit: "EACH", defaultYieldPct: 100, currentPriceAP: 1 },
+      ],
+    };
+    const result = calculateWeeklyMetrics(input);
+    expect(result.dci).toBe("LOW");
+    expect(result.dciScore).toBeLessThan(60);
   });
 });
 
@@ -228,7 +250,7 @@ describe("calculateWeeklyMetrics — guardrails", () => {
     expect((caught as EngineGuardrailError).code).toBe("ABORT_RECIPE_COVERAGE");
   });
 
-  it("G3: forces DCI to LOW when recipe coverage is 30–59%", () => {
+  it("G3: forces DCI to LOW and caps score ≤ 59 when recipe coverage is 30–59%", () => {
     // Mapped: $500 (with recipes), unmapped: $500 (no recipes) → 50% coverage → LOW
     const input: EngineInput = {
       ...BASE_INPUT,
@@ -239,6 +261,7 @@ describe("calculateWeeklyMetrics — guardrails", () => {
     };
     const result = calculateWeeklyMetrics(input);
     expect(result.dci).toBe("LOW");
+    expect(result.dciScore).toBeLessThanOrEqual(59);
     expect(result.recipeCoveragePct).toBe(50);
   });
 

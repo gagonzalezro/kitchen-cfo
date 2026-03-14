@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
 import {
   AlertCircle,
   CheckCircle2,
@@ -13,10 +14,12 @@ import {
 import { useSession } from "@/lib/auth-client";
 import { cn } from "@/lib/utils";
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from "@/components/ui/card";
+import { MetricCard } from "@/components/admin/metric-card";
 import { Empty, EmptyHeader, EmptyTitle, EmptyDescription, EmptyMedia } from "@/components/ui/empty";
-import { Skeleton } from "@/components/ui/skeleton";
+import { TableSkeleton } from "@/components/admin/table-skeleton";
 import { Alert, AlertTitle, AlertDescription } from "@/components/ui/alert";
 import { TablePagination, useTablePagination } from "@/components/admin/table-pagination";
+import { SortableTableHead, useTableSort } from "@/components/admin/sortable-table-head";
 import { Button } from "@/components/ui/button";
 import {
   Table,
@@ -28,6 +31,7 @@ import {
 } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
 import { toast } from "sonner";
+import { sortItems } from "@/lib/table-sort";
 
 interface SalesBatch {
   id: string;
@@ -49,8 +53,11 @@ interface UploadResult {
   detail?: string;
 }
 
+type SalesBatchSortKey = "week" | "format" | "lines" | "importedAt";
+
 export default function SalesPage() {
   const session = useSession();
+  const router = useRouter();
   const [batches, setBatches] = useState<SalesBatch[]>([]);
   const [loading, setLoading] = useState(true);
   const [file, setFile] = useState<File | null>(null);
@@ -60,6 +67,10 @@ export default function SalesPage() {
   const [deleteConfirm, setDeleteConfirm] = useState<string | null>(null);
   const [result, setResult] = useState<UploadResult | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const { sort, toggleSort } = useTableSort<SalesBatchSortKey>({
+    key: "week",
+    direction: "desc",
+  });
 
   async function load() {
     setLoading(true);
@@ -137,7 +148,17 @@ export default function SalesPage() {
     totalLines: batches.reduce((sum, b) => sum + b._count.lines, 0),
     latestBatch: batches[0],
   }), [batches]);
-  const batchesPagination = useTablePagination(batches);
+  const sortedBatches = useMemo(
+    () =>
+      sortItems(batches, sort, {
+        week: (batch) => new Date(batch.weekStart),
+        format: (batch) => batch.source,
+        lines: (batch) => batch._count.lines,
+        importedAt: (batch) => new Date(batch.importedAt),
+      }),
+    [batches, sort]
+  );
+  const batchesPagination = useTablePagination(sortedBatches);
   const unmappedCount = result?.unmappedItems?.length ?? 0;
   const coveragePct =
     result?.ok && (result.linesImported ?? 0) + (result.linesRejected ?? 0) > 0
@@ -159,42 +180,10 @@ export default function SalesPage() {
         </div>
 
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          <Card>
-            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-              <CardTitle className="text-sm font-medium">Upload Batches</CardTitle>
-            </CardHeader>
-            <CardContent>
-              <div className="text-2xl font-bold">{batches.length}</div>
-              <p className="text-xs text-muted-foreground">saved imports</p>
-            </CardContent>
-          </Card>
-          <Card>
-            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-              <CardTitle className="text-sm font-medium">Imported Lines</CardTitle>
-            </CardHeader>
-            <CardContent>
-              <div className="text-2xl font-bold">{totalLines}</div>
-              <p className="text-xs text-muted-foreground">across all batches</p>
-            </CardContent>
-          </Card>
-          <Card>
-            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-              <CardTitle className="text-sm font-medium">Latest Upload</CardTitle>
-            </CardHeader>
-            <CardContent>
-              <div className="text-2xl font-bold">{latestBatch ? `${latestBatch._count.lines}` : "0"}</div>
-              <p className="text-xs text-muted-foreground">{latestBatch ? new Date(latestBatch.importedAt).toLocaleDateString() : "no uploads yet"}</p>
-            </CardContent>
-          </Card>
-          <Card>
-            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-              <CardTitle className="text-sm font-medium">Current Coverage</CardTitle>
-            </CardHeader>
-            <CardContent>
-              <div className="text-2xl font-bold">{coveragePct !== null ? `${coveragePct}%` : "—"}</div>
-              <p className="text-xs text-muted-foreground">{result?.ok ? "from latest upload result" : "awaiting fresh import"}</p>
-            </CardContent>
-          </Card>
+          <MetricCard label="Upload Batches" value={batches.length} description="saved imports" />
+          <MetricCard label="Imported Lines" value={totalLines} description="across all batches" />
+          <MetricCard label="Latest Upload" value={latestBatch ? `${latestBatch._count.lines}` : "0"} description={latestBatch ? new Date(latestBatch.importedAt).toLocaleDateString() : "no uploads yet"} />
+          <MetricCard label="Current Coverage" value={coveragePct !== null ? `${coveragePct}%` : "—"} description={result?.ok ? "from latest upload result" : "awaiting fresh import"} />
         </div>
       </div>
 
@@ -382,11 +371,7 @@ export default function SalesPage() {
         </CardHeader>
         <CardContent>
         {loading ? (
-          <div className="space-y-4">
-            <Skeleton className="h-10 w-full" />
-            <Skeleton className="h-10 w-full" />
-            <Skeleton className="h-10 w-full" />
-          </div>
+          <TableSkeleton columns={5} rows={3} />
         ) : batches.length === 0 ? (
           <div className="py-8">
             <Empty>
@@ -402,16 +387,31 @@ export default function SalesPage() {
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead>Week</TableHead>
-                  <TableHead>Format</TableHead>
-                  <TableHead>Lines</TableHead>
-                  <TableHead>Imported At</TableHead>
+                  <SortableTableHead column="week" label="Week" sort={sort} onSort={toggleSort}>
+                    Week
+                  </SortableTableHead>
+                  <SortableTableHead column="format" label="Format" sort={sort} onSort={toggleSort}>
+                    Format
+                  </SortableTableHead>
+                  <SortableTableHead column="lines" label="Lines" sort={sort} onSort={toggleSort}>
+                    Lines
+                  </SortableTableHead>
+                  <SortableTableHead column="importedAt" label="Imported At" sort={sort} onSort={toggleSort}>
+                    Imported At
+                  </SortableTableHead>
                   <TableHead className="w-10" />
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {batchesPagination.pageItems.map((batch) => (
-                  <TableRow key={batch.id}>
+                  <TableRow
+                    key={batch.id}
+                    className="cursor-pointer"
+                    tabIndex={0}
+                    role="link"
+                    onClick={() => router.push(`/admin/sales/${batch.id}`)}
+                    onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); router.push(`/admin/sales/${batch.id}`); } }}
+                  >
                     <TableCell className="font-medium tabular-nums">
                       {batch.weekStart === batch.weekEnd
                         ? new Date(batch.weekStart).toLocaleDateString()
@@ -426,7 +426,7 @@ export default function SalesPage() {
                     <TableCell className="text-muted-foreground">
                       {new Date(batch.importedAt).toLocaleDateString()}
                     </TableCell>
-                    <TableCell>
+                    <TableCell onClick={(e) => e.stopPropagation()}>
                       {deleteConfirm === batch.id ? (
                         <div className="flex items-center justify-end gap-1.5">
                           <span className="text-xs text-muted-foreground whitespace-nowrap">Delete?</span>

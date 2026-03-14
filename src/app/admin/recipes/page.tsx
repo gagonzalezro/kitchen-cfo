@@ -1,49 +1,27 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { ChefHat, Loader2, Pencil, Plus, Trash2 } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { ChefHat, Plus } from "lucide-react";
 import { useSession } from "@/lib/auth-client";
 import { formatAud } from "@/lib/format";
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from "@/components/ui/card";
 import { Empty, EmptyHeader, EmptyTitle, EmptyDescription, EmptyMedia, EmptyContent } from "@/components/ui/empty";
-import { Skeleton } from "@/components/ui/skeleton";
-import { Alert, AlertTitle, AlertDescription } from "@/components/ui/alert";
+import { TableSkeleton } from "@/components/admin/table-skeleton";
+import { MetricCard } from "@/components/admin/metric-card";
 import { TableToolbar } from "@/components/admin/table-toolbar";
 import { TablePagination, useTablePagination } from "@/components/admin/table-pagination";
+import { SortableTableHead, useTableSort } from "@/components/admin/sortable-table-head";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import {
-  Select,
-  SelectContent,
-  SelectGroup,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
 import {
   Table,
   TableBody,
   TableCell,
-  TableHead,
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
-
-interface Ingredient {
-  id: string;
-  name: string;
-  baseUnit: string;
-  currentPriceAP: number;
-  defaultYieldPct: number;
-}
-
-interface RecipeIngredient {
-  ingredientId: string;
-  quantityEP: number;
-  yieldPctOverride?: number | null;
-}
+import { sortItems } from "@/lib/table-sort";
 
 interface Recipe {
   id: string;
@@ -55,39 +33,41 @@ interface Recipe {
     ingredientId: string;
     quantityEP: number | string;
     yieldPctOverride?: number | null;
-    ingredient: { name: string; currentPriceAP: number | string };
+    ingredient: { name: string; baseUnit: string; defaultYieldPct: number | string; currentPriceAP: number | string };
+  }>;
+  subRecipes: Array<{
+    subRecipeId: string;
+    quantity: number | string;
+    subRecipe: { id: string; name: string };
   }>;
 }
 
+type StatusFilter = "all" | "active" | "inactive";
+type RecipeSortKey =
+  | "name"
+  | "servings"
+  | "cost"
+  | "ingredients"
+  | "status";
+
 export default function RecipesPage() {
   const session = useSession();
+  const router = useRouter();
   const [recipes, setRecipes] = useState<Recipe[]>([]);
-  const [allIngredients, setAllIngredients] = useState<Ingredient[]>([]);
   const [loading, setLoading] = useState(true);
-  const [open, setOpen] = useState(false);
-  const [editing, setEditing] = useState<Recipe | null>(null);
-  const [name, setName] = useState("");
-  const [yieldServings, setYieldServings] = useState(1);
-  const [lines, setLines] = useState<RecipeIngredient[]>([{ ingredientId: "", quantityEP: 0 }]);
   const [search, setSearch] = useState("");
-  const [error, setError] = useState("");
-  const [saving, setSaving] = useState(false);
+  const [filter, setFilter] = useState<StatusFilter>("all");
+  const { sort, toggleSort } = useTableSort<RecipeSortKey>({
+    key: "name",
+    direction: "asc",
+  });
 
   async function load() {
     setLoading(true);
-    const [recipeRes, ingredientRes] = await Promise.all([
-      fetch("/api/recipes"),
-      fetch("/api/ingredients"),
-    ]);
-
-    if (recipeRes.ok) {
-      setRecipes(await recipeRes.json());
+    const res = await fetch("/api/recipes");
+    if (res.ok) {
+      setRecipes(await res.json());
     }
-
-    if (ingredientRes.ok) {
-      setAllIngredients(await ingredientRes.json());
-    }
-
     setLoading(false);
   }
 
@@ -97,78 +77,45 @@ export default function RecipesPage() {
     }
   }, [session.isPending, session.data]);
 
-  function openCreate() {
-    setEditing(null);
-    setName("");
-    setYieldServings(1);
-    setLines([{ ingredientId: "", quantityEP: 0 }]);
-    setError("");
-    setOpen(true);
-  }
-
-  function openEdit(recipe: Recipe) {
-    setEditing(recipe);
-    setName(recipe.name);
-    setYieldServings(recipe.yieldServings);
-    setLines(
-      recipe.ingredients.map((line) => ({
-        ingredientId: line.ingredientId,
-        quantityEP: Number(line.quantityEP),
-        yieldPctOverride: line.yieldPctOverride ?? null,
-      }))
-    );
-    setError("");
-    setOpen(true);
-  }
-
-  async function handleSave() {
-    setSaving(true);
-    setError("");
-    const url = editing ? `/api/recipes/${editing.id}` : "/api/recipes";
-    const method = editing ? "PUT" : "POST";
-    const res = await fetch(url, {
-      method,
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ name, yieldServings, ingredients: lines }),
-    });
-
-    if (res.ok) {
-      setOpen(false);
-      void load();
-    } else {
-      const data = await res.json();
-      setError(data.error ?? "Save failed");
-    }
-
-    setSaving(false);
-  }
-
-  function updateLine(index: number, field: keyof RecipeIngredient, value: string | number) {
-    setLines((current) => current.map((line, itemIndex) => (
-      itemIndex === index ? { ...line, [field]: value } : line
-    )));
-  }
-
   const filteredRecipes = useMemo(() => {
-    if (!search.trim()) return recipes;
-    const q = search.toLowerCase();
-    return recipes.filter((r) => r.name.toLowerCase().includes(q));
-  }, [recipes, search]);
-  const recipesPagination = useTablePagination(filteredRecipes);
+    let result = recipes;
+    if (filter === "active") {
+      result = result.filter((recipe) => recipe.isActive);
+    } else if (filter === "inactive") {
+      result = result.filter((recipe) => !recipe.isActive);
+    }
+    if (search.trim()) {
+      const q = search.toLowerCase();
+      result = result.filter((recipe) => recipe.name.toLowerCase().includes(q));
+    }
+    return result;
+  }, [recipes, filter, search]);
+  const sortedRecipes = useMemo(
+    () =>
+      sortItems(filteredRecipes, sort, {
+        name: (recipe) => recipe.name,
+        servings: (recipe) => Number(recipe.yieldServings),
+        cost: (recipe) => Number(recipe.theoreticalCostAud),
+        ingredients: (recipe) => recipe.ingredients.length + recipe.subRecipes.length,
+        status: (recipe) => (recipe.isActive ? "Active" : "Inactive"),
+      }),
+    [filteredRecipes, sort]
+  );
+  const recipesPagination = useTablePagination(sortedRecipes);
 
-  const { activeRecipes, avgIngredients, avgCost } = useMemo(() => {
-    if (!recipes.length) return { activeRecipes: 0, avgIngredients: 0, avgCost: 0 };
+  const { activeRecipes, avgLines, avgCost } = useMemo(() => {
+    if (!recipes.length) return { activeRecipes: 0, avgLines: 0, avgCost: 0 };
     let active = 0;
-    let ingredientSum = 0;
+    let lineSum = 0;
     let costSum = 0;
     for (const recipe of recipes) {
       if (recipe.isActive) active++;
-      ingredientSum += recipe.ingredients.length;
+      lineSum += recipe.ingredients.length + recipe.subRecipes.length;
       costSum += Number(recipe.theoreticalCostAud);
     }
     return {
       activeRecipes: active,
-      avgIngredients: ingredientSum / recipes.length,
+      avgLines: lineSum / recipes.length,
       avgCost: costSum / recipes.length,
     };
   }, [recipes]);
@@ -182,7 +129,7 @@ export default function RecipesPage() {
             <p className="text-sm text-muted-foreground">Build the theoretical model dish by dish. Ingredient composition, yields and current costs combine here into the benchmark your weekly reports compare against.</p>
           </div>
           <div className="shrink-0 pt-1">
-            <Button onClick={openCreate}>
+            <Button onClick={() => router.push("/admin/recipes/new")}>
               <Plus data-icon="inline-start" />
               Add Recipe
             </Button>
@@ -190,185 +137,12 @@ export default function RecipesPage() {
         </div>
 
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          <Card>
-            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-              <CardTitle className="text-sm font-medium">Recipe Count</CardTitle>
-            </CardHeader>
-            <CardContent>
-              <div className="text-2xl font-bold">{recipes.length}</div>
-              <p className="text-xs text-muted-foreground">tracked menu builds</p>
-            </CardContent>
-          </Card>
-          <Card>
-            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-              <CardTitle className="text-sm font-medium">Active Recipes</CardTitle>
-            </CardHeader>
-            <CardContent>
-              <div className="text-2xl font-bold">{activeRecipes}</div>
-              <p className="text-xs text-muted-foreground">currently live</p>
-            </CardContent>
-          </Card>
-          <Card>
-            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-              <CardTitle className="text-sm font-medium">Avg Ingredients</CardTitle>
-            </CardHeader>
-            <CardContent>
-              <div className="text-2xl font-bold">{avgIngredients.toFixed(1)}</div>
-              <p className="text-xs text-muted-foreground">lines per recipe</p>
-            </CardContent>
-          </Card>
-          <Card>
-            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-              <CardTitle className="text-sm font-medium">Avg Theoretical Cost</CardTitle>
-            </CardHeader>
-            <CardContent>
-              <div className="text-2xl font-bold">{formatAud(avgCost)}</div>
-              <p className="text-xs text-muted-foreground">per recipe build</p>
-            </CardContent>
-          </Card>
+          <MetricCard label="Recipe Count" value={recipes.length} description="tracked menu builds" />
+          <MetricCard label="Active Recipes" value={activeRecipes} description="currently live" />
+          <MetricCard label="Avg Lines" value={avgLines.toFixed(1)} description="ingredients + sub-recipes" />
+          <MetricCard label="Avg Theoretical Cost" value={formatAud(avgCost)} description="per recipe build" />
         </div>
       </div>
-
-      {/* Inline create / edit form */}
-      {open ? (
-        <Card>
-          <CardHeader>
-            <CardTitle>{editing ? "Edit Recipe" : "Create Recipe"}</CardTitle>
-            <CardDescription>
-              Capture the edible-portion line items that define the theoretical cost of the dish.
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            <div className="flex flex-col gap-6">
-              <div className="grid gap-4 sm:grid-cols-3">
-                <div className="flex flex-col gap-1.5 sm:col-span-2">
-                  <Label htmlFor="recipe-name">Recipe name</Label>
-                  <Input
-                    id="recipe-name"
-                    value={name}
-                    onChange={(event) => setName(event.target.value)}
-                    placeholder="e.g. Quesadilla de Pollo"
-                  />
-                </div>
-                <div className="flex flex-col gap-1.5">
-                  <Label htmlFor="recipe-yield">Yield (servings)</Label>
-                  <Input
-                    id="recipe-yield"
-                    type="number"
-                    min={1}
-                    value={yieldServings}
-                    onChange={(event) => setYieldServings(Number(event.target.value))}
-                  />
-                </div>
-              </div>
-
-              <div className="rounded-xl border border-border/70 bg-secondary/50 flex flex-col gap-4 px-4 py-4">
-                <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-                  <div className="flex flex-col gap-1">
-                    <p className="text-sm font-semibold text-foreground">Ingredient build</p>
-                    <p className="text-sm leading-6 text-muted-foreground">
-                      Add edible-portion quantities for each ingredient used in the recipe.
-                    </p>
-                  </div>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={() => setLines([...lines, { ingredientId: "", quantityEP: 0 }])}
-                  >
-                    <Plus data-icon="inline-start" />
-                    Add Line
-                  </Button>
-                </div>
-
-                <div className="flex flex-col gap-3">
-                  {lines.map((line, index) => (
-                    <div
-                      key={`${line.ingredientId}-${index}`}
-                      className="grid gap-3 rounded-[1.2rem] border border-border/70 bg-background/72 p-3 md:grid-cols-[minmax(0,1fr)_8rem_auto]"
-                    >
-                      <Select
-                        value={line.ingredientId || undefined}
-                        onValueChange={(value) => updateLine(index, "ingredientId", value)}
-                      >
-                        <SelectTrigger>
-                          <SelectValue placeholder="Select ingredient" />
-                        </SelectTrigger>
-                        <SelectContent>
-                          <SelectGroup>
-                            {allIngredients.map((ingredient) => (
-                              <SelectItem key={ingredient.id} value={ingredient.id}>
-                                {ingredient.name} ({ingredient.baseUnit})
-                              </SelectItem>
-                            ))}
-                          </SelectGroup>
-                        </SelectContent>
-                      </Select>
-
-                      <Input
-                        type="number"
-                        step="0.001"
-                        min={0}
-                        placeholder="Qty EP"
-                        value={line.quantityEP}
-                        onChange={(event) =>
-                          updateLine(index, "quantityEP", Number(event.target.value))
-                        }
-                      />
-
-                      <Button
-                        variant="ghost"
-                        size="icon-sm"
-                        className="justify-self-end self-center"
-                        onClick={() => setLines(lines.filter((_, itemIndex) => itemIndex !== index))}
-                        disabled={lines.length === 1}
-                        aria-label={`Remove recipe line ${index + 1}`}
-                      >
-                        <Trash2 />
-                      </Button>
-                    </div>
-                  ))}
-                </div>
-              </div>
-
-              {error ? (
-                <Alert variant="destructive">
-                  <ChefHat className="h-4 w-4" />
-                  <AlertTitle>Recipe could not be saved</AlertTitle>
-                  <AlertDescription>{error}</AlertDescription>
-                </Alert>
-              ) : null}
-
-              <Alert>
-                <ChefHat className="h-4 w-4" />
-                <AlertTitle>Recipe costing note</AlertTitle>
-                <AlertDescription>Theoretical cost is recalculated from current ingredient prices every time this recipe is saved, so treat this as the clean production blueprint.</AlertDescription>
-              </Alert>
-
-              <div className="flex gap-3">
-                <Button
-                  variant="outline"
-                  className="flex-1"
-                  onClick={() => { setOpen(false); setError(""); }}
-                >
-                  Cancel
-                </Button>
-                <Button className="flex-1" onClick={handleSave} disabled={saving}>
-                  {saving ? (
-                    <>
-                      <Loader2 data-icon="inline-start" className="animate-spin" />
-                      Saving Recipe
-                    </>
-                  ) : editing ? (
-                    "Save Recipe Changes"
-                  ) : (
-                    "Create Recipe"
-                  )}
-                </Button>
-              </div>
-            </div>
-          </CardContent>
-        </Card>
-      ) : null}
 
       <Card>
         <CardHeader>
@@ -385,16 +159,27 @@ export default function RecipesPage() {
               recipesPagination.resetPage();
             }}
             count={filteredRecipes.length}
+            filters={
+              <div className="flex items-center gap-1">
+                {(["all", "active", "inactive"] as const).map((value) => (
+                  <Button
+                    key={value}
+                    variant={filter === value ? "secondary" : "outline"}
+                    size="sm"
+                    onClick={() => {
+                      setFilter(value);
+                      recipesPagination.resetPage();
+                    }}
+                  >
+                    {value === "all" ? "All" : value === "active" ? "Active" : "Inactive"}
+                  </Button>
+                ))}
+              </div>
+            }
           />
         )}
         {loading ? (
-          <div className="space-y-4">
-            <Skeleton className="h-10 w-full" />
-            <Skeleton className="h-10 w-full" />
-            <Skeleton className="h-10 w-full" />
-            <Skeleton className="h-10 w-full" />
-            <Skeleton className="h-10 w-full" />
-          </div>
+          <TableSkeleton columns={5} />
         ) : recipes.length === 0 ? (
           <div className="py-8">
             <Empty>
@@ -404,7 +189,7 @@ export default function RecipesPage() {
                 <EmptyDescription>Create the menu items you want the engine to measure so sales and purchases can roll up into a meaningful weekly benchmark.</EmptyDescription>
               </EmptyHeader>
               <EmptyContent>
-                <Button onClick={openCreate}>
+                <Button onClick={() => router.push("/admin/recipes/new")}>
                   <Plus data-icon="inline-start" />
                   Create the first recipe
                 </Button>
@@ -420,40 +205,64 @@ export default function RecipesPage() {
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead>Recipe</TableHead>
-                  <TableHead>Servings</TableHead>
-                  <TableHead>Theoretical Cost</TableHead>
-                  <TableHead>Ingredients</TableHead>
-                  <TableHead>Status</TableHead>
-                  <TableHead className="w-16 text-right">Edit</TableHead>
+                  <SortableTableHead column="name" label="Recipe" sort={sort} onSort={toggleSort}>
+                    Recipe
+                  </SortableTableHead>
+                  <SortableTableHead column="servings" label="Servings" sort={sort} onSort={toggleSort}>
+                    Servings
+                  </SortableTableHead>
+                  <SortableTableHead column="cost" label="Theoretical Cost" sort={sort} onSort={toggleSort}>
+                    Theoretical Cost
+                  </SortableTableHead>
+                  <SortableTableHead column="ingredients" label="Lines" sort={sort} onSort={toggleSort}>
+                    Lines
+                  </SortableTableHead>
+                  <SortableTableHead column="status" label="Status" sort={sort} onSort={toggleSort}>
+                    Status
+                  </SortableTableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {recipesPagination.pageItems.map((recipe) => (
-                  <TableRow key={recipe.id}>
-                    <TableCell className="font-medium text-foreground">{recipe.name}</TableCell>
-                    <TableCell className="tabular-nums text-muted-foreground">{recipe.yieldServings}</TableCell>
-                    <TableCell className="tabular-nums">{formatAud(Number(recipe.theoreticalCostAud))}</TableCell>
-                    <TableCell>
-                      <Badge variant="outline">{recipe.ingredients.length} {recipe.ingredients.length === 1 ? "line" : "lines"}</Badge>
-                    </TableCell>
-                    <TableCell>
-                      <Badge variant={recipe.isActive ? "default" : "outline"}>
-                        {recipe.isActive ? "Active" : "Inactive"}
-                      </Badge>
-                    </TableCell>
-                    <TableCell className="text-right">
-                      <Button
-                        variant="ghost"
-                        size="icon-sm"
-                        onClick={() => openEdit(recipe)}
-                        aria-label={`Edit ${recipe.name}`}
-                      >
-                        <Pencil />
-                      </Button>
-                    </TableCell>
-                  </TableRow>
-                ))}
+                {recipesPagination.pageItems.map((recipe) => {
+                  const totalLines = recipe.ingredients.length + recipe.subRecipes.length;
+                  return (
+                    <TableRow
+                      key={recipe.id}
+                      className="cursor-pointer"
+                      tabIndex={0}
+                      role="link"
+                      onClick={() => router.push(`/admin/recipes/${recipe.id}`)}
+                      onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); router.push(`/admin/recipes/${recipe.id}`); } }}
+                    >
+                      <TableCell className="font-medium text-foreground">{recipe.name}</TableCell>
+                      <TableCell className="tabular-nums text-muted-foreground">{Number(recipe.yieldServings)}</TableCell>
+                      <TableCell className="tabular-nums">{formatAud(Number(recipe.theoreticalCostAud))}</TableCell>
+                      <TableCell>
+                        <div className="flex flex-col gap-0.5">
+                          <Badge variant="outline" className="w-fit">{totalLines} {totalLines === 1 ? "line" : "lines"}</Badge>
+                          <div className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 text-xs text-muted-foreground">
+                            {recipe.ingredients.slice(0, 3).map((ri) => (
+                              <span key={ri.ingredientId}>
+                                {ri.ingredient.name} {Number(ri.quantityEP)}{ri.ingredient.baseUnit ? ` ${ri.ingredient.baseUnit}` : ""}
+                              </span>
+                            ))}
+                            {recipe.subRecipes.slice(0, 2).map((sr) => (
+                              <span key={sr.subRecipeId} className="italic">
+                                {sr.subRecipe.name}
+                              </span>
+                            ))}
+                            {totalLines > 5 ? <span>+{totalLines - 5} more</span> : null}
+                          </div>
+                        </div>
+                      </TableCell>
+                      <TableCell>
+                        <Badge variant={recipe.isActive ? "default" : "outline"}>
+                          {recipe.isActive ? "Active" : "Inactive"}
+                        </Badge>
+                      </TableCell>
+                    </TableRow>
+                  );
+                })}
               </TableBody>
             </Table>
             <TablePagination pagination={recipesPagination} />
@@ -461,6 +270,7 @@ export default function RecipesPage() {
         )}
         </CardContent>
       </Card>
+
     </div>
   );
 }

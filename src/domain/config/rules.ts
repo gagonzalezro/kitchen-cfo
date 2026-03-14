@@ -8,11 +8,15 @@ export const RULES = {
   VARIANCE_OVER_THRESHOLD_AUD: 50,
   VARIANCE_UNDER_THRESHOLD_AUD: -50,
 
-  // Data Confidence Index (DCI)
-  DCI_HIGH_SALES_DAYS: 7,
-  DCI_HIGH_PURCHASE_COVERAGE_PCT: 90,
-  DCI_MEDIUM_SALES_DAYS: 5,
-  DCI_MEDIUM_PURCHASE_COVERAGE_PCT: 70,
+  // Data Confidence Index (DCI) — weighted score
+  DCI_SCORE_HIGH: 85,       // score >= 85 → HIGH
+  DCI_SCORE_MEDIUM: 60,     // score 60-84 → MEDIUM, < 60 → LOW
+  DCI_WEIGHT_SALES: 40,     // sales coverage weight (% of 100)
+  DCI_WEIGHT_PURCHASES: 35, // purchase coverage weight
+  DCI_WEIGHT_RECIPES: 25,   // recipe coverage weight
+
+  // G7: Waste suppression when purchase data too sparse
+  WASTE_SUPPRESS_PURCHASE_COVERAGE_PCT: 70,
 
   // Recipe coverage gates
   RECIPE_COVERAGE_ABORT_PCT: 30,    // < 30%  → engine does not run

@@ -14,20 +14,25 @@ export const RecipeIngredientSchema = z.object({
     .nullable(),
 });
 
+export const RecipeSubRecipeSchema = z.object({
+  subRecipeId: z.string().min(1, "subRecipeId required"),
+  quantity: z.coerce.number().positive("Must be > 0"),
+});
+
 export const CreateRecipeSchema = z.object({
   name: z.string().min(1, "Name required").max(100),
-  yieldServings: z.coerce.number().int().positive().default(1),
+  yieldServings: z.coerce.number().positive().default(1),
   isActive: z.boolean().default(true),
-  ingredients: z
-    .array(RecipeIngredientSchema)
-    .min(1, "At least 1 ingredient required"),
+  ingredients: z.array(RecipeIngredientSchema).default([]),
+  subRecipes: z.array(RecipeSubRecipeSchema).default([]),
 });
 
 export const UpdateRecipeSchema = z.object({
   name: z.string().min(1).max(100).optional(),
-  yieldServings: z.coerce.number().int().positive().optional(),
+  yieldServings: z.coerce.number().positive().optional(),
   isActive: z.boolean().optional(),
-  ingredients: z.array(RecipeIngredientSchema).min(1).optional(),
+  ingredients: z.array(RecipeIngredientSchema).optional(),
+  subRecipes: z.array(RecipeSubRecipeSchema).optional(),
 });
 
 export type CreateRecipeInput = z.infer<typeof CreateRecipeSchema>;

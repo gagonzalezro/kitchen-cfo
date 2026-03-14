@@ -3,15 +3,12 @@
 // Tone: collaborative, operational, no blame language.
 
 import type { WeeklyMetricsJSON } from "@/domain/types";
-
-function formatAud(v: number) {
-  return new Intl.NumberFormat("en-AU", { style: "currency", currency: "AUD", maximumFractionDigits: 0 }).format(Math.abs(v));
-}
-function formatPct(v: number) { return `${v.toFixed(1)}%`; }
+import { formatAud, formatPct, emailFooter } from "./helpers";
 
 export function chefReportHtml(
   metrics: WeeklyMetricsJSON,
-  narrative: string
+  narrative: string,
+  reportId: string
 ): string {
   const isOver = metrics.varianceDirection === "OVER";
   const isUnder = metrics.varianceDirection === "UNDER";
@@ -34,7 +31,7 @@ export function chefReportHtml(
 
 <!-- HEADER -->
 <tr><td style="background:#020617;padding:32px 32px 28px">
-  <p style="margin:0 0 8px;color:#22c55e;font-size:11px;letter-spacing:2px;text-transform:uppercase;font-weight:700">ProfitLens · Kitchen Briefing</p>
+  <p style="margin:0 0 8px;color:#22c55e;font-size:11px;letter-spacing:2px;text-transform:uppercase;font-weight:700">ProfitLens &middot; Kitchen Briefing</p>
   <h1 style="margin:0;color:#ffffff;font-size:22px;font-weight:700;letter-spacing:-0.5px;line-height:1.2">${metrics.restaurant}</h1>
   <p style="margin:6px 0 0;color:#94a3b8;font-size:13px">Week of ${metrics.weekStart} – ${metrics.weekEnd}</p>
 </td></tr>
@@ -73,7 +70,7 @@ ${isOver || isUnder ? `
 <tr><td style="padding:16px 32px 0">
   <div style="padding:12px 16px;border-radius:8px;border:1px solid ${isOver ? "#fca5a5" : "#86efac"};background:${isOver ? "#fff5f5" : "#f0fdf4"}">
     <p style="margin:0;font-size:13px;font-weight:600;color:${isOver ? "#991b1b" : "#14713a"}">
-      ${isOver ? `⚠ Cost running ${formatAud(metrics.varianceAud)} above theoretical this week` : `✓ Cost running ${formatAud(Math.abs(metrics.varianceAud))} under theoretical — strong week`}
+      ${isOver ? `Cost running ${formatAud(metrics.varianceAud)} above theoretical this week` : `Cost running ${formatAud(Math.abs(metrics.varianceAud))} under theoretical — strong week`}
     </p>
   </div>
 </td></tr>` : ""}
@@ -112,19 +109,11 @@ ${metrics.wins.length > 0 ? `
   <p style="margin:0 0 10px;font-size:11px;color:#7a8d87;text-transform:uppercase;letter-spacing:1.5px;font-weight:600">What the kitchen got right</p>
   ${metrics.wins.slice(0, 3).map((w) => `
   <div style="margin-bottom:6px;padding:10px 14px;background:#f0fdf4;border:1px solid #86efac;border-radius:8px;font-size:13px;color:#14713a;font-weight:500">
-    ✓ ${w.metric}${typeof w.impactAud === "number" ? ` · ${formatAud(w.impactAud)}` : ""}
+    ${w.metric}${typeof w.impactAud === "number" ? ` &middot; ${formatAud(w.impactAud)}` : ""}
   </div>`).join("")}
 </td></tr>` : ""}
 
-<!-- FOOTER -->
-<tr><td style="padding:16px 32px;background:#f8fbfa;border-top:1px solid #dfe7e4">
-  <table width="100%" cellpadding="0" cellspacing="0" border="0">
-    <tr>
-      <td style="font-size:11px;color:#9aada8">ProfitLens · ${new Date(metrics.generatedAt).toLocaleDateString("en-AU", { day: "numeric", month: "long", year: "numeric" })}</td>
-      <td style="text-align:right;font-size:11px;color:#9aada8">All figures in AUD</td>
-    </tr>
-  </table>
-</td></tr>
+${emailFooter(reportId, metrics.generatedAt, "chef", "View Kitchen Panel \u2192")}
 
 </table>
 </td></tr>

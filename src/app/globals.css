@@ -159,6 +159,23 @@
     box-shadow: 0 1px 2px 0 rgb(0 0 0 / 0.05);
   }
 
+  /* Typography scale — centralized hierarchy */
+  .page-title {
+    @apply text-3xl font-bold tracking-tight text-foreground;
+  }
+
+  .section-title {
+    @apply text-xl font-semibold tracking-[-0.02em] text-foreground;
+  }
+
+  .body-muted {
+    @apply text-sm text-muted-foreground;
+  }
+
+  .caption {
+    @apply text-xs text-muted-foreground;
+  }
+
   /* Eyebrow label — small caps section identifier */
   .eyebrow {
     @apply text-[0.65rem] font-bold uppercase tracking-[0.15em] text-muted-foreground;
@@ -191,8 +208,46 @@
     @apply rounded-xl border border-border/70 bg-card px-5 py-4;
   }
 
+  /* Profit bar — used in report insight cards for price movement / waste visualization */
+  .profit-bar {
+    height: 6px;
+    border-radius: 3px;
+    background-color: var(--secondary);
+    overflow: hidden;
+  }
+
+  .profit-bar-fill {
+    height: 100%;
+    border-radius: 3px;
+    background-color: var(--tone-warning-foreground);
+    transition: width 0.3s ease;
+  }
+
+  /* Sticky table header */
+  [data-slot="table-header"] {
+    position: sticky;
+    top: 0;
+    z-index: 10;
+    background-color: var(--card);
+  }
+
+  [data-slot="table-header"] [data-slot="table-row"] {
+    border-bottom: 1px solid rgb(30 41 59 / 0.8);
+  }
+
+  /* Table row hover for clickable rows */
+  [data-slot="table-body"] [data-slot="table-row"]:hover {
+    background-color: rgb(255 255 255 / 0.02);
+  }
+
+  /* Tighter table density */
   [data-slot="table"] {
     --table-inline-padding: 5px;
+  }
+
+  [data-slot="table-cell"] {
+    padding-top: 0.5rem;
+    padding-bottom: 0.5rem;
   }
 
   /* Compact spacing for shared UI elements when rendered inside data tables. */
@@ -234,5 +289,44 @@
     background-color: var(--tone-neutral-bg);
     border-color: var(--tone-neutral-border);
     color: var(--tone-neutral-foreground);
+  }
+
+  /* Card surface hover — perceived quality polish */
+  .metric-tile,
+  .report-card {
+    transition: border-color 0.15s ease, box-shadow 0.15s ease;
+  }
+
+  .metric-tile:hover {
+    border-color: rgb(30 41 59 / 0.9);
+    box-shadow: 0 2px 8px 0 rgb(0 0 0 / 0.12);
+  }
+
+  /* Clickable table row — keyboard focus ring */
+  [data-slot="table-body"] [data-slot="table-row"][tabindex="0"]:focus-visible {
+    outline: 2px solid var(--primary);
+    outline-offset: -2px;
+    border-radius: 2px;
+  }
+
+  /* Neon Auth form — force dark appearance for browser autofill */
+  input:-webkit-autofill,
+  input:-webkit-autofill:hover,
+  input:-webkit-autofill:focus {
+    -webkit-text-fill-color: var(--foreground);
+    -webkit-box-shadow: 0 0 0px 1000px var(--secondary) inset;
+    caret-color: var(--foreground);
+  }
+}
+
+/* Accessibility — respect user motion preferences */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
   }
 }

@@ -220,7 +220,7 @@ export function calculateWeeklyMetrics(input: EngineInput): WeeklyMetricsJSON {
           .toNumber()
       : 0;
   const purchaseCoverageIsLow =
-    dciPurchaseCoverage < RULES.DCI_MEDIUM_PURCHASE_COVERAGE_PCT;
+    dciPurchaseCoverage < RULES.WASTE_SUPPRESS_PURCHASE_COVERAGE_PCT;
 
   for (const ing of ingredients) {
     const theoreticalAP =
@@ -314,12 +314,14 @@ export function calculateWeeklyMetrics(input: EngineInput): WeeklyMetricsJSON {
   const dciResult = computeDCI(
     salesDaysCount,
     purchaseByIngredient.size,
-    ingredients.length
+    ingredients.length,
+    coverageResult.recipeCoveragePct
   );
 
-  // G3: Force DCI LOW if recipe coverage is LOW
+  // G3: Force DCI LOW if recipe coverage is LOW + cap score ≤ 59
   if (coverageResult.status === "LOW") {
     dciResult.level = "LOW";
+    dciResult.score = Math.min(dciResult.score, RULES.DCI_SCORE_MEDIUM - 1);
     if (coverageResult.reason) {
       dciResult.reasons.unshift(coverageResult.reason);
     }
@@ -426,6 +428,7 @@ export function calculateWeeklyMetrics(input: EngineInput): WeeklyMetricsJSON {
     potentialSavingsAud: potentialSavingsAud.toDecimalPlaces(2).toNumber(),
 
     dci: dciResult.level,
+    dciScore: dciResult.score,
     dciReasons: dciResult.reasons,
     dciSalesCoverage: new Decimal(salesDaysCount)
       .div(7)
@@ -449,10 +452,11 @@ export function calculateWeeklyMetrics(input: EngineInput): WeeklyMetricsJSON {
   };
 }
 
-// ─── DCI Calculation ───
+// ─── DCI Calculation (Weighted Score) ───
 
 interface DCIResult {
   level: "HIGH" | "MEDIUM" | "LOW";
+  score: number;           // 0-100, weighted percentage
   reasons: string[];
   purchaseCoverage: number;
 }
@@ -460,8 +464,13 @@ interface DCIResult {
 function computeDCI(
   salesDays: number,
   purchasedIngredientCount: number,
-  totalActiveIngredients: number
+  totalActiveIngredients: number,
+  recipeCoveragePct: number
 ): DCIResult {
+  // Component coverages (each 0-100)
+  const salesCoverage = new Decimal(salesDays).div(7).mul(100)
+    .toDecimalPlaces(1).toNumber();
+
   const purchaseCoverage =
     totalActiveIngredients > 0
       ? new Decimal(purchasedIngredientCount)
@@ -471,40 +480,37 @@ function computeDCI(
           .toNumber()
       : 0;
 
-  const reasons: string[] = [];
+  // Weighted score: sales (40%) + purchases (35%) + recipes (25%)
+  const score = new Decimal(salesCoverage).mul(RULES.DCI_WEIGHT_SALES)
+    .plus(new Decimal(purchaseCoverage).mul(RULES.DCI_WEIGHT_PURCHASES))
+    .plus(new Decimal(recipeCoveragePct).mul(RULES.DCI_WEIGHT_RECIPES))
+    .div(100)
+    .toDecimalPlaces(1)
+    .toNumber();
 
-  if (salesDays < RULES.DCI_HIGH_SALES_DAYS) {
+  // Level from score thresholds
+  let level: "HIGH" | "MEDIUM" | "LOW";
+  if (score >= RULES.DCI_SCORE_HIGH) {
+    level = "HIGH";
+  } else if (score >= RULES.DCI_SCORE_MEDIUM) {
+    level = "MEDIUM";
+  } else {
+    level = "LOW";
+  }
+
+  // Reasons: explain coverage gaps
+  const reasons: string[] = [];
+  if (salesCoverage < 100) {
     reasons.push(`Sales data covers ${salesDays}/7 days`);
   }
-  if (purchaseCoverage < RULES.DCI_HIGH_PURCHASE_COVERAGE_PCT) {
+  if (purchaseCoverage < 100) {
     reasons.push(
       `Purchase data covers ${purchasedIngredientCount}/${totalActiveIngredients} ingredients (${purchaseCoverage}%)`
     );
   }
-
-  let level: "HIGH" | "MEDIUM" | "LOW";
-
-  if (
-    salesDays >= RULES.DCI_HIGH_SALES_DAYS &&
-    purchaseCoverage >= RULES.DCI_HIGH_PURCHASE_COVERAGE_PCT
-  ) {
-    level = "HIGH";
-  } else if (
-    salesDays >= RULES.DCI_MEDIUM_SALES_DAYS &&
-    purchaseCoverage >= RULES.DCI_MEDIUM_PURCHASE_COVERAGE_PCT
-  ) {
-    level = "MEDIUM";
-  } else {
-    level = "LOW";
-    if (salesDays < RULES.DCI_MEDIUM_SALES_DAYS) {
-      reasons.push("Sales data insufficient for reliable analysis");
-    }
-    if (purchaseCoverage < RULES.DCI_MEDIUM_PURCHASE_COVERAGE_PCT) {
-      reasons.push(
-        "Purchase data too incomplete — variance may be unreliable"
-      );
-    }
+  if (recipeCoveragePct < 100) {
+    reasons.push(`Recipe coverage at ${recipeCoveragePct.toFixed(0)}%`);
   }
 
-  return { level, reasons, purchaseCoverage };
+  return { level, score, reasons, purchaseCoverage };
 }
