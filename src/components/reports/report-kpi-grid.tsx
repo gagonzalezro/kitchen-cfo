@@ -38,8 +38,8 @@ function KpiCard({
   icon: Icon,
   tone = "default",
   badge,
-  badgeTone,
-  featured,
+  emphasis = "default",
+  className,
 }: {
   label: string;
   value: string;
@@ -47,68 +47,77 @@ function KpiCard({
   icon: React.ElementType;
   tone?: "default" | "warning" | "success" | "danger";
   badge?: string;
-  badgeTone?: "warning" | "success" | "danger" | "default";
-  featured?: boolean;
+  emphasis?: "default" | "primary" | "secondary";
+  className?: string;
 }) {
-  const iconClass = cn(
-    "flex size-10 items-center justify-center rounded-full",
-    tone === "warning" && "bg-(--tone-warning-bg) text-(--tone-warning-foreground)",
-    tone === "danger" && "bg-(--tone-danger-bg) text-(--tone-danger-foreground)",
-    tone === "success" && "bg-(--tone-success-bg) text-(--tone-success-foreground)",
-    tone === "default" && "bg-secondary text-primary"
-  );
-
-  const badgeVariant =
-    badgeTone === "danger"
-      ? ("destructive" as const)
-      : badgeTone === "warning"
-        ? ("secondary" as const)
-        : badgeTone === "success"
-          ? ("default" as const)
-          : ("outline" as const);
-
   return (
     <article
       className={cn(
-        "relative overflow-hidden flex flex-col justify-between gap-6 rounded-xl border p-6",
-        tone === "danger" ? "border-(--tone-danger-border) bg-(--tone-danger-bg)/40 shadow-sm" : 
-        tone === "warning" ? "border-(--tone-warning-border) bg-(--tone-warning-bg)/40 shadow-sm" :
-        tone === "success" ? "border-(--tone-success-border) bg-(--tone-success-bg)/30" :
-        "border-border bg-card shadow-sm"
+        "report-card flex h-full flex-col gap-5 px-6 py-6",
+        emphasis === "primary" && "bg-card/30",
+        emphasis === "secondary" && "border-border/38 bg-card/22",
+        tone === "danger" &&
+          "border-(--tone-danger-border) bg-(--tone-danger-bg)/20",
+        tone === "warning" &&
+          "border-(--tone-warning-border) bg-(--tone-warning-bg)/18",
+        tone === "success" &&
+          "border-(--tone-success-border) bg-(--tone-success-bg)/16",
+        className,
       )}
     >
-      <div className="flex items-start justify-between gap-3">
-        <div className="flex flex-col gap-1.5">
-          <div className="flex items-center gap-2">
-            <p className="text-[0.62rem] font-bold uppercase tracking-[0.16em] text-muted-foreground">
-              {label}
-            </p>
-            {badge ? <Badge variant={badgeVariant} className="h-5 text-[0.62rem] px-1.5">{badge}</Badge> : null}
+      <div className="flex items-start justify-between gap-4">
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-2">
+            <p className="metric-label">{label}</p>
+            {badge ? (
+              <Badge
+                variant="outline"
+                className="rounded-full border-border/55 bg-background/40 px-2.5 py-1 text-[0.68rem]"
+              >
+                {badge}
+              </Badge>
+            ) : null}
           </div>
           <p
             className={cn(
-              "font-semibold tracking-[-0.04em]",
-              featured ? "text-4xl" : "text-3xl",
-              tone === "danger" && "text-(--tone-danger-foreground)",
-              tone === "warning" && "text-(--tone-warning-foreground)",
-              tone === "success" && "text-(--tone-success-foreground)",
-              tone === "default" && "text-foreground"
+              "mt-3 font-semibold tracking-[-0.05em] text-foreground",
+              emphasis === "primary"
+                ? "text-[2.6rem]"
+                : emphasis === "secondary"
+                  ? "text-[1.7rem]"
+                  : "text-[2rem]",
             )}
           >
             {value}
           </p>
         </div>
-        <div className={iconClass}>
+
+        <div
+          className={cn(
+            "flex size-11 shrink-0 items-center justify-center rounded-2xl",
+            tone === "danger" &&
+              "bg-(--tone-danger-bg) text-(--tone-danger-foreground)",
+            tone === "warning" &&
+              "bg-(--tone-warning-bg) text-(--tone-warning-foreground)",
+            tone === "success" &&
+              "bg-(--tone-success-bg) text-(--tone-success-foreground)",
+            tone === "default" && "bg-background/50 text-primary",
+          )}
+        >
           <Icon className="size-4" />
         </div>
       </div>
-      <div>
-        <p className={cn(
-          "text-sm font-medium",
-          tone === "danger" ? "text-(--tone-danger-foreground)/80" : 
-          "text-muted-foreground"
-        )}>{description}</p>
-      </div>
+
+      <p
+        className={cn(
+          "text-sm leading-6",
+          tone === "danger"
+            ? "text-(--tone-danger-foreground)/82"
+            : "text-muted-foreground",
+        )}
+      >
+        {description}
+      </p>
     </article>
   );
 }
@@ -119,38 +128,47 @@ export function ReportKpiGrid({ metrics }: Props) {
   const isFcOver = metrics.foodCostRealPct > metrics.foodCostTargetPct;
   const fcDelta = Math.abs(metrics.foodCostRealPct - metrics.foodCostTargetPct);
 
-  const marginLeakLabel = isOver ? "Margin Leak" : "Execution Efficiency";
+  const marginLeakLabel = isOver ? "Margin leak" : "Execution efficiency";
   const marginLeakValue = isOver
     ? formatRoundedAud(metrics.varianceAud)
     : formatRoundedAud(Math.abs(metrics.varianceAud));
   const marginLeakDescription = isOver
     ? `${formatAud(metrics.varianceAud)} above theoretical cost limit`
     : isUnder
-      ? `${formatAud(Math.abs(metrics.varianceAud))} under limit — optimized week`
-      : "Operations matched theoretical plan exactly";
-  const marginLeakBadge = isOver ? "Immediate Fix" : isUnder ? "Beat Target" : "On Plan";
-  const marginLeakTone = isOver ? "danger" : isUnder ? "success" : ("success" as const);
+      ? `${formatAud(Math.abs(metrics.varianceAud))} under limit this week`
+      : "Operations matched the theoretical plan exactly";
+  const marginLeakBadge = isOver
+    ? "Needs action"
+    : isUnder
+      ? "Ahead of plan"
+      : "On plan";
+  const marginLeakTone = isOver
+    ? "danger"
+    : isUnder
+      ? "success"
+      : ("success" as const);
   const marginLeakIcon = isOver ? TrendingDown : ShieldCheck;
 
   return (
-    <section className="grid gap-4 lg:grid-cols-4">
+    <section className="grid gap-5 md:grid-cols-2 xl:grid-cols-12">
       <KpiCard
         label="Sales"
         value={formatRoundedAud(metrics.salesTotal)}
-        description={`${metrics.salesDaysCount} sales days captured`}
+        description={`${metrics.salesDaysCount} sales days captured in this reporting week.`}
         icon={CircleDollarSign}
-        tone="default"
         badge="Weekly revenue"
-        badgeTone="default"
+        emphasis="secondary"
+        className="xl:col-span-2"
       />
       <KpiCard
-        label="Food Cost"
+        label="Food cost"
         value={formatPct(metrics.foodCostRealPct)}
-        description={`${isFcOver ? "+" : "–"}${formatPct(fcDelta)} vs target ${formatPct(metrics.foodCostTargetPct)}`}
+        description={`${isFcOver ? "+" : "−"}${formatPct(fcDelta)} versus target ${formatPct(metrics.foodCostTargetPct)}.`}
         icon={isFcOver ? AlertTriangle : ShieldCheck}
         tone={isFcOver ? "warning" : "success"}
         badge={`Target ${formatPct(metrics.foodCostTargetPct)}`}
-        badgeTone={isFcOver ? "warning" : "success"}
+        emphasis="primary"
+        className="xl:col-span-4"
       />
       <KpiCard
         label={marginLeakLabel}
@@ -159,17 +177,21 @@ export function ReportKpiGrid({ metrics }: Props) {
         icon={marginLeakIcon}
         tone={marginLeakTone}
         badge={marginLeakBadge}
-        badgeTone={isOver ? "danger" : isUnder ? "success" : "default"}
+        className="xl:col-span-3"
       />
       <KpiCard
-        label="Recoverable Profit"
+        label="Recoverable profit"
         value={formatRoundedAud(metrics.potentialSavingsAud)}
-        description={metrics.potentialSavingsAud > 0 ? "Tighten current leaks to capture this margin" : "All identified margin has been captured"}
+        description={
+          metrics.potentialSavingsAud > 0
+            ? "Margin that can still be recovered by tightening the current leaks."
+            : "Current margin opportunities are already being captured."
+        }
         icon={TrendingUp}
         tone={metrics.potentialSavingsAud > 0 ? "warning" : "success"}
         badge={metrics.potentialSavingsAud > 0 ? "Opportunity" : "Captured"}
-        badgeTone={metrics.potentialSavingsAud > 0 ? "warning" : "success"}
-        featured
+        emphasis="primary"
+        className="xl:col-span-3"
       />
     </section>
   );

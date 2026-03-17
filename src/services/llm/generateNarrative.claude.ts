@@ -16,15 +16,19 @@ import type { WeeklyMetricsJSON } from "@/domain/types";
 
 export async function generateNarrativeClaude(
   metrics: WeeklyMetricsJSON,
-  type: "owner" | "chef"
+  type: "owner" | "chef",
+  priorMetrics?: WeeklyMetricsJSON | null,
 ): Promise<string> {
   const client = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY! });
+
+  const currentJson = JSON.stringify(metrics, null, 2);
+  const priorJson = priorMetrics ? JSON.stringify(priorMetrics, null, 2) : undefined;
 
   const sys = type === "owner" ? OWNER_SYSTEM_PROMPT : CHEF_SYSTEM_PROMPT;
   const usr =
     type === "owner"
-      ? OWNER_USER_PROMPT(JSON.stringify(metrics, null, 2))
-      : CHEF_USER_PROMPT(JSON.stringify(metrics, null, 2));
+      ? OWNER_USER_PROMPT(currentJson, priorJson)
+      : CHEF_USER_PROMPT(currentJson, priorJson);
 
   const response = await client.messages.create({
     model: "claude-3-5-haiku-latest",

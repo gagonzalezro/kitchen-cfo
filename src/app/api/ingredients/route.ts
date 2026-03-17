@@ -36,7 +36,7 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const { name, baseUnit, defaultYieldPct, currentPriceAP, conversions, isActive } =
+    const { name, baseUnit, defaultYieldPct, currentPriceAP, packs, isActive } =
       parsed.data;
 
     const ingredient = await prisma.ingredient.create({
@@ -46,10 +46,22 @@ export async function POST(request: NextRequest) {
         baseUnit,
         defaultYieldPct,
         currentPriceAP,
-        conversions: conversions as object ?? undefined,
         isActive,
       },
     });
+
+    if (packs && packs.length > 0) {
+      await prisma.ingredientPack.createMany({
+        data: packs.map((p) => ({
+          ingredientId: ingredient.id,
+          packName: p.packName,
+          factor: p.factor,
+          supplierId: p.supplierId ?? null,
+          price: p.price ?? null,
+          yieldPct: p.yieldPct ?? null,
+        })),
+      });
+    }
 
     return NextResponse.json(ingredient, { status: 201 });
   } catch (error) {

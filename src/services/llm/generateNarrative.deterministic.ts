@@ -1,24 +1,15 @@
 // src/services/llm/generateNarrative.deterministic.ts
-// Kitchen CFO AI-v2 — Deterministic Narrative Builder (Pilot)
-// Zero LLM dependencies. $0/report. Reproducible via seed hash.
-// Addendum D1-D7: pilot uses this; Claude activates post-pilot via NARRATIVE_MODE=claude.
+// Kitchen CFO AI-v2 — Insight-Based Narrative Composer (v2)
+// Zero LLM dependencies. $0/report.
+// Two-stage pipeline: deriveInsights(metrics, priorMetrics) → compose().
+// The composer CHOOSES what to say based on what the insight engine found,
+// instead of following a fixed template order.
+// Trend context: when priorMetrics is provided, WoW and ingredient price drift
+// insights are surfaced alongside the current-week analysis.
 
 import type { WeeklyMetricsJSON } from "@/domain/types";
-
-// ─── Seed Hash ───────────────────────────────────────────────────────────────
-// Deterministic djb2-style hash — same inputs always produce same variant picks.
-
-function seedHash(s: string): number {
-  let h = 5381;
-  for (let i = 0; i < s.length; i++) {
-    h = (((h << 5) + h) ^ s.charCodeAt(i)) >>> 0;
-  }
-  return h;
-}
-
-function pick<T>(arr: T[], seed: number, offset = 0): T {
-  return arr[(seed + offset) % arr.length];
-}
+import { deriveInsights } from "@/domain/insights/derive";
+import type { Insight } from "@/domain/insights/types";
 
 // ─── Formatters ──────────────────────────────────────────────────────────────
 
@@ -30,28 +21,76 @@ function pct(n: number): string {
   return `${n.toFixed(1)}%`;
 }
 
-// ─── Owner Narrative ─────────────────────────────────────────────────────────
-// Tone: professional, ≤200 words. Structure: DCI warning → opening → alerts → wins → actions → closing.
+// ─── Helpers ─────────────────────────────────────────────────────────────────
 
-export function generateOwnerNarrative(metrics: WeeklyMetricsJSON): string {
-  const seed = seedHash(
-    `${metrics.restaurant}|${metrics.restaurantId}|${metrics.weekStart}|${metrics.weekEnd}|${metrics.salesTotal}|${metrics.foodCostRealPct}`
+function byType(insights: Insight[], ...types: Insight["type"][]): Insight[] {
+  const set = new Set(types);
+  return insights.filter((i) => set.has(i.type));
+}
+
+function critical(insights: Insight[]): Insight[] {
+  return insights.filter((i) => i.severity === "critical");
+}
+
+function notable(insights: Insight[]): Insight[] {
+  return insights.filter((i) => i.severity === "notable");
+}
+
+// ─── Trend summary (shared by both narratives) ──────────────────────────────
+
+function composeTrendSummary(insights: Insight[]): string | null {
+  const trendInsights = byType(
+    insights,
+    "wow_revenue",
+    "wow_fc_trend",
+    "wow_variance_trend",
+    "ingredient_price_drift",
   );
 
+  if (trendInsights.length === 0) return null;
+
+  const lines: string[] = [];
+
+  // WoW headlines (max 3)
+  const wowInsights = byType(insights, "wow_revenue", "wow_fc_trend", "wow_variance_trend");
+  for (const w of wowInsights.slice(0, 3)) {
+    lines.push(w.headline + ".");
+  }
+
+  // Ingredient price drifts (max 2 notable ones)
+  const drifts = byType(insights, "ingredient_price_drift")
+    .filter((d) => d.severity === "notable" || d.impactAud > 10);
+  for (const d of drifts.slice(0, 2)) {
+    lines.push(d.headline + ".");
+  }
+
+  if (lines.length === 0) return null;
+  return "Week-over-week: " + lines.join(" ");
+}
+
+// ─── Owner Narrative ─────────────────────────────────────────────────────────
+// Tone: professional, financially literate. Structure adapts to findings.
+
+export function generateOwnerNarrative(
+  metrics: WeeklyMetricsJSON,
+  priorMetrics?: WeeklyMetricsJSON | null,
+  priorWeeks?: WeeklyMetricsJSON[],
+): string {
+  const insights = deriveInsights(metrics, priorMetrics, priorWeeks);
   const parts: string[] = [];
 
-  // DCI warning
-  if (metrics.dci === "LOW") {
+  // ── Data confidence caveat (always first if present) ──────────────
+  const coverageGaps = byType(insights, "coverage_gap");
+  if (coverageGaps.length > 0) {
+    const gap = coverageGaps[0];
     parts.push(
-      "WARNING: Data for this week is significantly incomplete. Treat all metrics as estimates."
-    );
-  } else if (metrics.dci === "MEDIUM") {
-    parts.push(
-      "Note: Some purchase data is incomplete; real food cost may be understated."
+      gap.severity === "critical"
+        ? "WARNING: " + gap.headline + ". " + gap.explanation
+        : "Note: " + gap.explanation
     );
   }
 
-  // Opening — 3 variants
+  // ── Opening: financial result ─────────────────────────────────────
   const varianceDesc =
     metrics.varianceDirection === "OVER"
       ? `${aud(metrics.varianceAud)} above theoretical`
@@ -59,70 +98,82 @@ export function generateOwnerNarrative(metrics: WeeklyMetricsJSON): string {
         ? `${aud(Math.abs(metrics.varianceAud))} below theoretical`
         : "on theoretical target";
 
-  const openings = [
-    `Week ending ${metrics.weekEnd}: revenue ${aud(metrics.salesTotal)}, real food cost ${pct(metrics.foodCostRealPct)}, ${varianceDesc}.`,
-    `This week generated ${aud(metrics.salesTotal)} in revenue with a real food cost of ${pct(metrics.foodCostRealPct)} — ${varianceDesc}.`,
-    `Revenue: ${aud(metrics.salesTotal)}. Real food cost: ${pct(metrics.foodCostRealPct)} vs theoretical ${pct(metrics.foodCostTheoreticalPct)} — ${varianceDesc}.`,
-  ];
-  parts.push(pick(openings, seed));
+  parts.push(
+    `Week ending ${metrics.weekEnd}: revenue ${aud(metrics.salesTotal)}, real food cost ${pct(metrics.foodCostRealPct)} vs theoretical ${pct(metrics.foodCostTheoreticalPct)} — ${varianceDesc}.`
+  );
 
-  // Key alerts
-  const alertLines: string[] = [];
-  const alertedIngredientIds = new Set<string>();
-
-  for (const drop of metrics.topMarginDrops.slice(0, 2)) {
-    alertLines.push(
-      `${drop.ingredientName}: price movement ${pct(drop.priceChangePct)}, weekly impact ${aud(drop.weeklyImpactAud)}.`
-    );
-    alertedIngredientIds.add(drop.ingredientId);
+  // ── Trend context (if prior week available) ───────────────────────
+  const trendSummary = composeTrendSummary(insights);
+  if (trendSummary) {
+    parts.push(trendSummary);
   }
 
-  for (const flag of metrics.wasteFlags.slice(0, 2)) {
-    if (!alertedIngredientIds.has(flag.ingredientId)) {
-      alertLines.push(
-        `${flag.ingredientName}: ${pct(flag.wastePct)} quantity variance vs theoretical, estimated ${aud(flag.estimatedWasteAud)} impact.`
-      );
-    }
+  // ── Core body: adapt based on what insights found ─────────────────
+  const criticalInsights = critical(insights);
+  const notableInsights = notable(insights);
+  const compounds = byType(insights, "compound_issue");
+  const priceSpikes = byType(insights, "price_spike");
+  const usageAnomalies = byType(insights, "usage_anomaly");
+  const costBreach = byType(insights, "cost_target_breach");
+  const efficiencyWins = byType(insights, "efficiency_win");
+  const positiveInsights = byType(insights, "positive_trend");
+
+  // Compound issues get top billing — they're the most actionable
+  if (compounds.length > 0) {
+    const lines = compounds.slice(0, 2).map((c) => c.headline + ". " + c.actionable);
+    parts.push("Priority alerts: " + lines.join(" "));
+  }
+
+  // Then remaining price/usage that aren't already covered by compounds
+  const compoundIds = new Set(compounds.map((c) => c.ingredientId));
+  const alertLines: string[] = [];
+
+  for (const spike of priceSpikes.slice(0, 2)) {
+    if (spike.ingredientId && compoundIds.has(spike.ingredientId)) continue;
+    alertLines.push(`${spike.headline}. ${spike.actionable}`);
+  }
+
+  for (const anomaly of usageAnomalies.slice(0, 2)) {
+    if (anomaly.ingredientId && compoundIds.has(anomaly.ingredientId)) continue;
+    alertLines.push(`${anomaly.headline}. ${anomaly.actionable}`);
   }
 
   if (alertLines.length > 0) {
-    parts.push("Key alerts: " + alertLines.join(" "));
+    parts.push("Key findings: " + alertLines.join(" "));
   }
 
-  // Wins
-  if (metrics.wins.length > 0) {
-    const winTexts = metrics.wins
+  // Cost target breach (if not already obvious from above)
+  if (costBreach.length > 0 && compounds.length === 0 && priceSpikes.length === 0) {
+    parts.push(costBreach[0].headline + ". " + costBreach[0].actionable);
+  }
+
+  // Wins — only if there's room and something positive to say
+  if (efficiencyWins.length > 0) {
+    parts.push(efficiencyWins[0].headline + ". " + efficiencyWins[0].explanation);
+  } else if (positiveInsights.length > 0 && criticalInsights.length < 3) {
+    const winTexts = positiveInsights
       .slice(0, 2)
-      .map((w) => w.metric + (w.impactAud ? ` (${aud(w.impactAud)})` : ""))
+      .map((w) => w.headline)
       .join("; ");
-    parts.push(`Positive signals: ${winTexts}.`);
+    parts.push("Positive signals: " + winTexts + ".");
   }
 
-  // Actions
-  const actions: string[] = [];
-  if (metrics.topMarginDrops.length > 0) {
-    const top = metrics.topMarginDrops[0];
-    actions.push(
-      `Review ${top.ingredientName} supplier pricing — target recovery of ${aud(top.weeklyImpactAud)}/week.`
-    );
-  }
-  if (metrics.wasteFlags.length > 0) {
-    const top = metrics.wasteFlags[0];
-    actions.push(
-      `Audit ${top.ingredientName} prep quantities — ${pct(top.wastePct)} variance vs recipe targets.`
-    );
-  }
-  if (metrics.foodCostRealPct > metrics.foodCostTargetPct) {
-    actions.push(
-      `Reduce food cost from ${pct(metrics.foodCostRealPct)} toward target ${pct(metrics.foodCostTargetPct)} — ${pct(metrics.foodCostRealPct - metrics.foodCostTargetPct)} gap.`
-    );
+  // Actions summary — derived from top actionable insights
+  const actionableInsights = [...criticalInsights, ...notableInsights]
+    .filter((i) =>
+      i.type !== "coverage_gap" &&
+      i.type !== "variance_summary" &&
+      !i.type.startsWith("wow_") &&
+      i.type !== "ingredient_price_drift"
+    )
+    .slice(0, 3);
+
+  if (actionableInsights.length > 0) {
+    const actions = actionableInsights.map((i) => i.actionable);
+    parts.push("Actions: " + actions.join(" "));
   }
 
-  if (actions.length > 0) {
-    parts.push("Actions: " + actions.slice(0, 3).join(" "));
-  }
-
-  // Closing
+  // Closing — savings potential
   if (metrics.potentialSavingsAud > 0) {
     parts.push(
       `Executing these actions could recover up to ${aud(metrics.potentialSavingsAud)} this week.`
@@ -133,77 +184,111 @@ export function generateOwnerNarrative(metrics: WeeklyMetricsJSON): string {
 }
 
 // ─── Chef Narrative ──────────────────────────────────────────────────────────
-// Tone: collaborative, ≤180 words. No forbidden words: waste/loss/failure/blame/problem.
-// Structure: DCI note → opening → opportunities → wins → weekly focus.
+// Tone: collaborative, respectful. No blame words. Structure adapts to findings.
 
-export function generateChefNarrative(metrics: WeeklyMetricsJSON): string {
-  const seed = seedHash(
-    `${metrics.restaurant}|${metrics.restaurantId}|${metrics.weekStart}|${metrics.weekEnd}|${metrics.salesTotal}|${metrics.foodCostRealPct}`
-  );
-
+export function generateChefNarrative(
+  metrics: WeeklyMetricsJSON,
+  priorMetrics?: WeeklyMetricsJSON | null,
+  priorWeeks?: WeeklyMetricsJSON[],
+): string {
+  const insights = deriveInsights(metrics, priorMetrics, priorWeeks);
   const parts: string[] = [];
 
-  // DCI note (LOW only — chef doesn't need MEDIUM nuance)
-  if (metrics.dci === "LOW") {
-    parts.push(
-      "Note: purchase data for this week is partial — numbers below are estimates only."
-    );
+  // ── DCI note (LOW only — chef doesn't need MEDIUM nuance) ─────────
+  const coverageGaps = byType(insights, "coverage_gap");
+  if (coverageGaps.length > 0 && coverageGaps[0].severity === "critical") {
+    parts.push("Note: purchase data for this week is partial — numbers below are estimates only.");
   }
 
-  // Opening — 3 variants, collaborative tone
-  const openings = [
-    `Good week, team — ${aud(metrics.salesTotal)} in revenue with food cost at ${pct(metrics.foodCostRealPct)}. Here's where we can sharpen things up.`,
-    `The kitchen put out ${aud(metrics.salesTotal)} this week. Food cost came in at ${pct(metrics.foodCostRealPct)} — a few targeted adjustments can make a real difference.`,
-    `Week of ${metrics.weekStart}: ${aud(metrics.salesTotal)} revenue, ${pct(metrics.foodCostRealPct)} food cost. Solid effort — here are the opportunities ahead.`,
-  ];
-  parts.push(pick(openings, seed));
+  // ── Opening: acknowledge the team ─────────────────────────────────
+  parts.push(
+    `The kitchen put out ${aud(metrics.salesTotal)} this week with food cost at ${pct(metrics.foodCostRealPct)}. Here's what stands out.`
+  );
 
-  // Opportunities (no blame, collaborative framing)
-  const oppLines: string[] = [];
-  const coveredIngredientIds = new Set<string>();
+  // ── Trend context (collaborative framing) ─────────────────────────
+  const wowFC = byType(insights, "wow_fc_trend");
+  const drifts = byType(insights, "ingredient_price_drift")
+    .filter((d) => d.severity === "notable");
 
-  for (const drop of metrics.topMarginDrops.slice(0, 2)) {
-    oppLines.push(
-      `${drop.ingredientName}: adjusting ordering to reflect the ${pct(Math.abs(drop.priceChangePct))} price movement could recover ${aud(drop.weeklyImpactAud)}/week.`
-    );
-    coveredIngredientIds.add(drop.ingredientId);
-  }
-
-  for (const flag of metrics.wasteFlags.slice(0, 2)) {
-    if (!coveredIngredientIds.has(flag.ingredientId)) {
-      oppLines.push(
-        `${flag.ingredientName}: there's a ${pct(flag.wastePct)} quantity difference vs recipe targets — tightening portioning here could save ${aud(flag.estimatedWasteAud)}.`
-      );
+  if (wowFC.length > 0 || drifts.length > 0) {
+    const trendLines: string[] = [];
+    if (wowFC.length > 0) {
+      trendLines.push(wowFC[0].headline);
     }
+    for (const d of drifts.slice(0, 2)) {
+      trendLines.push(`${d.ingredientName} pricing shifted — ${d.explanation.split(",")[0]}`);
+    }
+    parts.push("Trend context: " + trendLines.join(". ") + ".");
+  }
+
+  // ── Opportunities: adapt based on findings ────────────────────────
+  const compounds = byType(insights, "compound_issue");
+  const priceSpikes = byType(insights, "price_spike");
+  const usageAnomalies = byType(insights, "usage_anomaly");
+  const efficiencyWins = byType(insights, "efficiency_win");
+  const positiveInsights = byType(insights, "positive_trend");
+
+  const oppLines: string[] = [];
+  const coveredIds = new Set<string>();
+
+  // Compound issues first — reframed collaboratively
+  for (const c of compounds.slice(0, 2)) {
+    oppLines.push(
+      `${c.ingredientName}: both ordering and portioning can be tightened here — combined opportunity of ${aud(c.impactAud)}.`
+    );
+    if (c.ingredientId) coveredIds.add(c.ingredientId);
+  }
+
+  // Usage anomalies — framed as portioning opportunities
+  for (const a of usageAnomalies.slice(0, 2)) {
+    if (a.ingredientId && coveredIds.has(a.ingredientId)) continue;
+    oppLines.push(
+      `${a.ingredientName}: there's a ${a.headline.match(/[\d.]+%/)?.[0] ?? ""} quantity difference vs recipe targets — tightening portioning here could save ${aud(a.impactAud)}.`
+    );
+    if (a.ingredientId) coveredIds.add(a.ingredientId);
+  }
+
+  // Price spikes — reframed as ordering adjustment
+  for (const s of priceSpikes.slice(0, 1)) {
+    if (s.ingredientId && coveredIds.has(s.ingredientId)) continue;
+    oppLines.push(
+      `${s.ingredientName}: adjusting ordering to reflect current pricing could recover ${aud(s.impactAud)}/week.`
+    );
   }
 
   if (oppLines.length > 0) {
     parts.push("Opportunities:\n" + oppLines.map((o) => `- ${o}`).join("\n"));
   }
 
-  // Wins
-  if (metrics.wins.length > 0) {
-    const winTexts = metrics.wins
+  // ── Wins ──────────────────────────────────────────────────────────
+  if (efficiencyWins.length > 0) {
+    parts.push("What's working: " + efficiencyWins[0].headline + ".");
+  } else if (positiveInsights.length > 0) {
+    const winTexts = positiveInsights
       .slice(0, 2)
-      .map((w) => w.metric + (w.impactAud ? ` — ${aud(w.impactAud)} positive` : ""))
+      .map((w) => w.headline + (w.impactAud > 0 ? ` — ${aud(w.impactAud)} positive` : ""))
       .join("; ");
-    parts.push(`What's working: ${winTexts}.`);
+    parts.push("What's working: " + winTexts + ".");
   }
 
-  // Weekly focus — single priority action
-  let focus: string;
-  if (metrics.topMarginDrops.length > 0) {
-    const top = metrics.topMarginDrops[0];
-    focus = `This week's focus: ${top.ingredientName} — review supplier invoice and adjust par levels.`;
-  } else if (metrics.wasteFlags.length > 0) {
-    const top = metrics.wasteFlags[0];
-    focus = `This week's focus: ${top.ingredientName} — check prep quantities against recipe specs.`;
+  // ── Weekly focus: single priority ─────────────────────────────────
+  const actionable = [...byType(insights, "compound_issue", "usage_anomaly", "price_spike")]
+    .filter((i) => i.severity !== "informational");
+
+  if (actionable.length > 0) {
+    const top = actionable[0];
+    parts.push(
+      `This week's focus: ${top.ingredientName ?? "top opportunity"} — ${top.actionable.charAt(0).toLowerCase() + top.actionable.slice(1)}`
+    );
   } else if (metrics.varianceDirection === "UNDER") {
-    focus = `This week's focus: maintain current efficiency — food cost is ${aud(Math.abs(metrics.varianceAud))} (${pct(Math.abs(metrics.variancePct))}) below theoretical.`;
+    parts.push(
+      `This week's focus: maintain current efficiency — food cost is ${aud(Math.abs(metrics.varianceAud))} below theoretical.`
+    );
   } else {
-    focus = `This week's focus: keep food cost moving toward the ${pct(metrics.foodCostTargetPct)} target — the team is close.`;
+    parts.push(
+      `This week's focus: keep food cost moving toward the ${pct(metrics.foodCostTargetPct)} target — the team is close.`
+    );
   }
-  parts.push(focus);
 
   return parts.join("\n\n");
 }

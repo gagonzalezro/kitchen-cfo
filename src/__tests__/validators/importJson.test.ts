@@ -1,43 +1,52 @@
 import { describe, it, expect } from "vitest";
-import { buildConversions } from "@/validators/importJson";
+import { buildPacksFromMarketMan } from "@/validators/importJson";
 
-describe("buildConversions", () => {
-  it("returns null when no convertible defs", () => {
-    expect(
-      buildConversions([
-        { Text: "L", Units: 1.0, UOMOnHandConversionRatio: 1.0 },
-      ])
-    ).toBeNull();
+// Helper: convert pack array to Record<string, number> for concise assertions
+function toRecord(packs: ReturnType<typeof buildPacksFromMarketMan>): Record<string, number> | null {
+  if (!packs || packs.length === 0) return null;
+  const result: Record<string, number> = {};
+  for (const p of packs) result[p.packName] = p.factor;
+  return result;
+}
+
+describe("buildPacksFromMarketMan — CountDefs", () => {
+  it("returns empty array when no convertible defs", () => {
+    const packs = buildPacksFromMarketMan([
+      { Text: "L", Units: 1.0, UOMOnHandConversionRatio: 1.0 },
+    ]);
+    expect(packs).toHaveLength(0);
   });
 
   it("uses PackNickname as key for pack conversions", () => {
-    const result = buildConversions([
+    const packs = buildPacksFromMarketMan([
       { Text: "East Coast BTL 2 L", Units: 2.0, PackNickname: "East Coast BTL", UOMOnHandConversionRatio: 2.0 },
     ]);
-    expect(result).toEqual({ "east coast btl": 2.0 });
+    expect(packs).toHaveLength(1);
+    expect(packs[0].packName).toBe("east coast btl");
+    expect(packs[0].factor).toBe(2.0);
+    expect(packs[0].vendorName).toBeNull();
+    expect(packs[0].price).toBeNull();
   });
 
   it("uses first word of Text when PackNickname is null", () => {
-    const result = buildConversions([
+    const packs = buildPacksFromMarketMan([
       { Text: "Pack 2 L", Units: 2.0, PackNickname: null, UOMOnHandConversionRatio: 2.0 },
     ]);
-    expect(result).toEqual({ pack: 2.0 });
+    expect(toRecord(packs)).toEqual({ pack: 2.0 });
   });
 
   it("uses UOMOnHandConversionRatio (not Units) for case-of-packs — lime juice case scenario", () => {
-    // "Case (6 * 2 L)": Units=2 per bottle, but 1 case = 6 bottles × 2L = 12L total
-    const result = buildConversions([
+    const packs = buildPacksFromMarketMan([
       { Text: "Case (6 * 2 L)", Units: 2.0, PackNickname: null, UOMOnHandConversionRatio: 12.0 },
     ]);
-    expect(result).toEqual({ case: 12.0 });
+    expect(toRecord(packs)).toEqual({ case: 12.0 });
   });
 
   it("captures cross-unit conversion (Units ≤ 1, ratio ≠ 1.0)", () => {
-    // e.g. pineapple: 1 KG = 0.666 EACH
-    const result = buildConversions([
+    const packs = buildPacksFromMarketMan([
       { Text: "KG something", Units: 1.0, UOMOnHandConversionRatio: 0.666 },
     ]);
-    expect(result).toEqual({ kg: 0.666 });
+    expect(toRecord(packs)).toEqual({ kg: 0.666 });
   });
 
   it("returns full lime juice conversions correctly", () => {
@@ -49,61 +58,56 @@ describe("buildConversions", () => {
       { Text: "Pack 2 L", Units: 2.0, PackNickname: null, UOMOnHandConversionRatio: 2.0 },
       { Text: "Case (6 * 2 L)", Units: 2.0, PackNickname: null, UOMOnHandConversionRatio: 12.0 },
     ];
-    const result = buildConversions(defs);
-    expect(result).toEqual({
+    expect(toRecord(buildPacksFromMarketMan(defs))).toEqual({
       "east coast btl": 2.0,
       bottle: 2.0,
       pack: 2.0,
       case: 12.0,
     });
   });
+});
 
-  // ── CatalogItems as conversion keys ──
-
-  it("adds CatalogItem names as conversion keys", () => {
-    const result = buildConversions(
-      [], // no CountDefs
+describe("buildPacksFromMarketMan — CatalogItems", () => {
+  it("adds CatalogItem names as pack rows with vendorName and price", () => {
+    const packs = buildPacksFromMarketMan(
+      [],
       [
-        { Name: "Lime Bulk", ItemUnits: 9.5 },
-        { Name: "Lime Bulk 10kg", ItemUnits: 9.5 },
+        { Name: "Lime Bulk", ItemUnits: 9.5, VendorName: "Bidvest", Price: 17.22 },
+        { Name: "Lime Bulk 10kg", ItemUnits: 9.5, VendorName: null, Price: null },
       ],
     );
-    expect(result).toEqual({
-      "lime bulk": 9.5,
-      "lime bulk 10kg": 9.5,
-    });
+    expect(packs).toHaveLength(2);
+    expect(packs[0]).toMatchObject({ packName: "Lime Bulk", factor: 9.5, vendorName: "Bidvest", price: 17.22 });
+    expect(packs[1]).toMatchObject({ packName: "Lime Bulk 10kg", factor: 9.5, vendorName: null, price: null });
   });
 
   it("skips deleted CatalogItems", () => {
-    const result = buildConversions(
+    const packs = buildPacksFromMarketMan(
       [],
       [
         { Name: "Lime Bulk", ItemUnits: 9.5, IsDeleted: false },
         { Name: "Old Lime Product", ItemUnits: 5.0, IsDeleted: true },
       ],
     );
-    expect(result).toEqual({ "lime bulk": 9.5 });
+    expect(packs).toHaveLength(1);
+    expect(packs[0].packName).toBe("Lime Bulk");
   });
 
   it("skips CatalogItems with short names (< 3 chars)", () => {
-    const result = buildConversions(
-      [],
-      [{ Name: "LB", ItemUnits: 9.5 }],
-    );
-    expect(result).toBeNull();
+    const packs = buildPacksFromMarketMan([], [{ Name: "LB", ItemUnits: 9.5 }]);
+    expect(packs).toHaveLength(0);
   });
 
-  it("does not overwrite CountDefs keys with CatalogItem keys", () => {
-    const result = buildConversions(
+  it("does not overwrite CountDefs keys with CatalogItem of same lowercase name", () => {
+    const packs = buildPacksFromMarketMan(
       [{ Text: "Box 9.5 Kg", Units: 9.5, PackNickname: "Box", UOMOnHandConversionRatio: 9.5 }],
       [{ Name: "Box", ItemUnits: 1.0 }], // same key "box" but different value
     );
-    // CountDefs "box" → 9.5 should win over CatalogItem "Box" → 1.0
-    expect(result).toEqual({ box: 9.5 });
+    // CountDefs "box" → 9.5 should win; CatalogItem "Box" skipped
+    expect(toRecord(packs)).toEqual({ box: 9.5 });
   });
 
-  it("merges CountDefs and CatalogItems into one conversions map", () => {
-    // Real Limes scenario from MarketMan
+  it("merges CountDefs and CatalogItems into one pack list", () => {
     const countDefs = [
       { Text: "Kg", Units: 1.0, PackNickname: null, UOMOnHandConversionRatio: 1.0 },
       { Text: "Pack 9.5 Kg", Units: 9.5, PackNickname: null, UOMOnHandConversionRatio: 9.5 },
@@ -113,20 +117,14 @@ describe("buildConversions", () => {
       { Name: "Lime Bulk", ItemUnits: 9.5 },
       { Name: "Lime Bulk 10kg", ItemUnits: 9.5 },
     ];
-    const result = buildConversions(countDefs, catalogItems);
-    expect(result).toEqual({
-      pack: 9.5,
-      box: 9.5,
-      "lime bulk": 9.5,
-      "lime bulk 10kg": 9.5,
-    });
+    const packs = buildPacksFromMarketMan(countDefs, catalogItems);
+    // CountDef packs: "pack" and "box"; CatalogItem packs: "Lime Bulk", "Lime Bulk 10kg"
+    const record = toRecord(packs);
+    expect(record).toMatchObject({ pack: 9.5, box: 9.5, "Lime Bulk": 9.5, "Lime Bulk 10kg": 9.5 });
   });
 
   it("defaults ItemUnits to 1 when zero or negative", () => {
-    const result = buildConversions(
-      [],
-      [{ Name: "Mens Staple Tee Black SMALL", ItemUnits: 0 }],
-    );
-    expect(result).toEqual({ "mens staple tee black small": 1 });
+    const packs = buildPacksFromMarketMan([], [{ Name: "Mens Staple Tee Black SMALL", ItemUnits: 0 }]);
+    expect(packs[0].factor).toBe(1);
   });
 });

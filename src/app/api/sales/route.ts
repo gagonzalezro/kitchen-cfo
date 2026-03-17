@@ -13,11 +13,44 @@ export async function GET(request: NextRequest) {
       where: { restaurantId },
       include: {
         _count: { select: { lines: true } },
+        lines: {
+          select: {
+            revenue: true,
+            date: true,
+            posItemId: true,
+          },
+        },
       },
       orderBy: { weekStart: "desc" },
     });
 
-    return NextResponse.json(batches);
+    return NextResponse.json(
+      batches.map((batch) => {
+        const totalRevenue = batch.lines.reduce(
+          (sum, line) => sum + Number(line.revenue),
+          0,
+        );
+        const activeDays = new Set(
+          batch.lines.map((line) =>
+            new Date(line.date).toISOString().slice(0, 10),
+          ),
+        ).size;
+        const uniqueItems = new Set(batch.lines.map((line) => line.posItemId))
+          .size;
+
+        return {
+          id: batch.id,
+          weekStart: batch.weekStart,
+          weekEnd: batch.weekEnd,
+          source: batch.source,
+          importedAt: batch.importedAt,
+          _count: batch._count,
+          totalRevenue,
+          activeDays,
+          uniqueItems,
+        };
+      }),
+    );
   } catch (error) {
     return handleTenantError(error);
   }

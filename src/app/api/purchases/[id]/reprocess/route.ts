@@ -10,6 +10,7 @@ import {
   normalizeToBaseQuantity,
   NormalizationError,
   tryNormalizeFallback,
+  packsToConversions,
 } from "@/domain/purchases/normalize";
 import {
   resolveIngredientMatch,
@@ -83,15 +84,17 @@ export async function POST(
       );
     }
 
-    // Load current ingredients (with updated conversions)
+    // Load current ingredients (with updated packs)
     const allIngredients: IngredientLite[] = (
       await prisma.ingredient.findMany({
         where: { restaurantId },
-        select: { id: true, name: true, baseUnit: true, conversions: true },
+        select: { id: true, name: true, baseUnit: true, packs: { select: { packName: true, factor: true } } },
       })
     ).map((ing) => ({
-      ...ing,
-      conversions: ing.conversions as Record<string, number> | null,
+      id: ing.id,
+      name: ing.name,
+      baseUnit: ing.baseUnit,
+      conversions: packsToConversions(ing.packs),
     }));
 
     console.log("[reprocess] ingredients loaded:", allIngredients.length);

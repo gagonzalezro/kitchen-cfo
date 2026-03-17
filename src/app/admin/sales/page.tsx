@@ -1,10 +1,12 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
+  ArrowUpRight,
   AlertCircle,
-  CheckCircle2,
+  ChevronsUpDown,
+  Eye,
   Loader2,
   Sparkles,
   Trash2,
@@ -12,15 +14,60 @@ import {
   UploadCloud,
 } from "lucide-react";
 import { useSession } from "@/lib/auth-client";
-import { cn } from "@/lib/utils";
-import { Card, CardHeader, CardTitle, CardDescription, CardContent } from "@/components/ui/card";
-import { MetricCard } from "@/components/admin/metric-card";
-import { Empty, EmptyHeader, EmptyTitle, EmptyDescription, EmptyMedia } from "@/components/ui/empty";
+import { formatAud } from "@/lib/format";
+import { AdminHistoryPreviewDialog } from "@/components/admin/history-preview-dialog";
+import { AdminPageHeader } from "@/components/admin/page-header";
+import {
+  AdminReadinessCard,
+  type ReadinessCheck,
+  type ReadinessRow,
+} from "@/components/admin/readiness-card";
+import { AdminRailNote } from "@/components/admin/rail-note";
+import { FileDropzone } from "@/components/admin/file-dropzone";
+import { AdminSummaryCard } from "@/components/admin/summary-card";
+import {
+  Card,
+  CardHeader,
+  CardTitle,
+  CardDescription,
+  CardContent,
+} from "@/components/ui/card";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from "@/components/ui/alert-dialog";
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@/components/ui/collapsible";
+import {
+  Empty,
+  EmptyHeader,
+  EmptyTitle,
+  EmptyDescription,
+  EmptyMedia,
+} from "@/components/ui/empty";
 import { TableSkeleton } from "@/components/admin/table-skeleton";
 import { Alert, AlertTitle, AlertDescription } from "@/components/ui/alert";
-import { TablePagination, useTablePagination } from "@/components/admin/table-pagination";
-import { SortableTableHead, useTableSort } from "@/components/admin/sortable-table-head";
+import { TableToolbar } from "@/components/admin/table-toolbar";
+import {
+  TablePagination,
+  useTablePagination,
+} from "@/components/admin/table-pagination";
+import {
+  SortableTableHead,
+  useTableSort,
+} from "@/components/admin/sortable-table-head";
 import { Button } from "@/components/ui/button";
+import { Separator } from "@/components/ui/separator";
 import {
   Table,
   TableBody,
@@ -40,6 +87,9 @@ interface SalesBatch {
   source: string;
   importedAt: string;
   _count: { lines: number };
+  totalRevenue: number;
+  uniqueItems: number;
+  activeDays: number;
 }
 
 interface UploadResult {
@@ -48,12 +98,48 @@ interface UploadResult {
   linesRejected?: number;
   format?: string;
   batchId?: string;
-  unmappedItems?: Array<{ posCode: string; itemName?: string; occurrences?: number }>;
+  unmappedItems?: Array<{
+    posCode: string;
+    itemName?: string;
+    occurrences?: number;
+  }>;
   error?: string;
   detail?: string;
 }
 
-type SalesBatchSortKey = "week" | "format" | "lines" | "importedAt";
+interface SalesBatchDetail {
+  id: string;
+  weekStart: string;
+  weekEnd: string;
+  source: string;
+  importedAt: string;
+  lines: Array<{
+    id: string;
+    date: string;
+    quantity: number;
+    revenue: number | string;
+    posItem: { name: string; posCode: string };
+  }>;
+}
+
+type SalesBatchSortKey =
+  | "week"
+  | "format"
+  | "lines"
+  | "items"
+  | "days"
+  | "revenue"
+  | "importedAt";
+
+function formatSalesDate(value: string) {
+  return new Date(value).toLocaleDateString("en-AU", { dateStyle: "medium" });
+}
+
+function formatSalesWeekRange(weekStart: string, weekEnd: string) {
+  const start = formatSalesDate(weekStart);
+  const end = formatSalesDate(weekEnd);
+  return start === end ? start : `${start} – ${end}`;
+}
 
 export default function SalesPage() {
   const session = useSession();
@@ -61,12 +147,15 @@ export default function SalesPage() {
   const [batches, setBatches] = useState<SalesBatch[]>([]);
   const [loading, setLoading] = useState(true);
   const [file, setFile] = useState<File | null>(null);
-  const [isDragging, setIsDragging] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [deleting, setDeleting] = useState<string | null>(null);
-  const [deleteConfirm, setDeleteConfirm] = useState<string | null>(null);
   const [result, setResult] = useState<UploadResult | null>(null);
-  const fileInputRef = useRef<HTMLInputElement>(null);
+  const [previewBatchId, setPreviewBatchId] = useState<string | null>(null);
+  const [previewBatch, setPreviewBatch] = useState<SalesBatchDetail | null>(
+    null,
+  );
+  const [previewLoading, setPreviewLoading] = useState(false);
+  const [previewError, setPreviewError] = useState<string | null>(null);
   const { sort, toggleSort } = useTableSort<SalesBatchSortKey>({
     key: "week",
     direction: "desc",
@@ -82,22 +171,78 @@ export default function SalesPage() {
   }
 
   useEffect(() => {
-    if (!session.isPending && session.data) {
-      void load();
+    if (session.isPending || !session.data) return;
+
+    let cancelled = false;
+
+    async function loadInitial() {
+      const res = await fetch("/api/sales");
+      const data = res.ok ? await res.json() : null;
+
+      if (cancelled) return;
+
+      if (data) {
+        setBatches(data);
+      }
+
+      setLoading(false);
     }
+
+    void loadInitial();
+
+    return () => {
+      cancelled = true;
+    };
   }, [session.isPending, session.data]);
+
+  useEffect(() => {
+    if (!previewBatchId) return;
+
+    let cancelled = false;
+
+    async function loadPreview() {
+      setPreviewLoading(true);
+      setPreviewError(null);
+      setPreviewBatch(null);
+
+      try {
+        const res = await fetch(`/api/sales/${previewBatchId}`);
+        if (!res.ok) {
+          throw new Error("Could not load this batch preview.");
+        }
+
+        const data = (await res.json()) as SalesBatchDetail;
+
+        if (cancelled) return;
+
+        setPreviewBatch(data);
+      } catch (error) {
+        if (cancelled) return;
+
+        setPreviewError(
+          error instanceof Error
+            ? error.message
+            : "Could not load this batch preview.",
+        );
+      } finally {
+        if (!cancelled) {
+          setPreviewLoading(false);
+        }
+      }
+    }
+
+    void loadPreview();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [previewBatchId]);
 
   function handleFileSelect(selected: File | null | undefined) {
     if (selected) {
       setFile(selected);
       setResult(null);
     }
-  }
-
-  function handleDrop(event: React.DragEvent) {
-    event.preventDefault();
-    setIsDragging(false);
-    handleFileSelect(event.dataTransfer.files[0]);
   }
 
   async function handleUpload() {
@@ -116,7 +261,9 @@ export default function SalesPage() {
       body: formData,
     });
 
-    const data = await res.json().catch(() => ({ error: `Server error (${res.status})` }));
+    const data = await res
+      .json()
+      .catch(() => ({ error: `Server error (${res.status})` }));
 
     if (res.ok || res.status === 201) {
       setResult({ ok: true, ...data });
@@ -144,19 +291,38 @@ export default function SalesPage() {
     setDeleting(null);
   }
 
-  const { totalLines, latestBatch } = useMemo(() => ({
-    totalLines: batches.reduce((sum, b) => sum + b._count.lines, 0),
-    latestBatch: batches[0],
-  }), [batches]);
+  function handlePreviewChange(open: boolean) {
+    if (open) return;
+    setPreviewBatchId(null);
+    setPreviewBatch(null);
+    setPreviewError(null);
+  }
+
+  function openPreview(batchId: string) {
+    setPreviewBatch(null);
+    setPreviewError(null);
+    setPreviewBatchId(batchId);
+  }
+
+  const { totalLines, latestBatch } = useMemo(
+    () => ({
+      totalLines: batches.reduce((sum, b) => sum + b._count.lines, 0),
+      latestBatch: batches[0],
+    }),
+    [batches],
+  );
   const sortedBatches = useMemo(
     () =>
       sortItems(batches, sort, {
         week: (batch) => new Date(batch.weekStart),
         format: (batch) => batch.source,
         lines: (batch) => batch._count.lines,
+        items: (batch) => batch.uniqueItems,
+        days: (batch) => batch.activeDays,
+        revenue: (batch) => Number(batch.totalRevenue),
         importedAt: (batch) => new Date(batch.importedAt),
       }),
-    [batches, sort]
+    [batches, sort],
   );
   const batchesPagination = useTablePagination(sortedBatches);
   const unmappedCount = result?.unmappedItems?.length ?? 0;
@@ -165,314 +331,714 @@ export default function SalesPage() {
       ? Math.round(
           ((result.linesImported ?? 0) /
             ((result.linesImported ?? 0) + (result.linesRejected ?? 0))) *
-            100
+            100,
         )
       : null;
+  const uploadRows = useMemo<ReadinessRow[]>(
+    () =>
+      result?.ok
+        ? [
+            {
+              label: "Format",
+              value: result.format?.toUpperCase() ?? "Detected",
+              emphasis: "secondary",
+            },
+            { label: "Imported", value: result.linesImported ?? 0 },
+            {
+              label: "Coverage",
+              value: coveragePct !== null ? `${coveragePct}%` : "—",
+              emphasis: "primary",
+            },
+            {
+              label: "Unmapped",
+              value: result.linesRejected ?? 0,
+              valueClassName:
+                unmappedCount > 0
+                  ? "text-(--tone-warning-foreground)"
+                  : undefined,
+            },
+          ]
+        : [
+            {
+              label: "Selected file",
+              value: file?.name ?? "No file selected",
+              emphasis: "secondary",
+              valueClassName: file
+                ? "text-foreground text-base leading-6"
+                : "text-muted-foreground text-base leading-6",
+            },
+            { label: "Imported", value: "—" },
+            { label: "Coverage", value: "—", emphasis: "primary" },
+            { label: "Unmapped", value: "—" },
+          ],
+    [coveragePct, file, result, unmappedCount],
+  );
+  const uploadChecks = useMemo<ReadinessCheck[]>(
+    () => [
+      {
+        label: "File staged",
+        detail: file
+          ? `${file.name} is ready for intake.`
+          : "Choose a CSV or JSON export to stage the next sales batch.",
+        status: file ? "complete" : "pending",
+      },
+      {
+        label: "Batch intake",
+        detail: result?.ok
+          ? `${result.linesImported ?? 0} lines were imported into sales history.`
+          : (result?.error ?? "Upload a POS export to create a new batch."),
+        status: result?.ok ? "complete" : result ? "attention" : "pending",
+      },
+      {
+        label: "Mapping coverage",
+        detail: result?.ok
+          ? unmappedCount === 0
+            ? "All detected POS codes mapped cleanly."
+            : `${unmappedCount} code${unmappedCount === 1 ? "" : "s"} still need mapping before full coverage.`
+          : "Coverage and unmapped codes will appear after the next upload.",
+        status: result?.ok
+          ? unmappedCount === 0
+            ? "complete"
+            : "attention"
+          : "pending",
+      },
+      {
+        label: "Report confidence",
+        detail: result?.ok
+          ? `${coveragePct ?? 0}% of the latest upload is usable for downstream reporting.`
+          : "A clean upload improves recipe coverage and report confidence.",
+        status: result?.ok ? "complete" : "pending",
+      },
+    ],
+    [coveragePct, file, result, unmappedCount],
+  );
+  const previewMeta = useMemo(
+    () => batches.find((batch) => batch.id === previewBatchId) ?? null,
+    [batches, previewBatchId],
+  );
+  const previewSummary = useMemo(() => {
+    if (!previewBatch) return null;
+
+    let totalRevenue = 0;
+    let totalQty = 0;
+    const items = new Map<
+      string,
+      { posCode: string; name: string; quantity: number; revenue: number }
+    >();
+
+    for (const line of previewBatch.lines) {
+      const revenue = Number(line.revenue);
+      totalRevenue += revenue;
+      totalQty += line.quantity;
+
+      const current = items.get(line.posItem.posCode);
+      if (current) {
+        current.quantity += line.quantity;
+        current.revenue += revenue;
+      } else {
+        items.set(line.posItem.posCode, {
+          posCode: line.posItem.posCode,
+          name: line.posItem.name,
+          quantity: line.quantity,
+          revenue,
+        });
+      }
+    }
+
+    return {
+      totalRevenue,
+      totalQty,
+      uniqueItems: items.size,
+      topItems: Array.from(items.values())
+        .sort(
+          (left, right) =>
+            right.revenue - left.revenue || right.quantity - left.quantity,
+        )
+        .slice(0, 5),
+    };
+  }, [previewBatch]);
+  const previewSummaryCard = previewMeta ? (
+    <AdminSummaryCard
+      title="Batch Summary"
+      rows={
+        previewSummary
+          ? [
+              {
+                label: "Line items",
+                value: previewBatch?.lines.length ?? 0,
+                emphasis: "secondary",
+              },
+              {
+                label: "Unique POS items",
+                value: previewSummary.uniqueItems,
+                emphasis: "secondary",
+              },
+              { label: "Qty sold", value: previewSummary.totalQty },
+            ]
+          : [
+              { label: "Saved lines", value: previewMeta._count.lines },
+              {
+                label: "Format",
+                value: previewMeta.source.toUpperCase(),
+                emphasis: "secondary",
+              },
+            ]
+      }
+      footer={
+        previewSummary
+          ? {
+              label: "Revenue",
+              value: formatAud(previewSummary.totalRevenue),
+              emphasis: "primary",
+            }
+          : undefined
+      }
+      className="max-w-none"
+    />
+  ) : null;
+  const previewTitle = previewBatch
+    ? formatSalesWeekRange(previewBatch.weekStart, previewBatch.weekEnd)
+    : previewMeta
+      ? formatSalesWeekRange(previewMeta.weekStart, previewMeta.weekEnd)
+      : "Sales preview";
+  const previewDescription = previewBatch
+    ? `Imported ${formatSalesDate(previewBatch.importedAt)} · ${previewBatch.lines.length} sales lines in this batch.`
+    : previewMeta
+      ? `Loading quick summary for ${previewMeta._count.lines} imported lines.`
+      : "Loading batch summary.";
 
   return (
     <div className="flex flex-col gap-8">
-      <div className="flex flex-col gap-6">
-        <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-          <div className="flex max-w-2xl flex-col gap-2">
-            <h1 className="text-3xl font-bold tracking-tight text-foreground">Sales Upload</h1>
-            <p className="text-sm text-muted-foreground">Bring weekly POS data into the operating model. This is the revenue layer the engine uses to measure recipe coverage, food cost and report confidence.</p>
-          </div>
-        </div>
+      <AdminPageHeader
+        eyebrow="Revenue Intake"
+        title="Sales Upload"
+        description="Bring weekly POS data into the operating model. This is the revenue layer the engine uses to measure recipe coverage, food cost and report confidence."
+        metrics={[
+          {
+            label: "Upload Batches",
+            value: batches.length,
+            description: "saved imports",
+            emphasis: "secondary",
+          },
+          {
+            label: "Imported Lines",
+            value: totalLines,
+            description: "across all batches",
+          },
+          {
+            label: "Latest Upload",
+            value: latestBatch ? `${latestBatch._count.lines}` : "0",
+            description: latestBatch
+              ? new Date(latestBatch.importedAt).toLocaleDateString()
+              : "no uploads yet",
+            emphasis: "secondary",
+          },
+          {
+            label: "Current Coverage",
+            value: coveragePct !== null ? `${coveragePct}%` : "—",
+            description: result?.ok
+              ? "from latest upload result"
+              : "awaiting fresh import",
+            emphasis: "primary",
+          },
+        ]}
+      />
 
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          <MetricCard label="Upload Batches" value={batches.length} description="saved imports" />
-          <MetricCard label="Imported Lines" value={totalLines} description="across all batches" />
-          <MetricCard label="Latest Upload" value={latestBatch ? `${latestBatch._count.lines}` : "0"} description={latestBatch ? new Date(latestBatch.importedAt).toLocaleDateString() : "no uploads yet"} />
-          <MetricCard label="Current Coverage" value={coveragePct !== null ? `${coveragePct}%` : "—"} description={result?.ok ? "from latest upload result" : "awaiting fresh import"} />
-        </div>
-      </div>
-
-      <div className="grid gap-5 xl:grid-cols-[minmax(0,1.2fr)_minmax(22rem,0.8fr)]">
-        <Card>
-          <CardHeader>
-            <CardTitle>Upload POS Export</CardTitle>
-            <CardDescription>Drop a daily or weekly POS export and the system detects the date range automatically.</CardDescription>
+      <div className="grid gap-8 xl:grid-cols-[minmax(0,1.18fr)_minmax(20rem,0.82fr)]">
+        <Card className="rounded-[1.6rem] border-border/55 bg-card/42 shadow-none backdrop-blur-sm">
+          <CardHeader className="gap-3 px-6 py-6">
+            <CardTitle className="text-lg">Upload POS Export</CardTitle>
+            <CardDescription className="max-w-2xl text-sm leading-6">
+              Drop a daily or weekly POS export and the system detects the date
+              range automatically. Discounts and negative-value promo lines are
+              filtered during intake.
+            </CardDescription>
           </CardHeader>
-          <CardContent>
-          <div className="flex flex-col gap-5">
-            {/* Dropzone */}
-            <div
-              role="button"
-              tabIndex={0}
-              aria-label="Upload POS export file"
-              className={cn(
-                "flex cursor-pointer flex-col items-center justify-center gap-3 rounded-xl border-2 border-dashed px-6 py-8 transition-colors",
-                isDragging
-                  ? "border-primary/60 bg-primary/5"
-                  : file
-                    ? "border-border bg-secondary/50"
-                    : "border-border/70 bg-secondary/30 hover:border-border hover:bg-secondary/50"
-              )}
-              onClick={() => fileInputRef.current?.click()}
-              onKeyDown={(event) => {
-                if (event.key === "Enter" || event.key === " ") fileInputRef.current?.click();
-              }}
-              onDragOver={(event) => {
-                event.preventDefault();
-                setIsDragging(true);
-              }}
-              onDragLeave={() => setIsDragging(false)}
-              onDrop={handleDrop}
-            >
-              <div
-                className={cn(
-                  "flex size-12 items-center justify-center rounded-xl",
-                  isDragging ? "bg-primary/10 text-primary" : "bg-secondary text-muted-foreground"
-                )}
-              >
-                <UploadCloud className="size-6" />
-              </div>
-              {file ? (
-                <div className="text-center">
-                  <p className="text-sm font-semibold text-foreground">{file.name}</p>
-                  <p className="text-xs text-muted-foreground">
-                    {(file.size / 1024).toFixed(1)} KB · Click or drop to replace
-                  </p>
-                </div>
-              ) : (
-                <div className="text-center">
-                  <p className="text-sm font-semibold text-foreground">
-                    Drop your POS export here
-                  </p>
-                  <p className="text-xs text-muted-foreground">
-                    Click to browse · supports .csv and .json
-                  </p>
-                </div>
-              )}
-              <input
-                ref={fileInputRef}
-                type="file"
-                accept=".csv,.json"
-                className="hidden"
-                onChange={(event) => handleFileSelect(event.target.files?.[0])}
-              />
+          <CardContent className="flex flex-col gap-5 px-6 pb-6 pt-0">
+            <FileDropzone
+              file={file}
+              onSelect={handleFileSelect}
+              accept=".csv,.json"
+              title="Drop your POS export here"
+              hint="Click to browse or drop a .csv / .json file"
+              ariaLabel="Upload POS export file"
+              className="px-5 py-7"
+            />
+
+            <div className="flex flex-col gap-1">
+              <p className="text-sm font-medium text-foreground">
+                What happens next
+              </p>
+              <p className="text-sm leading-6 text-muted-foreground">
+                The importer detects the source format, groups sales into a
+                dated batch and flags unmapped POS codes before reports rely on
+                the revenue.
+              </p>
             </div>
-
-            <p className="text-xs text-muted-foreground">
-              Discounts and negative-value promo lines are filtered automatically during import.
-            </p>
-
-            <Button onClick={handleUpload} disabled={uploading} className="w-full sm:w-auto">
-              {uploading ? (
-                <>
-                  <Loader2 data-icon="inline-start" className="animate-spin" />
-                  Uploading Sales
-                </>
-              ) : (
-                <>
-                  <Upload data-icon="inline-start" />
-                  Upload File
-                </>
-              )}
-            </Button>
-          </div>
           </CardContent>
         </Card>
 
-        <Card>
-          <CardHeader>
-            <CardTitle>Ingestion Result</CardTitle>
-            <CardDescription>What the upload outcome means for your next report run.</CardDescription>
-          </CardHeader>
-          <CardContent>
-          <div className="flex flex-col gap-4">
-            {result ? (
-              result.ok ? (
-                <>
-                  <Alert>
-                    <CheckCircle2 className="h-4 w-4 text-green-500" />
-                    <AlertTitle>Upload completed</AlertTitle>
-                    <AlertDescription>Format {result.format?.toUpperCase() ?? "unknown"} · Batch {result.batchId?.slice(0, 8) ?? "pending"}…</AlertDescription>
-                  </Alert>
-                  <div className="grid gap-3 grid-cols-3">
-                    <div className="rounded-xl border border-border/70 bg-secondary/50 px-4 py-4">
-                      <p className="text-[0.65rem] font-semibold uppercase tracking-[0.12em] text-muted-foreground">Imported</p>
-                      <p className="mt-1 text-xl font-semibold tracking-[-0.03em] text-foreground">{result.linesImported ?? 0}</p>
-                      <p className="text-xs text-muted-foreground">kept in batch</p>
-                    </div>
-                    <div className="rounded-xl border border-border/70 bg-secondary/50 px-4 py-4">
-                      <p className="text-[0.65rem] font-semibold uppercase tracking-[0.12em] text-muted-foreground">Unmapped</p>
-                      <p className="mt-1 text-xl font-semibold tracking-[-0.03em] text-foreground">{result.linesRejected ?? 0}</p>
-                      <p className="text-xs text-muted-foreground">need POS map</p>
-                    </div>
-                    <div className="rounded-xl border border-border/70 bg-secondary/50 px-4 py-4">
-                      <p className="text-[0.65rem] font-semibold uppercase tracking-[0.12em] text-muted-foreground">Coverage</p>
-                      <p className="mt-1 text-xl font-semibold tracking-[-0.03em] text-foreground">{coveragePct ?? 0}%</p>
-                      <p className="text-xs text-muted-foreground">usable revenue</p>
-                    </div>
-                  </div>
-                  {unmappedCount > 0 && (
-                    <div className="flex flex-col gap-3 rounded-xl border border-(--tone-warning-border) bg-(--tone-warning-bg) px-4 py-4">
-                      <div className="flex items-center justify-between gap-3">
-                        <p className="text-sm font-semibold text-(--tone-warning-foreground)">
-                          {unmappedCount} unmapped POS {unmappedCount === 1 ? "code" : "codes"}
-                        </p>
-                        <Badge variant="outline" className="font-mono text-xs">
-                          needs mapping
-                        </Badge>
-                      </div>
-                      <div className="flex flex-wrap gap-2">
-                        {result.unmappedItems?.map((item) => (
-                          <Badge key={item.posCode} variant="outline" className="font-mono text-xs">
-                            {item.posCode}
-                            {item.occurrences ? ` ×${item.occurrences}` : ""}
-                          </Badge>
-                        ))}
-                      </div>
-                      <p className="text-xs text-(--tone-warning-foreground)/80">
-                        These codes are excluded from recipe coverage and food cost calculations until mapped.
-                      </p>
-                    </div>
-                  )}
-                  {unmappedCount === 0 && result.ok && (
-                    <div className="flex items-center gap-2.5 rounded-xl border border-green-500/20 bg-green-500/10 px-4 py-3">
-                      <CheckCircle2 className="size-4 shrink-0 text-green-600 dark:text-green-400" />
-                      <p className="text-sm font-medium text-green-600 dark:text-green-400">
-                        All codes mapped — full revenue captured.
-                      </p>
-                    </div>
-                  )}
-                </>
+        <div className="flex flex-col gap-4 xl:sticky xl:top-24 xl:self-start">
+          <AdminReadinessCard
+            title="Upload status"
+            description="Use this rail to confirm whether the next sales file is staged, imported and safe to trust in reporting."
+            rows={uploadRows}
+            checks={uploadChecks}
+            action={
+              result?.ok && result.batchId ? (
+                <Button
+                  className="w-full"
+                  onClick={() => router.push(`/admin/sales/${result.batchId}`)}
+                >
+                  Open imported batch
+                  <ArrowUpRight data-icon="inline-end" />
+                </Button>
               ) : (
-                <Alert variant="destructive">
-                  <AlertCircle className="h-4 w-4" />
-                  <AlertTitle>Upload failed</AlertTitle>
-                  <AlertDescription>
-                    {result.error ?? "The server rejected the file."}
-                    {result.detail ? (
-                      <p className="mt-2 break-all font-mono text-xs text-current/75">
-                        {result.detail.slice(0, 220)}
-                      </p>
-                    ) : null}
-                  </AlertDescription>
-                </Alert>
+                <Button
+                  onClick={handleUpload}
+                  disabled={uploading || !file}
+                  className="w-full"
+                >
+                  {uploading ? (
+                    <>
+                      <Loader2
+                        data-icon="inline-start"
+                        className="animate-spin"
+                      />
+                      Uploading sales
+                    </>
+                  ) : (
+                    <>
+                      <Upload data-icon="inline-start" />
+                      Upload file
+                    </>
+                  )}
+                </Button>
               )
-            ) : (
-              <Alert>
-                <Sparkles className="h-4 w-4" />
-                <AlertTitle>Ready for weekly intake</AlertTitle>
-                <AlertDescription>A strong sales upload raises recipe coverage, sharpens DCI and makes the narrative layer more trustworthy.</AlertDescription>
-              </Alert>
-            )}
-          </div>
-          </CardContent>
-        </Card>
+            }
+          />
+
+          {result && !result.ok ? (
+            <Alert
+              variant="destructive"
+              className="rounded-[1.35rem] border-destructive/35 bg-destructive/6 shadow-none"
+            >
+              <AlertCircle className="h-4 w-4" />
+              <AlertTitle>Upload failed</AlertTitle>
+              <AlertDescription>
+                {result.error ?? "The server rejected the file."}
+                {result.detail ? (
+                  <p className="mt-2 break-all font-mono text-xs text-current/75">
+                    {result.detail.slice(0, 220)}
+                  </p>
+                ) : null}
+              </AlertDescription>
+            </Alert>
+          ) : null}
+
+          {result?.ok && unmappedCount > 0 ? (
+            <Collapsible
+              key={result.batchId ?? `unmapped-${unmappedCount}`}
+              defaultOpen={unmappedCount <= 4}
+              className="rounded-[1.35rem] border border-(--tone-warning-border) bg-(--tone-warning-bg)"
+            >
+              <div className="flex items-start justify-between gap-3 px-5 py-4">
+                <div className="flex min-w-0 flex-col gap-1">
+                  <p className="text-sm font-semibold text-(--tone-warning-foreground)">
+                    {unmappedCount} unmapped POS{" "}
+                    {unmappedCount === 1 ? "code" : "codes"}
+                  </p>
+                  <p className="text-sm leading-6 text-(--tone-warning-foreground)/80">
+                    These codes are excluded from recipe coverage and food cost
+                    calculations until mapped.
+                  </p>
+                </div>
+                <CollapsibleTrigger asChild>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="text-(--tone-warning-foreground)"
+                  >
+                    Show codes
+                    <ChevronsUpDown data-icon="inline-end" />
+                  </Button>
+                </CollapsibleTrigger>
+              </div>
+              <CollapsibleContent>
+                <Separator className="bg-(--tone-warning-border)" />
+                <div className="flex flex-wrap gap-2 px-5 py-4">
+                  {result.unmappedItems?.map((item) => (
+                    <Badge
+                      key={item.posCode}
+                      variant="outline"
+                      className="font-mono text-xs"
+                    >
+                      {item.posCode}
+                      {item.occurrences ? ` ×${item.occurrences}` : ""}
+                    </Badge>
+                  ))}
+                </div>
+              </CollapsibleContent>
+            </Collapsible>
+          ) : (
+            <AdminRailNote
+              icon={<Sparkles className="size-4" />}
+              title={
+                result?.ok ? "Revenue layer ready" : "Weekly intake guidance"
+              }
+              description={
+                result?.ok
+                  ? "A clean sales upload strengthens recipe coverage, food-cost accuracy and the confidence of the next report run."
+                  : "Bring one clean sales batch in at a time so the reporting layer reflects the latest mapped revenue."
+              }
+            />
+          )}
+        </div>
       </div>
 
-      <Card>
-        <CardHeader>
-          <CardTitle>Upload History</CardTitle>
-          <CardDescription>Confirm which weeks already have a saved sales batch before generating reports.</CardDescription>
+      <Card className="rounded-[1.6rem] border-border/55 bg-card/42 shadow-none backdrop-blur-sm">
+        <CardHeader className="gap-3 px-6 py-6">
+          <CardTitle className="text-lg">Upload History</CardTitle>
+          <CardDescription className="max-w-3xl text-sm leading-6">
+            Confirm which weeks already have a saved sales batch before
+            generating reports. Use the eye icon for a quick read, or open the
+            full detail from the row.
+          </CardDescription>
         </CardHeader>
-        <CardContent>
-        {loading ? (
-          <TableSkeleton columns={5} rows={3} />
-        ) : batches.length === 0 ? (
-          <div className="py-8">
-            <Empty>
-              <EmptyHeader>
-                <EmptyMedia variant="icon"><UploadCloud /></EmptyMedia>
-                <EmptyTitle>No sales uploads yet</EmptyTitle>
-                <EmptyDescription>Drop a CSV or JSON export to bring weekly POS data into the operating model.</EmptyDescription>
-              </EmptyHeader>
-            </Empty>
-          </div>
-        ) : (
-          <div className="rounded-md border">
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <SortableTableHead column="week" label="Week" sort={sort} onSort={toggleSort}>
-                    Week
-                  </SortableTableHead>
-                  <SortableTableHead column="format" label="Format" sort={sort} onSort={toggleSort}>
-                    Format
-                  </SortableTableHead>
-                  <SortableTableHead column="lines" label="Lines" sort={sort} onSort={toggleSort}>
-                    Lines
-                  </SortableTableHead>
-                  <SortableTableHead column="importedAt" label="Imported At" sort={sort} onSort={toggleSort}>
-                    Imported At
-                  </SortableTableHead>
-                  <TableHead className="w-10" />
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {batchesPagination.pageItems.map((batch) => (
-                  <TableRow
-                    key={batch.id}
-                    className="cursor-pointer"
-                    tabIndex={0}
-                    role="link"
-                    onClick={() => router.push(`/admin/sales/${batch.id}`)}
-                    onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); router.push(`/admin/sales/${batch.id}`); } }}
-                  >
-                    <TableCell className="font-medium tabular-nums">
-                      {batch.weekStart === batch.weekEnd
-                        ? new Date(batch.weekStart).toLocaleDateString()
-                        : `${new Date(batch.weekStart).toLocaleDateString()} – ${new Date(batch.weekEnd).toLocaleDateString()}`}
-                    </TableCell>
-                    <TableCell>
-                      <Badge variant="outline" className="font-mono uppercase">
-                        {batch.source}
-                      </Badge>
-                    </TableCell>
-                    <TableCell className="tabular-nums">{batch._count.lines}</TableCell>
-                    <TableCell className="text-muted-foreground">
-                      {new Date(batch.importedAt).toLocaleDateString()}
-                    </TableCell>
-                    <TableCell onClick={(e) => e.stopPropagation()}>
-                      {deleteConfirm === batch.id ? (
-                        <div className="flex items-center justify-end gap-1.5">
-                          <span className="text-xs text-muted-foreground whitespace-nowrap">Delete?</span>
-                          <Button
-                            variant="destructive"
-                            size="sm"
-                            onClick={() => { void handleDelete(batch.id); setDeleteConfirm(null); }}
-                            disabled={deleting === batch.id}
+        <CardContent className="px-6 pb-6 pt-0">
+          {loading ? (
+            <TableSkeleton columns={5} rows={3} />
+          ) : batches.length === 0 ? (
+            <div className="py-8">
+              <Empty>
+                <EmptyHeader>
+                  <EmptyMedia variant="icon">
+                    <UploadCloud />
+                  </EmptyMedia>
+                  <EmptyTitle>No sales uploads yet</EmptyTitle>
+                  <EmptyDescription>
+                    Drop a CSV or JSON export to bring weekly POS data into the
+                    operating model.
+                  </EmptyDescription>
+                </EmptyHeader>
+              </Empty>
+            </div>
+          ) : (
+            <>
+              <TableToolbar
+                title="Saved batches"
+                count={sortedBatches.length}
+              />
+              <div className="table-shell-muted">
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <SortableTableHead
+                        column="week"
+                        label="Week"
+                        sort={sort}
+                        onSort={toggleSort}
+                      >
+                        Week
+                      </SortableTableHead>
+                      <SortableTableHead
+                        column="format"
+                        label="Format"
+                        sort={sort}
+                        onSort={toggleSort}
+                        className="hidden md:table-cell"
+                      >
+                        Format
+                      </SortableTableHead>
+                      <SortableTableHead
+                        column="lines"
+                        label="Lines"
+                        sort={sort}
+                        onSort={toggleSort}
+                        className="hidden md:table-cell"
+                      >
+                        Lines
+                      </SortableTableHead>
+                      <SortableTableHead
+                        column="items"
+                        label="Items"
+                        sort={sort}
+                        onSort={toggleSort}
+                        className="hidden lg:table-cell"
+                      >
+                        Items
+                      </SortableTableHead>
+                      <SortableTableHead
+                        column="days"
+                        label="Days"
+                        sort={sort}
+                        onSort={toggleSort}
+                        className="hidden xl:table-cell"
+                      >
+                        Days
+                      </SortableTableHead>
+                      <SortableTableHead
+                        column="revenue"
+                        label="Revenue"
+                        sort={sort}
+                        onSort={toggleSort}
+                        align="right"
+                      >
+                        Revenue
+                      </SortableTableHead>
+                      <SortableTableHead
+                        column="importedAt"
+                        label="Imported At"
+                        sort={sort}
+                        onSort={toggleSort}
+                        className="hidden lg:table-cell"
+                      >
+                        Imported At
+                      </SortableTableHead>
+                      <TableHead className="w-24" />
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {batchesPagination.pageItems.map((batch) => (
+                      <TableRow
+                        key={batch.id}
+                        className="cursor-pointer"
+                        tabIndex={0}
+                        role="link"
+                        onClick={() => router.push(`/admin/sales/${batch.id}`)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter" || e.key === " ") {
+                            e.preventDefault();
+                            router.push(`/admin/sales/${batch.id}`);
+                          }
+                        }}
+                      >
+                        <TableCell className="font-medium tabular-nums">
+                          <div className="flex flex-col gap-1">
+                            <span>
+                              {formatSalesWeekRange(
+                                batch.weekStart,
+                                batch.weekEnd,
+                              )}
+                            </span>
+                            <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground md:hidden">
+                              <Badge
+                                variant="outline"
+                                className="font-mono text-[0.65rem] uppercase"
+                              >
+                                {batch.source}
+                              </Badge>
+                              <span>{batch._count.lines} lines</span>
+                              <span>{batch.uniqueItems} items</span>
+                              <span>{batch.activeDays} days</span>
+                              <span>{formatAud(batch.totalRevenue)}</span>
+                              <span>
+                                Imported {formatSalesDate(batch.importedAt)}
+                              </span>
+                            </div>
+                          </div>
+                        </TableCell>
+                        <TableCell className="hidden md:table-cell">
+                          <Badge
+                            variant="outline"
+                            className="font-mono uppercase"
                           >
-                            {deleting === batch.id ? <Loader2 className="size-3 animate-spin" /> : "Confirm"}
-                          </Button>
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            onClick={() => setDeleteConfirm(null)}
-                            disabled={deleting === batch.id}
-                          >
-                            Cancel
-                          </Button>
-                        </div>
-                      ) : (
-                        <Button
-                          variant="ghost"
-                          size="icon-sm"
-                          className="float-right text-muted-foreground hover:text-destructive"
-                          disabled={deleting === batch.id}
-                          onClick={() => setDeleteConfirm(batch.id)}
-                          aria-label={`Delete batch ${batch.id.slice(0, 8)}`}
-                        >
-                          {deleting === batch.id ? (
-                            <Loader2 className="size-4 animate-spin" />
-                          ) : (
-                            <Trash2 className="size-4" />
-                          )}
-                        </Button>
-                      )}
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-            <TablePagination pagination={batchesPagination} />
-          </div>
-        )}
+                            {batch.source}
+                          </Badge>
+                        </TableCell>
+                        <TableCell className="hidden tabular-nums md:table-cell">
+                          {batch._count.lines}
+                        </TableCell>
+                        <TableCell className="hidden tabular-nums text-muted-foreground lg:table-cell">
+                          {batch.uniqueItems}
+                        </TableCell>
+                        <TableCell className="hidden tabular-nums text-muted-foreground xl:table-cell">
+                          {batch.activeDays}
+                        </TableCell>
+                        <TableCell className="text-right tabular-nums font-semibold">
+                          {formatAud(batch.totalRevenue)}
+                        </TableCell>
+                        <TableCell className="hidden text-muted-foreground lg:table-cell">
+                          {formatSalesDate(batch.importedAt)}
+                        </TableCell>
+                        <TableCell onClick={(e) => e.stopPropagation()}>
+                          <div className="flex items-center justify-end gap-1">
+                            <Button
+                              variant="ghost"
+                              size="icon-sm"
+                              className="text-muted-foreground hover:text-foreground"
+                              onClick={(event) => {
+                                event.stopPropagation();
+                                openPreview(batch.id);
+                              }}
+                              aria-label={`Preview batch ${formatSalesWeekRange(batch.weekStart, batch.weekEnd)}`}
+                            >
+                              <Eye />
+                            </Button>
+                            <AlertDialog>
+                              <AlertDialogTrigger asChild>
+                                <Button
+                                  variant="ghost"
+                                  size="icon-sm"
+                                  className="text-muted-foreground hover:text-destructive"
+                                  disabled={deleting === batch.id}
+                                  onClick={(event) => event.stopPropagation()}
+                                  aria-label={`Delete batch ${batch.id.slice(0, 8)}`}
+                                >
+                                  {deleting === batch.id ? (
+                                    <Loader2 className="animate-spin" />
+                                  ) : (
+                                    <Trash2 />
+                                  )}
+                                </Button>
+                              </AlertDialogTrigger>
+                              <AlertDialogContent>
+                                <AlertDialogHeader>
+                                  <AlertDialogTitle>
+                                    Delete sales upload?
+                                  </AlertDialogTitle>
+                                  <AlertDialogDescription>
+                                    This removes the batch for{" "}
+                                    {formatSalesWeekRange(
+                                      batch.weekStart,
+                                      batch.weekEnd,
+                                    )}{" "}
+                                    and all imported sales lines inside it.
+                                  </AlertDialogDescription>
+                                </AlertDialogHeader>
+                                <AlertDialogFooter>
+                                  <AlertDialogCancel>Cancel</AlertDialogCancel>
+                                  <AlertDialogAction
+                                    className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+                                    onClick={() => {
+                                      void handleDelete(batch.id);
+                                    }}
+                                    disabled={deleting === batch.id}
+                                  >
+                                    {deleting === batch.id ? (
+                                      <Loader2
+                                        data-icon="inline-start"
+                                        className="animate-spin"
+                                      />
+                                    ) : null}
+                                    Delete batch
+                                  </AlertDialogAction>
+                                </AlertDialogFooter>
+                              </AlertDialogContent>
+                            </AlertDialog>
+                          </div>
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+                <TablePagination pagination={batchesPagination} />
+              </div>
+            </>
+          )}
         </CardContent>
       </Card>
+
+      <AdminHistoryPreviewDialog
+        open={previewBatchId !== null}
+        onOpenChange={handlePreviewChange}
+        title={previewTitle}
+        description={previewDescription}
+        badge={
+          previewMeta ? (
+            <Badge variant="outline" className="font-mono uppercase">
+              {(previewBatch?.source ?? previewMeta.source).toUpperCase()}
+            </Badge>
+          ) : null
+        }
+        summary={previewSummaryCard}
+        loading={previewLoading}
+        error={previewError}
+        footer={
+          previewBatchId ? (
+            <>
+              <Button
+                variant="outline"
+                onClick={() => handlePreviewChange(false)}
+              >
+                Close
+              </Button>
+              <Button
+                onClick={() => {
+                  const targetId = previewBatchId;
+                  if (!targetId) return;
+                  handlePreviewChange(false);
+                  router.push(`/admin/sales/${targetId}`);
+                }}
+              >
+                Open full batch
+                <ArrowUpRight data-icon="inline-end" />
+              </Button>
+            </>
+          ) : null
+        }
+      >
+        {previewSummary?.topItems.length ? (
+          <Card className="rounded-[1.6rem] border-border/55 bg-card/42 shadow-none">
+            <CardHeader>
+              <CardTitle className="text-base">Top Revenue Items</CardTitle>
+              <CardDescription>
+                The strongest contributors inside this batch before you open the
+                full detail.
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              <div className="table-shell-muted">
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>Item</TableHead>
+                      <TableHead className="text-right">Qty</TableHead>
+                      <TableHead className="text-right">Revenue</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {previewSummary.topItems.map((item) => (
+                      <TableRow key={item.posCode}>
+                        <TableCell className="font-medium">
+                          <div className="flex flex-col gap-1">
+                            <span>{item.name}</span>
+                            <Badge
+                              variant="secondary"
+                              className="w-fit font-mono text-[0.65rem]"
+                            >
+                              {item.posCode}
+                            </Badge>
+                          </div>
+                        </TableCell>
+                        <TableCell className="text-right tabular-nums">
+                          {item.quantity}
+                        </TableCell>
+                        <TableCell className="text-right tabular-nums font-semibold">
+                          {formatAud(item.revenue)}
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </div>
+            </CardContent>
+          </Card>
+        ) : (
+          <Empty>
+            <EmptyHeader>
+              <EmptyMedia variant="icon">
+                <Sparkles />
+              </EmptyMedia>
+              <EmptyTitle>No sales lines in this batch</EmptyTitle>
+              <EmptyDescription>
+                The upload exists, but there are no sales rows available for
+                preview.
+              </EmptyDescription>
+            </EmptyHeader>
+          </Empty>
+        )}
+      </AdminHistoryPreviewDialog>
     </div>
   );
 }

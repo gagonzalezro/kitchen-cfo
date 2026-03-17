@@ -9,6 +9,7 @@ import { CreatePurchaseBatchSchema } from "@/domain/schemas/purchases";
 import {
   normalizeToBaseQuantity,
   NormalizationError,
+  packsToConversions,
 } from "@/domain/purchases/normalize";
 import { Decimal } from "decimal.js";
 
@@ -21,17 +22,23 @@ export async function GET(request: NextRequest) {
       include: {
         supplier: { select: { name: true } },
         _count: { select: { lines: true } },
-        lines: { select: { totalCost: true } },
       },
       orderBy: { invoiceDate: "desc" },
     });
 
-    const result = batches.map(({ lines, ...batch }) => ({
-      ...batch,
-      totalCost: lines.reduce((sum, l) => sum + Number(l.totalCost), 0),
-    }));
+    const lineTotals = await prisma.purchaseLine.groupBy({
+      by: ["purchaseBatchId"],
+      where: { purchaseBatchId: { in: batches.map((b) => b.id) } },
+      _sum: { totalCost: true },
+    });
 
-    return NextResponse.json(result);
+    const totalMap = new Map(
+      lineTotals.map((t) => [t.purchaseBatchId, t._sum.totalCost?.toNumber() ?? 0])
+    );
+
+    return NextResponse.json(
+      batches.map((batch) => ({ ...batch, totalCost: totalMap.get(batch.id) ?? 0 }))
+    );
   } catch (error) {
     return handleTenantError(error);
   }
@@ -67,6 +74,7 @@ export async function POST(request: NextRequest) {
     const ingredientIds = [...new Set(lines.map((l) => l.ingredientId))];
     const ingredients = await prisma.ingredient.findMany({
       where: { id: { in: ingredientIds }, restaurantId },
+      include: { packs: { select: { packName: true, factor: true } } },
     });
     const ingredientMap = new Map(ingredients.map((i) => [i.id, i]));
 
@@ -105,10 +113,7 @@ export async function POST(request: NextRequest) {
           unit: line.unit,
           totalCost: line.totalCost,
           invoiceUnit: line.invoiceUnit,
-          ingredientConversions: ingredient.conversions as Record<
-            string,
-            number
-          > | null,
+          ingredientConversions: packsToConversions(ingredient.packs),
           ingredientBaseUnit: ingredient.baseUnit,
         });
 

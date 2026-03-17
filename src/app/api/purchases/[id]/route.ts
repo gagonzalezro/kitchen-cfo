@@ -8,7 +8,7 @@ import { requireTenantRestaurantId, handleTenantError } from "@/lib/tenant";
 
 export async function GET(
   request: NextRequest,
-  { params }: { params: Promise<{ id: string }> }
+  { params }: { params: Promise<{ id: string }> },
 ) {
   try {
     const { restaurantId } = await requireTenantRestaurantId();
@@ -25,7 +25,14 @@ export async function GET(
         supplier: { select: { name: true } },
         lines: {
           include: {
-            ingredient: { select: { name: true, baseUnit: true } },
+            ingredient: {
+              select: {
+                name: true,
+                baseUnit: true,
+                currentPriceAP: true,
+                isActive: true,
+              },
+            },
           },
           orderBy: { ingredient: { name: "asc" } },
         },
@@ -44,7 +51,7 @@ export async function GET(
 
 export async function DELETE(
   request: NextRequest,
-  { params }: { params: Promise<{ id: string }> }
+  { params }: { params: Promise<{ id: string }> },
 ) {
   try {
     const { restaurantId } = await requireTenantRestaurantId();
@@ -71,7 +78,7 @@ export async function DELETE(
     if (sentReport) {
       return NextResponse.json(
         { error: "Cannot delete — a sent report covers this period" },
-        { status: 409 }
+        { status: 409 },
       );
     }
 

@@ -3,6 +3,7 @@
 // Supports JSON, CSV, and XLSX for all bulk types. Upserts by natural key using batch operations.
 
 import { NextRequest, NextResponse } from "next/server";
+import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { requireTenantRestaurantId, handleTenantError } from "@/lib/tenant";
 import {
@@ -14,7 +15,7 @@ import {
   mapUnit,
   convertToBaseUnit,
   standardBaseUnit,
-  buildConversions,
+  buildPacksFromMarketMan,
 } from "@/validators/importJson";
 import {
   parseImportFile,
@@ -564,30 +565,78 @@ async function importSuppliers(
   );
 }
 
-// ── MarketMan Item Detail → Ingredient OR Recipe (upsert single, JSON-only) ──
+// ── MarketMan Item Detail → Ingredient OR Recipe ──
+// Handles both a single-item object and an array of items.
+
+interface MMItemCounts {
+  created: number;
+  updated: number;
+  ingredientsLinked: number;
+  ingredientsAutoCreated: number;
+  posItemsLinked: number;
+}
 
 async function importMarketManItem(raw: unknown, restaurantId: string) {
-  const parsed = MarketManItemJsonSchema.safeParse(raw);
+  // Normalize to array so single-item and batch follow the same path
+  const items = Array.isArray(raw) ? raw : [raw];
+
+  const parsed = z.array(MarketManItemJsonSchema).safeParse(items);
   if (!parsed.success) {
     return NextResponse.json(
-      { error: "Validation failed", details: parsed.error.flatten() },
+      { error: "Validation failed", details: parsed.error.issues },
       { status: 400 }
     );
   }
 
-  const { Item, CountDefs } = parsed.data;
+  let totalCreated = 0, totalUpdated = 0;
+  let totalIngredientsLinked = 0, totalAutoCreated = 0, totalPosLinked = 0;
 
-  // Sub-recipe or Menu Item with production → create/update Recipe + RecipeIngredient lines
-  if (Item.IsProduction) {
-    return importMarketManSubRecipe(Item, restaurantId);
+  for (const itemData of parsed.data) {
+    const counts = await processOneMarketManItem(itemData, restaurantId);
+    totalCreated += counts.created;
+    totalUpdated += counts.updated;
+    totalIngredientsLinked += counts.ingredientsLinked;
+    totalAutoCreated += counts.ingredientsAutoCreated;
+    totalPosLinked += counts.posItemsLinked;
   }
 
-  // Inventory item → create/update Ingredient
+  return NextResponse.json(
+    {
+      type: "mmitem",
+      total: parsed.data.length,
+      created: totalCreated,
+      updated: totalUpdated,
+      skipped: 0,
+      ingredientsLinked: totalIngredientsLinked,
+      ingredientsAutoCreated: totalAutoCreated,
+      posItemsLinked: totalPosLinked,
+    },
+    { status: 201 }
+  );
+}
+
+async function processOneMarketManItem(
+  data: z.infer<typeof MarketManItemJsonSchema>,
+  restaurantId: string
+): Promise<MMItemCounts> {
+  const { Item, CountDefs } = data;
+
+  if (Item.IsProduction) {
+    return processMarketManSubRecipe(Item, restaurantId);
+  }
+
+  // Inventory item → create/update Ingredient + upsert IngredientPack rows
   const name = Item.Name.trim();
   const baseUnit = mapUnit(Item.ItemMeasureTypeName);
   const currentPriceAP = Item.LocalPrice ?? 0;
   const defaultYieldPct = Item.Loss != null ? Math.max(1, 100 - Item.Loss) : 100;
-  const conversions = buildConversions(CountDefs, Item.CatalogItems);
+  const rawPacks = buildPacksFromMarketMan(CountDefs, Item.CatalogItems);
+
+  // Load suppliers for vendor name → supplierId lookup
+  const suppliers = rawPacks.some((p) => p.vendorName)
+    ? await prisma.supplier.findMany({ where: { restaurantId }, select: { id: true, name: true } })
+    : [];
+  const supplierByName = new Map(suppliers.map((s) => [s.name.toLowerCase(), s.id]));
 
   const existing = await prisma.ingredient.findFirst({
     where: { restaurantId, name },
@@ -595,44 +644,47 @@ async function importMarketManItem(raw: unknown, restaurantId: string) {
   });
 
   const now = new Date();
+  let ingredientId: string;
+  let created: number;
+
   if (existing) {
     await prisma.ingredient.update({
       where: { id: existing.id },
-      data: {
-        baseUnit,
-        currentPriceAP,
-        defaultYieldPct,
-        conversions: conversions as object ?? null,
-        priceUpdatedAt: now,
-      },
+      data: { baseUnit, currentPriceAP, defaultYieldPct, priceUpdatedAt: now },
     });
-    return NextResponse.json(
-      { type: "mmitem", total: 1, created: 0, updated: 1, skipped: 0 },
-      { status: 201 }
-    );
+    ingredientId = existing.id;
+    created = 0;
+  } else {
+    const ing = await prisma.ingredient.create({
+      data: { restaurantId, name, baseUnit, currentPriceAP, defaultYieldPct, isActive: true },
+    });
+    ingredientId = ing.id;
+    created = 1;
   }
 
-  await prisma.ingredient.create({
-    data: {
-      restaurantId,
-      name,
-      baseUnit,
-      currentPriceAP,
-      defaultYieldPct,
-      conversions: conversions as object ?? undefined,
-      isActive: true,
-    },
-  });
+  // Reconcile packs (full replace)
+  if (rawPacks.length > 0) {
+    await prisma.$transaction([
+      prisma.ingredientPack.deleteMany({ where: { ingredientId } }),
+      prisma.ingredientPack.createMany({
+        data: rawPacks.map((p) => ({
+          ingredientId,
+          packName: p.packName,
+          factor: p.factor,
+          supplierId: p.vendorName ? (supplierByName.get(p.vendorName.toLowerCase()) ?? null) : null,
+          price: p.price ?? null,
+          yieldPct: null,
+        })),
+      }),
+    ]);
+  }
 
-  return NextResponse.json(
-    { type: "mmitem", total: 1, created: 1, updated: 0, skipped: 0 },
-    { status: 201 }
-  );
+  return { created, updated: created ? 0 : 1, ingredientsLinked: 0, ingredientsAutoCreated: 0, posItemsLinked: 0 };
 }
 
 // ── MarketMan Sub-Recipe Detail → Recipe + RecipeIngredient ──
 
-async function importMarketManSubRecipe(
+async function processMarketManSubRecipe(
   item: {
     Name: string;
     ProdQuantity?: number | null;
@@ -644,7 +696,7 @@ async function importMarketManSubRecipe(
     SubItems: Array<{ Name: string; UsageNet: number; Loss?: number | null; UOM: string; Price?: number | null }>;
   },
   restaurantId: string
-) {
+): Promise<MMItemCounts> {
   const name = item.Name.trim();
   const yieldServings = Math.max(0.01, item.ProdQuantity ?? 1);
 
@@ -678,7 +730,6 @@ async function importMarketManSubRecipe(
   if (item.SubItems.length > 0) {
     const subItemNames = item.SubItems.map((s) => s.Name.trim());
 
-    // Find existing ingredients
     const ingredients = await prisma.ingredient.findMany({
       where: { restaurantId, name: { in: subItemNames } },
       select: { id: true, name: true, baseUnit: true },
@@ -687,7 +738,6 @@ async function importMarketManSubRecipe(
       ingredients.map((i) => [i.name, { id: i.id, baseUnit: i.baseUnit as Unit }])
     );
 
-    // Auto-create missing ingredients from SubItem data
     const missing = item.SubItems.filter((s) => !ingredientMap.has(s.Name.trim()));
     if (missing.length > 0) {
       const toCreate = missing.map((s) => ({
@@ -701,7 +751,6 @@ async function importMarketManSubRecipe(
       await prisma.ingredient.createMany({ data: toCreate, skipDuplicates: true });
       autoCreatedCount = toCreate.length;
 
-      // Re-fetch to get IDs of newly created ingredients
       const newIngredients = await prisma.ingredient.findMany({
         where: { restaurantId, name: { in: missing.map((s) => s.Name.trim()) } },
         select: { id: true, name: true, baseUnit: true },
@@ -711,7 +760,6 @@ async function importMarketManSubRecipe(
       }
     }
 
-    // Replace recipe ingredient lines
     await prisma.recipeIngredient.deleteMany({ where: { recipeId } });
 
     const lines: Array<{
@@ -735,7 +783,6 @@ async function importMarketManSubRecipe(
     }
   }
 
-  // If this is a saleable menu item with POS codes, upsert PosItem(s) and link to Recipe
   let posItemsLinked = 0;
   if (item.IsSale && item.POSCodes && !item.IsArchived) {
     const separator = item.POSSeparator ?? "|";
@@ -760,20 +807,13 @@ async function importMarketManSubRecipe(
     }
   }
 
-  return NextResponse.json(
-    {
-      type: "mmitem",
-      subtype: item.IsSale ? "menu-item" : "sub-recipe",
-      total: 1,
-      created: recipeCreated ? 1 : 0,
-      updated: recipeCreated ? 0 : 1,
-      skipped: 0,
-      ingredientsLinked: linkedCount,
-      ingredientsAutoCreated: autoCreatedCount,
-      posItemsLinked,
-    },
-    { status: 201 }
-  );
+  return {
+    created: recipeCreated ? 1 : 0,
+    updated: recipeCreated ? 0 : 1,
+    ingredientsLinked: linkedCount,
+    ingredientsAutoCreated: autoCreatedCount,
+    posItemsLinked,
+  };
 }
 
 // ── Menu Profit Report → PosItem (MarketMan menu-profit.json) ──

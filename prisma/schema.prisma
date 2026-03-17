@@ -104,8 +104,9 @@ model Supplier {
   leadTimeDays Int      @default(2)
   createdAt    DateTime @default(now())
 
-  restaurant Restaurant    @relation(fields: [restaurantId], references: [id])
-  purchases  PurchaseBatch[]
+  restaurant     Restaurant       @relation(fields: [restaurantId], references: [id])
+  purchases      PurchaseBatch[]
+  ingredientPacks IngredientPack[]
 
   @@index([restaurantId])
 }
@@ -121,17 +122,36 @@ model Ingredient {
   currentPriceAP  Decimal  @default(0)        // AUD per baseUnit
   priceUpdatedAt  DateTime @default(now())
   isActive        Boolean  @default(true)
-  conversions     Json?                        // {"box": 5, "case": 10, "tray": 30}
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt
 
   restaurant    Restaurant         @relation(fields: [restaurantId], references: [id])
   recipeLines   RecipeIngredient[]
   purchaseLines PurchaseLine[]
+  packs         IngredientPack[]
 
   @@unique([restaurantId, name])
   @@index([restaurantId])
   @@index([isActive])
+}
+
+model IngredientPack {
+  id           String   @id @default(cuid())
+  ingredientId String
+  supplierId   String?
+  packName     String                        // e.g. "box", "Sauce Tomato Ketchup 4lt (3)"
+  factor       Decimal  @db.Decimal(10, 4)   // base units per pack (e.g. 12 KG per box)
+  price        Decimal? @db.Decimal(10, 4)   // AUD per pack
+  yieldPct     Decimal? @db.Decimal(5, 2)    // yield % override (null = ingredient default)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  ingredient Ingredient @relation(fields: [ingredientId], references: [id], onDelete: Cascade)
+  supplier   Supplier?  @relation(fields: [supplierId], references: [id], onDelete: SetNull)
+
+  @@unique([ingredientId, packName])
+  @@index([ingredientId])
+  @@index([supplierId])
 }
 
 // — Recipes —
@@ -166,6 +186,7 @@ model RecipeIngredient {
   ingredient Ingredient @relation(fields: [ingredientId], references: [id])
 
   @@unique([recipeId, ingredientId])
+  @@index([ingredientId])
 }
 
 model RecipeSubRecipe {
@@ -213,6 +234,7 @@ model PosItemRecipe {
   recipe  Recipe  @relation(fields: [recipeId], references: [id])
 
   @@unique([posItemId, recipeId])
+  @@index([recipeId])
 }
 
 // — Sales —
@@ -257,6 +279,9 @@ model SalesLineRecipe {
 
   salesLine SalesLine @relation(fields: [salesLineId], references: [id], onDelete: Cascade)
   recipe    Recipe    @relation(fields: [recipeId], references: [id])
+
+  @@index([salesLineId])
+  @@index([recipeId])
 }
 
 // — Purchases —
@@ -295,6 +320,7 @@ model PurchaseLine {
   ingredient    Ingredient    @relation(fields: [ingredientId], references: [id])
 
   @@index([purchaseBatchId])
+  @@index([ingredientId])
 }
 
 // — Reports —
@@ -332,6 +358,8 @@ model ReportFeedback {
   createdAt      DateTime @default(now())
 
   weeklyReport WeeklyReport @relation(fields: [weeklyReportId], references: [id])
+
+  @@index([weeklyReportId])
 }
 
 // — Disputes & Calibration (schema integrity, not exposed in V1 UI) —
@@ -347,6 +375,8 @@ model DisputeLog {
   resolvedAt     DateTime?
 
   weeklyReport WeeklyReport @relation(fields: [weeklyReportId], references: [id])
+
+  @@index([weeklyReportId])
 }
 
 model CalibrationHistory {

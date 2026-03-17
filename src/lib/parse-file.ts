@@ -13,6 +13,14 @@ export type ImportType = "inventory" | "menuitems" | "subrecipes" | "suppliers" 
  * Returns null if the structure is unrecognizable.
  */
 export function detectImportType(data: unknown): ImportType | null {
+  // Array of MarketMan item-detail objects → mmitem (batch)
+  if (Array.isArray(data) && data.length > 0) {
+    const first = data[0];
+    if (first && typeof first === "object" && (first as Record<string, unknown>).Item) {
+      return "mmitem";
+    }
+  }
+
   if (!data || typeof data !== "object") return null;
   const obj = data as Record<string, unknown>;
 

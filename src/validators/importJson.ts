@@ -154,6 +154,8 @@ const MMCatalogItemSchema = z.object({
   Name: z.string(),
   ItemUnits: z.number().default(1),
   IsDeleted: z.boolean().default(false),
+  VendorName: z.string().nullable().optional(),
+  Price: z.number().nullable().optional(),
 }).strip();
 
 const MMSubItemSchema = z.object({
@@ -187,56 +189,58 @@ export const MarketManItemJsonSchema = z.object({
 export type MarketManItemJson = z.infer<typeof MarketManItemJsonSchema>;
 
 /**
- * Build Ingredient.conversions from MarketMan CountDefs.
+ * Build IngredientPack rows from MarketMan CountDefs + CatalogItems.
  *
- * Two kinds of conversions are extracted:
- * 1. Pack conversions (Units > 1): 1 pack = Units base units.
- *    Key = PackNickname ?? first word of Text (e.g. "box" → 9 KG).
- * 2. Cross-unit conversions (Units ≤ 1, UOMOnHandConversionRatio ≠ 1):
- *    1 invoice-unit = ratio base units (e.g. "kg" → 0.666 EACH for pineapples).
- *    Key = first word of Text, value = UOMOnHandConversionRatio.
+ * CountDefs → pack/cross-unit conversion rows (no price, no supplier).
+ * CatalogItems → vendor catalog rows (with price and VendorName).
  *
- * Returns null if no conversions found.
+ * Both kinds become IngredientPack rows in the DB.
  */
-export function buildConversions(
+export function buildPacksFromMarketMan(
   countDefs: Array<{ Text: string; Units: number; PackNickname?: string | null; UOMOnHandConversionRatio?: number | null }>,
-  catalogItems?: Array<{ Name: string; ItemUnits: number; IsDeleted?: boolean }>,
-): Record<string, number> | null {
-  const result: Record<string, number> = {};
+  catalogItems?: Array<{ Name: string; ItemUnits: number; IsDeleted?: boolean; VendorName?: string | null; Price?: number | null }>,
+): Array<{ packName: string; factor: number; vendorName: string | null; price: number | null }> {
+  const packs: Array<{ packName: string; factor: number; vendorName: string | null; price: number | null }> = [];
+  const seenKeys = new Set<string>();
 
-  // 1. CountDefs → pack/cross-unit conversions
+  // 1. CountDefs → pack/cross-unit conversions (no vendor, no price)
   for (const def of countDefs) {
     if (def.Units > 1) {
-      // Pack conversion: use UOMOnHandConversionRatio (true base-unit total) if available.
-      // e.g. "Case (6 × 2 L)" has Units=2 but UOMOnHandConversionRatio=12 (6×2).
       const raw = def.PackNickname?.trim() || def.Text.split(" ")[0];
-      const key = raw?.toLowerCase();
-      if (key) result[key] = def.UOMOnHandConversionRatio ?? def.Units;
+      const packName = raw?.toLowerCase();
+      if (packName && !seenKeys.has(packName)) {
+        seenKeys.add(packName);
+        packs.push({ packName, factor: def.UOMOnHandConversionRatio ?? def.Units, vendorName: null, price: null });
+      }
     } else if (
       def.UOMOnHandConversionRatio != null &&
       def.UOMOnHandConversionRatio > 0 &&
       def.UOMOnHandConversionRatio !== 1.0
     ) {
-      // Cross-unit conversion: 1 invoice-unit = ratio base units (e.g. 1 KG = 0.666 EACH)
-      const key = def.Text.split(" ")[0].toLowerCase();
-      if (key) result[key] = def.UOMOnHandConversionRatio;
-    }
-  }
-
-  // 2. CatalogItems → vendor product names as conversion keys (for matcher Tier 1.5).
-  // When an invoice says "Lime Bulk", the matcher finds ingredient "Limes" via this key.
-  if (catalogItems) {
-    for (const item of catalogItems) {
-      if (item.IsDeleted) continue;
-      const name = item.Name?.trim();
-      if (!name || name.length < 3) continue;
-      const key = name.toLowerCase();
-      // Don't overwrite CountDefs conversions (they have precise pack/unit factors)
-      if (!(key in result)) {
-        result[key] = item.ItemUnits > 0 ? item.ItemUnits : 1;
+      const packName = def.Text.split(" ")[0].toLowerCase();
+      if (packName && !seenKeys.has(packName)) {
+        seenKeys.add(packName);
+        packs.push({ packName, factor: def.UOMOnHandConversionRatio, vendorName: null, price: null });
       }
     }
   }
 
-  return Object.keys(result).length > 0 ? result : null;
+  // 2. CatalogItems → vendor catalog rows (with price and vendor name)
+  if (catalogItems) {
+    for (const item of catalogItems) {
+      if (item.IsDeleted) continue;
+      const packName = item.Name?.trim();
+      if (!packName || packName.length < 3) continue;
+      if (seenKeys.has(packName.toLowerCase())) continue; // CountDef already added this key
+      seenKeys.add(packName.toLowerCase());
+      packs.push({
+        packName, // keep original case for display
+        factor: item.ItemUnits > 0 ? item.ItemUnits : 1,
+        vendorName: item.VendorName?.trim() ?? null,
+        price: item.Price ?? null,
+      });
+    }
+  }
+
+  return packs;
 }

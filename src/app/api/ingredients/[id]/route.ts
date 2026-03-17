@@ -1,6 +1,6 @@
 // src/app/api/ingredients/[id]/route.ts
-// GET    /api/ingredients/[id] — single ingredient
-// PUT    /api/ingredients/[id] — update ingredient
+// GET    /api/ingredients/[id] — single ingredient with packs
+// PUT    /api/ingredients/[id] — update ingredient + reconcile packs
 // DELETE /api/ingredients/[id] — delete ingredient (guarded by relations)
 
 import { NextRequest, NextResponse } from "next/server";
@@ -10,16 +10,29 @@ import { UpdateIngredientSchema } from "@/domain/schemas/ingredients";
 
 export async function GET(
   _request: NextRequest,
-  { params }: { params: Promise<{ id: string }> }
+  { params }: { params: Promise<{ id: string }> },
 ) {
   try {
     const { restaurantId } = await requireTenantRestaurantId();
     const { id } = await params;
     const ingredient = await prisma.ingredient.findFirst({
       where: { id, restaurantId },
+      include: {
+        packs: {
+          include: {
+            supplier: {
+              select: { id: true, name: true, leadTimeDays: true },
+            },
+          },
+          orderBy: { packName: "asc" },
+        },
+      },
     });
     if (!ingredient) {
-      return NextResponse.json({ error: "Ingredient not found" }, { status: 404 });
+      return NextResponse.json(
+        { error: "Ingredient not found" },
+        { status: 404 },
+      );
     }
     return NextResponse.json(ingredient);
   } catch (error) {
@@ -29,7 +42,7 @@ export async function GET(
 
 export async function PUT(
   request: NextRequest,
-  { params }: { params: Promise<{ id: string }> }
+  { params }: { params: Promise<{ id: string }> },
 ) {
   try {
     const { restaurantId } = await requireTenantRestaurantId();
@@ -40,7 +53,10 @@ export async function PUT(
       where: { id, restaurantId },
     });
     if (!existing) {
-      return NextResponse.json({ error: "Ingredient not found" }, { status: 404 });
+      return NextResponse.json(
+        { error: "Ingredient not found" },
+        { status: 404 },
+      );
     }
 
     const body = await request.json();
@@ -48,16 +64,35 @@ export async function PUT(
     if (!parsed.success) {
       return NextResponse.json(
         { error: "Validation failed", details: parsed.error.flatten() },
-        { status: 400 }
+        { status: 400 },
       );
     }
 
-    const updated = await prisma.ingredient.update({
-      where: { id },
-      data: {
-        ...parsed.data,
-        conversions: parsed.data.conversions as object ?? undefined,
-      },
+    const { packs, ...ingredientData } = parsed.data;
+
+    const updated = await prisma.$transaction(async (tx) => {
+      const ing = await tx.ingredient.update({
+        where: { id },
+        data: ingredientData,
+      });
+
+      if (packs !== undefined) {
+        await tx.ingredientPack.deleteMany({ where: { ingredientId: id } });
+        if (packs.length > 0) {
+          await tx.ingredientPack.createMany({
+            data: packs.map((p) => ({
+              ingredientId: id,
+              packName: p.packName,
+              factor: p.factor,
+              supplierId: p.supplierId ?? null,
+              price: p.price ?? null,
+              yieldPct: p.yieldPct ?? null,
+            })),
+          });
+        }
+      }
+
+      return ing;
     });
 
     return NextResponse.json(updated);
@@ -68,7 +103,7 @@ export async function PUT(
 
 export async function DELETE(
   _request: NextRequest,
-  { params }: { params: Promise<{ id: string }> }
+  { params }: { params: Promise<{ id: string }> },
 ) {
   try {
     const { restaurantId } = await requireTenantRestaurantId();
@@ -81,7 +116,10 @@ export async function DELETE(
       },
     });
     if (!existing) {
-      return NextResponse.json({ error: "Ingredient not found" }, { status: 404 });
+      return NextResponse.json(
+        { error: "Ingredient not found" },
+        { status: 404 },
+      );
     }
 
     const recipeCount = existing._count.recipeLines;
@@ -92,7 +130,7 @@ export async function DELETE(
           error: "Cannot delete ingredient with existing records",
           details: `Used in ${recipeCount} recipe(s) and ${purchaseCount} purchase line(s). Deactivate it instead.`,
         },
-        { status: 409 }
+        { status: 409 },
       );
     }
 

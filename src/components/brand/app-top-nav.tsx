@@ -10,74 +10,96 @@ import {
   NavigationMenuItem,
   NavigationMenuLink,
 } from "@/components/ui/navigation-menu";
-
-type AppNavItem = {
-  href: string;
-  label: string;
-  matchPrefixes?: string[];
-};
+import type { AppNavItem } from "@/components/brand/nav-items";
 
 type AppTopNavProps = {
   navItems: AppNavItem[];
+  utilityAction?: React.ReactNode;
   trailingAction?: React.ReactNode;
   className?: string;
 };
 
-export function AppTopNav({ navItems, trailingAction, className }: AppTopNavProps) {
+export function AppTopNav({
+  navItems,
+  utilityAction,
+  trailingAction,
+  className,
+}: AppTopNavProps) {
   const pathname = usePathname();
 
   return (
     <header
       className={cn(
-        "sticky top-0 z-50 flex h-14 w-full items-center border-b border-white/[0.07] bg-[#1F7A63] px-4 md:px-8",
+        "sticky top-0 z-50 w-full border-b px-4 py-4 backdrop-blur-xl md:px-8",
         className
       )}
+      style={{
+        backgroundColor: "var(--brand-topbar-surface)",
+        borderColor: "var(--brand-topbar-border)",
+      }}
     >
-      <div className="mx-auto flex w-full max-w-7xl items-center gap-6">
-        <Link
-          href="/admin/ingredients"
-          className="shrink-0 rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40"
-        >
-          <ProfitLensLogo theme="dark" className="h-7" />
-        </Link>
+      <div className="mx-auto flex w-full max-w-7xl flex-col gap-5">
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div className="flex min-w-0 items-center gap-4">
+            <Link
+              href="/admin/ingredients"
+              className="shrink-0 rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40"
+            >
+              <ProfitLensLogo theme="dark" className="h-8" />
+            </Link>
 
-        <NavigationMenu
-          viewport={false}
-          className="max-w-none flex-1 justify-start"
-        >
-          <NavigationMenuList className="justify-start gap-0.5">
-            {navItems.map((item) => {
-              const prefixes = item.matchPrefixes ?? [item.href];
-              const active = prefixes.some(
-                (prefix) =>
-                  pathname === prefix || pathname.startsWith(`${prefix}/`)
-              );
+            <div className="hidden min-w-0 flex-col xl:flex">
+              <span className="text-[0.68rem] font-medium uppercase tracking-[0.2em] text-white/56">
+                Restaurant finance workspace
+              </span>
+              <span className="truncate text-sm font-medium tracking-[-0.01em] text-white/84">
+                Premium operating system
+              </span>
+            </div>
+          </div>
 
-              return (
-                <NavigationMenuItem key={item.href}>
-                  <NavigationMenuLink
-                    asChild
-                    active={active}
-                    className={cn(
-                      "inline-flex h-8 items-center rounded-md px-3 text-sm font-medium text-white/55 transition-colors hover:bg-white/8 hover:text-white focus:bg-white/8 focus:text-white",
-                      "data-[active=true]:bg-primary/12 data-[active=true]:text-primary data-[active=true]:hover:bg-primary/18",
-                      "flex-col gap-1" // reset NavigationMenuLink defaults
-                    )}
-                  >
-                    <Link href={item.href}>{item.label}</Link>
-                  </NavigationMenuLink>
-                </NavigationMenuItem>
-              );
-            })}
-          </NavigationMenuList>
-        </NavigationMenu>
-
-        <div className="flex shrink-0 items-center gap-3">
-          {trailingAction}
-          <div className="flex size-8 items-center justify-center rounded-full border border-white/25 bg-white/10 text-xs font-semibold text-white">
-            GA
+          <div className="flex shrink-0 flex-wrap items-center justify-end gap-2.5 sm:gap-3">
+            {utilityAction}
+            {trailingAction}
+            <div className="flex size-10 items-center justify-center rounded-2xl border border-white/14 bg-black/12 text-sm font-semibold tracking-[-0.01em] text-white">
+              GA
+            </div>
           </div>
         </div>
+
+        {navItems.length ? (
+          <div className="-mx-1 overflow-x-auto px-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+            <NavigationMenu viewport={false} className="max-w-none justify-start">
+              <NavigationMenuList
+                className="min-w-max justify-start gap-1.5 rounded-[1.45rem] border border-white/10 p-1.5 backdrop-blur-sm"
+                style={{ backgroundColor: "var(--brand-topbar-panel)" }}
+              >
+                {navItems.map((item) => {
+                  const prefixes = item.matchPrefixes ?? [item.href];
+                  const active = prefixes.some(
+                    (prefix) =>
+                      pathname === prefix || pathname.startsWith(`${prefix}/`)
+                  );
+
+                  return (
+                    <NavigationMenuItem key={item.href}>
+                      <NavigationMenuLink
+                        asChild
+                        active={active}
+                        className={cn(
+                          "inline-flex h-11 items-center rounded-[1rem] px-4 text-sm font-medium tracking-[-0.01em] text-white/68 transition-[background-color,color,transform,box-shadow] duration-200 hover:-translate-y-px hover:bg-white/7 hover:text-white/94 focus:bg-white/10 focus:text-white",
+                          "data-[active=true]:bg-white/13 data-[active=true]:text-white data-[active=true]:shadow-[inset_0_1px_0_rgba(255,255,255,0.12)]"
+                        )}
+                      >
+                        <Link href={item.href}>{item.label}</Link>
+                      </NavigationMenuLink>
+                    </NavigationMenuItem>
+                  );
+                })}
+              </NavigationMenuList>
+            </NavigationMenu>
+          </div>
+        ) : null}
       </div>
     </header>
   );

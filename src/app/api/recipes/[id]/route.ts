@@ -7,12 +7,18 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { requireTenantRestaurantId, handleTenantError } from "@/lib/tenant";
 import { UpdateRecipeSchema } from "@/domain/schemas/recipes";
-import { computeRecipeBatchCost, wouldCreateCycle, type RecipeForCost } from "../_cost";
+import {
+  computeRecipeBatchCost,
+  wouldCreateCycle,
+  type RecipeForCost,
+} from "../_cost";
 
 const SUB_RECIPE_SELECT = {
   subRecipeId: true,
   quantity: true,
-  subRecipe: { select: { id: true, name: true, yieldServings: true } },
+  subRecipe: {
+    select: { id: true, name: true, yieldServings: true, isActive: true },
+  },
 } as const;
 
 export async function GET(
@@ -43,7 +49,9 @@ export async function GET(
         subRecipes: { select: { subRecipeId: true, quantity: true } },
       },
     });
-    const recipeMap = new Map<string, RecipeForCost>(allRecipes.map((r) => [r.id, r as unknown as RecipeForCost]));
+    const recipeMap = new Map<string, RecipeForCost>(
+      allRecipes.map((r) => [r.id, r as unknown as RecipeForCost]),
+    );
 
     const batchCost = computeRecipeBatchCost(recipe.id, recipeMap);
     const theoreticalCostAud = batchCost
@@ -55,13 +63,22 @@ export async function GET(
     const subRecipesWithCost = recipe.subRecipes.map((sr) => {
       const subBatch = computeRecipeBatchCost(sr.subRecipeId, recipeMap);
       const subYield = Number(sr.subRecipe.yieldServings);
-      const lineCostAud = subYield > 0
-        ? subBatch.div(subYield).mul(sr.quantity.toString()).toDecimalPlaces(4).toNumber()
-        : 0;
+      const lineCostAud =
+        subYield > 0
+          ? subBatch
+              .div(subYield)
+              .mul(sr.quantity.toString())
+              .toDecimalPlaces(4)
+              .toNumber()
+          : 0;
       return { ...sr, lineCostAud };
     });
 
-    return NextResponse.json({ ...recipe, subRecipes: subRecipesWithCost, theoreticalCostAud });
+    return NextResponse.json({
+      ...recipe,
+      subRecipes: subRecipesWithCost,
+      theoreticalCostAud,
+    });
   } catch (error) {
     return handleTenantError(error);
   }
@@ -75,7 +92,9 @@ export async function PUT(
     const { restaurantId } = await requireTenantRestaurantId();
     const { id } = await params;
 
-    const existing = await prisma.recipe.findFirst({ where: { id, restaurantId } });
+    const existing = await prisma.recipe.findFirst({
+      where: { id, restaurantId },
+    });
     if (!existing) {
       return NextResponse.json({ error: "Recipe not found" }, { status: 404 });
     }
@@ -89,7 +108,8 @@ export async function PUT(
       );
     }
 
-    const { name, yieldServings, isActive, ingredients, subRecipes } = parsed.data;
+    const { name, yieldServings, isActive, ingredients, subRecipes } =
+      parsed.data;
 
     // Validate sub-recipes + cycle detection if provided
     if (subRecipes !== undefined && subRecipes.length > 0) {
@@ -118,7 +138,9 @@ export async function PUT(
       });
       if (wouldCreateCycle(id, subRecipeIds, existingRelations)) {
         return NextResponse.json(
-          { error: "Adding these sub-recipes would create a circular reference" },
+          {
+            error: "Adding these sub-recipes would create a circular reference",
+          },
           { status: 400 },
         );
       }
@@ -186,7 +208,9 @@ export async function DELETE(
     const existing = await prisma.recipe.findFirst({
       where: { id, restaurantId },
       include: {
-        _count: { select: { posItems: true, salesLines: true, usedAsSubRecipeIn: true } },
+        _count: {
+          select: { posItems: true, salesLines: true, usedAsSubRecipeIn: true },
+        },
       },
     });
 

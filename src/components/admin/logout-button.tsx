@@ -16,8 +16,7 @@ export function LogoutButton() {
   return (
     <Button
       variant="outline"
-      size="sm"
-      className="justify-start border-white/15 bg-white/10 text-white hover:border-white/20 hover:bg-white/16 hover:text-white"
+      className="h-10 rounded-2xl justify-start border-white/14 bg-black/10 px-3.5 text-white shadow-none transition-[background-color,border-color,color,transform] duration-200 hover:-translate-y-px hover:border-white/22 hover:bg-white/10 hover:text-white"
       onClick={handleSignOut}
     >
       <LogOut data-icon="inline-start" />

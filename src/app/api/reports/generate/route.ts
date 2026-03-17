@@ -64,8 +64,24 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // ── Step 4: Fetch all data ──
-    const engineInput = await fetchReportData(restaurantId, weekStart, weekEnd);
+    // ── Step 4: Fetch all data + prior reports for trend context ──
+    const [engineInput, priorReports] = await Promise.all([
+      fetchReportData(restaurantId, weekStart, weekEnd),
+      prisma.weeklyReport.findMany({
+        where: {
+          restaurantId,
+          weekStart: { lt: new Date(weekStart) },
+          status: { in: ["GENERATED", "SENT"] },
+        },
+        orderBy: { weekStart: "desc" },
+        take: 4,
+        select: { metricsJson: true },
+      }),
+    ]);
+
+    const priorMetrics = priorReports[0]?.metricsJson
+      ? (priorReports[0].metricsJson as unknown as WeeklyMetricsJSON)
+      : null;
 
     // ── Step 5: Run Domain Engine (DETERMINISTIC, ZERO LLM) ──
     let metricsJson: WeeklyMetricsJSON;
@@ -106,13 +122,18 @@ export async function POST(request: NextRequest) {
         });
 
     // ── Step 7: Generate narratives (Claude API — non-fatal) ──
+    const priorWeeks = priorReports.slice(1).map(
+      (r) => r.metricsJson as unknown as WeeklyMetricsJSON,
+    );
+    const narrativeCtx = { priorMetrics, priorWeeks };
+
     let narrativeOwner: string | null = null;
     let narrativeChef: string | null = null;
 
     try {
       [narrativeOwner, narrativeChef] = await Promise.all([
-        generateNarrative(metricsJson, "owner"),
-        generateNarrative(metricsJson, "chef"),
+        generateNarrative(metricsJson, "owner", narrativeCtx),
+        generateNarrative(metricsJson, "chef", narrativeCtx),
       ]);
 
       await prisma.weeklyReport.update({

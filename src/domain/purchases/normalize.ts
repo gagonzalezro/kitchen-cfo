@@ -11,6 +11,25 @@ const UNIT_NORMALIZATION: Record<string, { baseUnit: string; factor: number }> =
     ML: { baseUnit: "L", factor: 0.001 },
   };
 
+/**
+ * Converts IngredientPack rows (from DB) into the Record<string, number> format
+ * expected by normalizeToBaseQuantity() and the matcher's Tier 1.5 conversion keys.
+ * Keys are lowercased so invoice unit matching is case-insensitive.
+ */
+export function packsToConversions(
+  packs: Array<{ packName: string; factor: number | { toNumber: () => number } }>
+): Record<string, number> | null {
+  if (!packs || packs.length === 0) return null;
+  const result: Record<string, number> = {};
+  for (const p of packs) {
+    const factor = Number(p.factor);
+    if (factor > 0) {
+      result[p.packName.toLowerCase()] = factor;
+    }
+  }
+  return Object.keys(result).length > 0 ? result : null;
+}
+
 export interface NormalizationInput {
   quantityAP: number;
   unit: string;                  // KG, G, L, ML, EACH, or custom
@@ -100,7 +119,7 @@ export function normalizeToBaseQuantity(
   throw new NormalizationError(
     `Cannot convert unit "${unit}" (invoice: "${invoiceUnit ?? "none"}") ` +
       `to base unit "${ingredientBaseUnit}". ` +
-      `Add a conversion to the ingredient's conversions field.`
+      `Add a conversion to the ingredient's packs.`
   );
 }
 

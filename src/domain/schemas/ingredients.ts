@@ -3,12 +3,20 @@
 
 import { z } from "zod";
 
+export const PackInputSchema = z.object({
+  packName: z.string().min(1, "Pack name required").max(200),
+  factor: z.coerce.number().positive("Factor must be positive"),
+  supplierId: z.string().optional().nullable(),
+  price: z.coerce.number().min(0).optional().nullable(),
+  yieldPct: z.coerce.number().min(1).max(100).optional().nullable(),
+});
+
 export const CreateIngredientSchema = z.object({
   name: z.string().min(1, "Name required").max(100),
   baseUnit: z.enum(["KG", "G", "L", "ML", "EACH"] as const),
   defaultYieldPct: z.coerce.number().min(1).max(100).default(100),
   currentPriceAP: z.coerce.number().min(0).default(0),
-  conversions: z.record(z.string(), z.number().positive()).optional().nullable(),
+  packs: z.array(PackInputSchema).optional(),
   isActive: z.boolean().default(true),
 });
 
@@ -16,3 +24,4 @@ export const UpdateIngredientSchema = CreateIngredientSchema.partial();
 
 export type CreateIngredientInput = z.infer<typeof CreateIngredientSchema>;
 export type UpdateIngredientInput = z.infer<typeof UpdateIngredientSchema>;
+export type PackInput = z.infer<typeof PackInputSchema>;

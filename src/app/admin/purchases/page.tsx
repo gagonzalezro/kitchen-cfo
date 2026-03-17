@@ -1,10 +1,20 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
-import { useRouter } from "next/navigation";
 import {
+  Suspense,
+  startTransition,
+  useDeferredValue,
+  useEffect,
+  useMemo,
+  useState,
+} from "react";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import {
+  ArrowUpRight,
   AlertCircle,
+  ChevronsUpDown,
   CheckCircle2,
+  Eye,
   FileJson,
   Loader2,
   Plus,
@@ -14,19 +24,68 @@ import {
   UploadCloud,
 } from "lucide-react";
 import { useSession } from "@/lib/auth-client";
-import { cn } from "@/lib/utils";
 import { formatAud } from "@/lib/format";
-import { Card, CardHeader, CardTitle, CardDescription, CardContent } from "@/components/ui/card";
-import { MetricCard } from "@/components/admin/metric-card";
-import { Empty, EmptyHeader, EmptyTitle, EmptyDescription, EmptyMedia, EmptyContent } from "@/components/ui/empty";
+import { AdminEmptyState } from "@/components/admin/empty-state";
+import { AdminHistoryPreviewDialog } from "@/components/admin/history-preview-dialog";
+import { AdminPageHeader } from "@/components/admin/page-header";
+import {
+  AdminReadinessCard,
+  type ReadinessCheck,
+  type ReadinessRow,
+} from "@/components/admin/readiness-card";
+import { AdminRailNote } from "@/components/admin/rail-note";
+import { AdminSavedViews } from "@/components/admin/saved-views";
+import { FileDropzone } from "@/components/admin/file-dropzone";
+import { AdminSummaryCard } from "@/components/admin/summary-card";
+import {
+  SearchableSelect,
+  type SearchableSelectOption,
+} from "@/components/admin/searchable-select";
+import {
+  Card,
+  CardHeader,
+  CardTitle,
+  CardDescription,
+  CardContent,
+} from "@/components/ui/card";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from "@/components/ui/alert-dialog";
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@/components/ui/collapsible";
+import {
+  Empty,
+  EmptyHeader,
+  EmptyTitle,
+  EmptyDescription,
+  EmptyMedia,
+} from "@/components/ui/empty";
 import { TableSkeleton } from "@/components/admin/table-skeleton";
 import { Alert, AlertTitle, AlertDescription } from "@/components/ui/alert";
 import { TableToolbar } from "@/components/admin/table-toolbar";
-import { TablePagination, useTablePagination } from "@/components/admin/table-pagination";
-import { SortableTableHead, useTableSort } from "@/components/admin/sortable-table-head";
+import {
+  TablePagination,
+  useTablePagination,
+} from "@/components/admin/table-pagination";
+import {
+  SortableTableHead,
+  useTableSort,
+} from "@/components/admin/sortable-table-head";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Separator } from "@/components/ui/separator";
 import {
   Select,
   SelectContent,
@@ -46,6 +105,7 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { toast } from "sonner";
 import { sortItems } from "@/lib/table-sort";
+import { cn } from "@/lib/utils";
 
 interface Ingredient {
   id: string;
@@ -75,6 +135,22 @@ interface PurchaseLine {
   totalCost: number;
 }
 
+interface PurchaseBatchDetail {
+  id: string;
+  invoiceDate: string;
+  invoiceRef: string | null;
+  importedAt: string;
+  supplier: { name: string };
+  unmatchedLines: Array<{ name: string; reason: string }> | null;
+  lines: Array<{
+    id: string;
+    quantityAP: number;
+    unit: string;
+    totalCost: number;
+    ingredient: { name: string; baseUnit: string };
+  }>;
+}
+
 const UNITS = ["KG", "G", "L", "ML", "EACH"];
 
 type PurchaseBatchSortKey =
@@ -85,9 +161,215 @@ type PurchaseBatchSortKey =
   | "total"
   | "importedAt";
 
-export default function PurchasesPage() {
+type PurchaseView = "all" | "recent" | "missingRef";
+type ManualLineDiagnostic = {
+  index: number;
+  isComplete: boolean;
+  issues: string[];
+  ingredientName: string | null;
+  ingredientUnit: string | null;
+};
+
+const RECENT_PURCHASE_WINDOW_MS = 30 * 24 * 60 * 60 * 1000;
+
+function formatPurchaseDate(value: string) {
+  return new Date(value).toLocaleDateString("en-AU", { dateStyle: "medium" });
+}
+
+function formatIssueList(issues: string[]) {
+  if (issues.length <= 1) return issues[0] ?? "";
+  if (issues.length === 2) return `${issues[0]} and ${issues[1]}`;
+  return `${issues.slice(0, -1).join(", ")}, and ${issues.at(-1)}`;
+}
+
+type ManualPurchaseLineEditorProps = {
+  index: number;
+  line: PurchaseLine;
+  diagnostic: ManualLineDiagnostic;
+  ingredientOptions: SearchableSelectOption[];
+  canRemove: boolean;
+  onUpdateLine: (
+    index: number,
+    field: keyof PurchaseLine,
+    value: string | number,
+  ) => void;
+  onRemove: (index: number) => void;
+};
+
+function ManualPurchaseLineEditor({
+  index,
+  line,
+  diagnostic,
+  ingredientOptions,
+  canRemove,
+  onUpdateLine,
+  onRemove,
+}: ManualPurchaseLineEditorProps) {
+  const isInvalid = !diagnostic.isComplete;
+
+  return (
+    <Card
+      className={cn(
+        "rounded-[1.5rem] border shadow-none transition-[border-color,background-color,transform] duration-200 motion-safe:hover:-translate-y-px",
+        isInvalid
+          ? "border-destructive/30 bg-destructive/5"
+          : "border-border/50 bg-background/38",
+      )}
+    >
+      <CardContent className="flex flex-col gap-5 px-5 py-5">
+        <div className="flex items-start justify-between gap-4">
+          <div className="min-w-0 flex-1">
+            <p className="eyebrow">Invoice line {index + 1}</p>
+            <p className="mt-2 text-[1.08rem] font-semibold tracking-[-0.03em] text-foreground">
+              {diagnostic.ingredientName ?? "Select the purchased ingredient"}
+            </p>
+            <p className="mt-1 text-sm leading-6 text-muted-foreground">
+              {diagnostic.ingredientUnit
+                ? `Captured values will normalize into ${diagnostic.ingredientUnit} base-unit AP costing.`
+                : "Capture the purchased ingredient, quantity and line total exactly as they appear on the invoice."}
+            </p>
+          </div>
+
+          <div className="flex shrink-0 items-center gap-2">
+            <Badge
+              variant={isInvalid ? "outline" : "secondary"}
+              className="h-auto rounded-full px-2.5 py-0.5 text-[0.68rem]"
+            >
+              {isInvalid ? "Needs input" : "Ready"}
+            </Badge>
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              className="rounded-full text-muted-foreground hover:text-foreground"
+              onClick={() => onRemove(index)}
+              disabled={!canRemove}
+              aria-label={`Remove purchase line ${index + 1}`}
+            >
+              <Trash2 />
+            </Button>
+          </div>
+        </div>
+
+        <div className="grid gap-4 xl:grid-cols-[minmax(0,1.08fr)_minmax(0,0.92fr)]">
+          <div className="flex flex-col gap-1.5">
+            <Label>Ingredient</Label>
+            <SearchableSelect
+              value={line.ingredientId || undefined}
+              onValueChange={(value) =>
+                onUpdateLine(index, "ingredientId", value)
+              }
+              options={ingredientOptions}
+              placeholder="Search ingredient"
+              searchPlaceholder="Type ingredient name..."
+              emptyText="No ingredient found."
+              ariaLabel={`Select ingredient for invoice line ${index + 1}`}
+              className="h-11 rounded-[1rem] border-border/55 bg-background/42 px-[var(--control-inline-padding)] font-normal shadow-none transition-[border-color,background-color,transform] duration-200 hover:bg-background/52"
+            />
+          </div>
+
+          <div className="grid gap-4 sm:grid-cols-[minmax(0,1fr)_6rem_8.5rem]">
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor={`purchase-line-qty-${index}`}>Quantity</Label>
+              <Input
+                id={`purchase-line-qty-${index}`}
+                type="number"
+                inputMode="decimal"
+                step="0.01"
+                min={0}
+                placeholder="Quantity"
+                value={line.quantityAP}
+                onChange={(event) =>
+                  onUpdateLine(index, "quantityAP", Number(event.target.value))
+                }
+              />
+            </div>
+
+            <div className="flex flex-col gap-1.5">
+              <Label>Unit</Label>
+              <Select
+                value={line.unit}
+                onValueChange={(value) => onUpdateLine(index, "unit", value)}
+              >
+                <SelectTrigger>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectGroup>
+                    {UNITS.map((unit) => (
+                      <SelectItem key={unit} value={unit}>
+                        {unit}
+                      </SelectItem>
+                    ))}
+                  </SelectGroup>
+                </SelectContent>
+              </Select>
+            </div>
+
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor={`purchase-line-total-${index}`}>
+                Total line cost
+              </Label>
+              <Input
+                id={`purchase-line-total-${index}`}
+                type="number"
+                inputMode="decimal"
+                step="0.01"
+                min={0}
+                placeholder="Total AUD"
+                value={line.totalCost}
+                onChange={(event) =>
+                  onUpdateLine(index, "totalCost", Number(event.target.value))
+                }
+              />
+            </div>
+          </div>
+        </div>
+
+        <Separator className="bg-border/55" />
+
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex min-w-0 flex-col gap-1">
+            <p className="text-sm font-medium tracking-[-0.01em] text-foreground">
+              {isInvalid ? "Still missing" : "Normalization status"}
+            </p>
+            <p className="text-sm leading-6 text-muted-foreground">
+              {isInvalid
+                ? `Finish ${formatIssueList(diagnostic.issues)} before this line is saved into live AP pricing.`
+                : "This line is complete and ready to normalize into live ingredient pricing when you save the batch."}
+            </p>
+          </div>
+
+          <div className="flex flex-wrap gap-2">
+            {isInvalid ? (
+              diagnostic.issues.map((issue) => (
+                <Badge
+                  key={`${index}-${issue}`}
+                  variant="outline"
+                  className="h-auto rounded-full px-2.5 py-0.5 text-[0.68rem]"
+                >
+                  {issue}
+                </Badge>
+              ))
+            ) : (
+              <Badge
+                variant="secondary"
+                className="h-auto rounded-full px-2.5 py-0.5 text-[0.68rem]"
+              >
+                Ready for save
+              </Badge>
+            )}
+          </div>
+        </div>
+      </CardContent>
+    </Card>
+  );
+}
+
+function PurchasesPageContent() {
   const session = useSession();
   const router = useRouter();
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
   const [batches, setBatches] = useState<PurchaseBatch[]>([]);
   const [ingredients, setIngredients] = useState<Ingredient[]>([]);
   const [suppliers, setSuppliers] = useState<Supplier[]>([]);
@@ -100,13 +382,18 @@ export default function PurchasesPage() {
   ]);
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState<string | null>(null);
-  const [deleteConfirm, setDeleteConfirm] = useState<string | null>(null);
-  const [result, setResult] = useState<{ ok: boolean; message: string } | null>(null);
+  const [result, setResult] = useState<{ ok: boolean; message: string } | null>(
+    null,
+  );
+  const [previewBatchId, setPreviewBatchId] = useState<string | null>(null);
+  const [previewBatch, setPreviewBatch] = useState<PurchaseBatchDetail | null>(
+    null,
+  );
+  const [previewLoading, setPreviewLoading] = useState(false);
+  const [previewError, setPreviewError] = useState<string | null>(null);
 
   // Invoice JSON upload state
-  const invoiceFileInputRef = useRef<HTMLInputElement>(null);
   const [invoiceFile, setInvoiceFile] = useState<File | null>(null);
-  const [isDragging, setIsDragging] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [uploadResult, setUploadResult] = useState<{
     ok: boolean;
@@ -125,7 +412,11 @@ export default function PurchasesPage() {
     key: "invoiceDate",
     direction: "desc",
   });
-
+  const rawView = searchParams.get("view");
+  const view: PurchaseView =
+    rawView === "recent" || rawView === "missingRef" ? rawView : "all";
+  const search = searchParams.get("q") ?? "";
+  const deferredSearch = useDeferredValue(search);
 
   async function load() {
     setLoading(true);
@@ -151,11 +442,89 @@ export default function PurchasesPage() {
   }
 
   useEffect(() => {
-    if (!session.isPending && session.data) {
-      void load();
+    if (session.isPending || !session.data) return;
+
+    let cancelled = false;
+
+    async function loadInitial() {
+      const [batchRes, ingredientRes, supplierRes] = await Promise.all([
+        fetch("/api/purchases"),
+        fetch("/api/ingredients"),
+        fetch("/api/suppliers"),
+      ]);
+
+      const [batchData, ingredientData, supplierData] = await Promise.all([
+        batchRes.ok ? batchRes.json() : Promise.resolve(null),
+        ingredientRes.ok ? ingredientRes.json() : Promise.resolve(null),
+        supplierRes.ok ? supplierRes.json() : Promise.resolve(null),
+      ]);
+
+      if (cancelled) return;
+
+      if (batchData) {
+        setBatches(batchData);
+      }
+
+      if (ingredientData) {
+        setIngredients(ingredientData);
+      }
+
+      if (supplierData) {
+        setSuppliers(supplierData);
+      }
+
+      setLoading(false);
     }
+
+    void loadInitial();
+
+    return () => {
+      cancelled = true;
+    };
   }, [session.isPending, session.data]);
 
+  useEffect(() => {
+    if (!previewBatchId) return;
+
+    let cancelled = false;
+
+    async function loadPreview() {
+      setPreviewLoading(true);
+      setPreviewError(null);
+      setPreviewBatch(null);
+
+      try {
+        const res = await fetch(`/api/purchases/${previewBatchId}`);
+        if (!res.ok) {
+          throw new Error("Could not load this invoice preview.");
+        }
+
+        const data = (await res.json()) as PurchaseBatchDetail;
+
+        if (cancelled) return;
+
+        setPreviewBatch(data);
+      } catch (error) {
+        if (cancelled) return;
+
+        setPreviewError(
+          error instanceof Error
+            ? error.message
+            : "Could not load this invoice preview.",
+        );
+      } finally {
+        if (!cancelled) {
+          setPreviewLoading(false);
+        }
+      }
+    }
+
+    void loadPreview();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [previewBatchId]);
 
   async function handleSubmit() {
     setSaving(true);
@@ -211,7 +580,9 @@ export default function PurchasesPage() {
         method: "POST",
         body: formData,
       });
-      const data = await res.json().catch(() => ({ error: `Server error (${res.status})` }));
+      const data = await res
+        .json()
+        .catch(() => ({ error: `Server error (${res.status})` }));
 
       if (res.status === 409) {
         setUploadResult({
@@ -237,18 +608,26 @@ export default function PurchasesPage() {
     if (!uploadResult?.existingBatchId || !invoiceFile) return;
     setReplacing(true);
 
-    const delRes = await fetch(`/api/purchases/${uploadResult.existingBatchId}`, {
-      method: "DELETE",
-    });
+    const delRes = await fetch(
+      `/api/purchases/${uploadResult.existingBatchId}`,
+      {
+        method: "DELETE",
+      },
+    );
     if (!delRes.ok) {
       const err = await delRes.json().catch(() => ({ error: "Delete failed" }));
-      setUploadResult({ ok: false, error: err.error ?? "Could not delete existing batch" });
+      setUploadResult({
+        ok: false,
+        error: err.error ?? "Could not delete existing batch",
+      });
       setReplacing(false);
       return;
     }
 
     // Remove from local list
-    setBatches((prev) => prev.filter((b) => b.id !== uploadResult.existingBatchId));
+    setBatches((prev) =>
+      prev.filter((b) => b.id !== uploadResult.existingBatchId),
+    );
     setUploadResult(null);
     setReplacing(false);
 
@@ -256,23 +635,54 @@ export default function PurchasesPage() {
     await handleInvoiceUpload();
   }
 
-  function updateLine(index: number, field: keyof PurchaseLine, value: string | number) {
-    setLines((current) => current.map((line, itemIndex) => (
-      itemIndex === index ? { ...line, [field]: value } : line
-    )));
+  function handlePreviewChange(open: boolean) {
+    if (open) return;
+    setPreviewBatchId(null);
+    setPreviewBatch(null);
+    setPreviewError(null);
   }
 
-  const [search, setSearch] = useState("");
+  function openPreview(batchId: string) {
+    setPreviewBatch(null);
+    setPreviewError(null);
+    setPreviewBatchId(batchId);
+  }
+
+  function updateLine(
+    index: number,
+    field: keyof PurchaseLine,
+    value: string | number,
+  ) {
+    setLines((current) =>
+      current.map((line, itemIndex) =>
+        itemIndex === index ? { ...line, [field]: value } : line,
+      ),
+    );
+  }
 
   const filteredBatches = useMemo(() => {
-    if (!search.trim()) return batches;
-    const q = search.toLowerCase();
-    return batches.filter(
-      (b) =>
-        b.supplier.name.toLowerCase().includes(q) ||
-        (b.invoiceRef ?? "").toLowerCase().includes(q)
-    );
-  }, [batches, search]);
+    const recentCutoff = Date.now() - RECENT_PURCHASE_WINDOW_MS;
+    let result = batches;
+
+    if (view === "recent") {
+      result = result.filter(
+        (batch) => new Date(batch.invoiceDate).getTime() >= recentCutoff,
+      );
+    } else if (view === "missingRef") {
+      result = result.filter((batch) => !(batch.invoiceRef ?? "").trim());
+    }
+
+    if (deferredSearch.trim()) {
+      const q = deferredSearch.toLowerCase();
+      result = result.filter(
+        (b) =>
+          b.supplier.name.toLowerCase().includes(q) ||
+          (b.invoiceRef ?? "").toLowerCase().includes(q),
+      );
+    }
+
+    return result;
+  }, [batches, view, deferredSearch]);
   const sortedBatches = useMemo(
     () =>
       sortItems(filteredBatches, sort, {
@@ -283,487 +693,1261 @@ export default function PurchasesPage() {
         total: (batch) => batch.totalCost,
         importedAt: (batch) => new Date(batch.importedAt),
       }),
-    [filteredBatches, sort]
+    [filteredBatches, sort],
   );
   const batchesPagination = useTablePagination(sortedBatches);
 
-  const totalImportedLines = useMemo(
-    () => batches.reduce((sum, b) => sum + b._count.lines, 0),
-    [batches]
+  const draftTotal = lines.reduce(
+    (sum, line) => sum + Number(line.totalCost || 0),
+    0,
   );
-  const draftTotal = lines.reduce((sum, line) => sum + Number(line.totalCost || 0), 0);
+  const ingredientNamesById = useMemo(
+    () =>
+      new Map(
+        ingredients.map((ingredient) => [ingredient.id, ingredient.name]),
+      ),
+    [ingredients],
+  );
+  const ingredientUnitsById = useMemo(
+    () =>
+      new Map(
+        ingredients.map((ingredient) => [ingredient.id, ingredient.baseUnit]),
+      ),
+    [ingredients],
+  );
+  const ingredientOptions = useMemo<SearchableSelectOption[]>(
+    () =>
+      ingredients.map((ingredient) => ({
+        value: ingredient.id,
+        label: ingredient.name,
+        searchText: `${ingredient.name} ${ingredient.baseUnit}`,
+      })),
+    [ingredients],
+  );
+  const supplierNamesById = useMemo(
+    () => new Map(suppliers.map((supplier) => [supplier.id, supplier.name])),
+    [suppliers],
+  );
+  const manualLineDiagnostics = useMemo(
+    () =>
+      lines.map((line, index) => {
+        const issues: string[] = [];
+
+        if (!line.ingredientId) {
+          issues.push("Select ingredient");
+        }
+
+        if (Number(line.quantityAP) <= 0) {
+          issues.push("Enter quantity");
+        }
+
+        if (Number(line.totalCost) <= 0) {
+          issues.push("Enter total cost");
+        }
+
+        return {
+          index,
+          isComplete: issues.length === 0,
+          issues,
+          ingredientName: ingredientNamesById.get(line.ingredientId) ?? null,
+          ingredientUnit: ingredientUnitsById.get(line.ingredientId) ?? null,
+        };
+      }),
+    [lines, ingredientNamesById, ingredientUnitsById],
+  );
+  const completeManualLines = manualLineDiagnostics.filter(
+    (line) => line.isComplete,
+  ).length;
+  const incompleteManualLines =
+    manualLineDiagnostics.length - completeManualLines;
+  const missingReference = !(invoiceRef ?? "").trim();
+  const manualEntryReady =
+    Boolean(supplierId) &&
+    Boolean(invoiceDate) &&
+    completeManualLines > 0 &&
+    incompleteManualLines === 0;
+  const selectedSupplierName = supplierId
+    ? (supplierNamesById.get(supplierId) ?? "Selected supplier")
+    : "Not assigned yet";
+  const formattedDraftInvoiceDate = invoiceDate
+    ? formatPurchaseDate(invoiceDate)
+    : "Not dated yet";
+  const viewOptions = useMemo(() => {
+    const recentCutoff = Date.now() - RECENT_PURCHASE_WINDOW_MS;
+    const recentCount = batches.filter(
+      (batch) => new Date(batch.invoiceDate).getTime() >= recentCutoff,
+    ).length;
+    const missingRefCount = batches.filter(
+      (batch) => !(batch.invoiceRef ?? "").trim(),
+    ).length;
+
+    return [
+      {
+        value: "all" as const,
+        label: "All invoices",
+        description: "Everything already imported into purchase history.",
+        count: batches.length,
+      },
+      {
+        value: "recent" as const,
+        label: "Last 30 days",
+        description:
+          "The freshest invoice activity for current AP price review.",
+        count: recentCount,
+      },
+      {
+        value: "missingRef" as const,
+        label: "Missing ref",
+        description:
+          "Invoices that should be reviewed for reference completeness.",
+        count: missingRefCount,
+      },
+    ];
+  }, [batches]);
+
+  function updateViewParams(next: { view?: PurchaseView; q?: string }) {
+    const params = new URLSearchParams(searchParams.toString());
+    const nextView = next.view ?? view;
+    const nextQuery = next.q ?? search;
+
+    if (nextView === "all") {
+      params.delete("view");
+    } else {
+      params.set("view", nextView);
+    }
+
+    if (nextQuery.trim()) {
+      params.set("q", nextQuery);
+    } else {
+      params.delete("q");
+    }
+
+    const query = params.toString();
+    batchesPagination.resetPage();
+    startTransition(() => {
+      router.replace(query ? `${pathname}?${query}` : pathname, {
+        scroll: false,
+      });
+    });
+  }
+  const previewMeta = useMemo(
+    () => batches.find((batch) => batch.id === previewBatchId) ?? null,
+    [batches, previewBatchId],
+  );
+  const previewSummary = useMemo(() => {
+    if (!previewBatch) return null;
+
+    const trackedLines = previewBatch.lines.map((line) => ({
+      id: line.id,
+      name: line.ingredient.name,
+      quantity: Number(line.quantityAP),
+      unit: line.unit,
+      totalCost: Number(line.totalCost),
+    }));
+    const trackedTotal = trackedLines.reduce(
+      (sum, line) => sum + line.totalCost,
+      0,
+    );
+    const unmatched = previewBatch.unmatchedLines ?? [];
+
+    return {
+      trackedTotal,
+      trackedLines,
+      unmatched,
+      topCostLines: [...trackedLines]
+        .sort((left, right) => right.totalCost - left.totalCost)
+        .slice(0, 5),
+    };
+  }, [previewBatch]);
+  const readinessChecks = useMemo<ReadinessCheck[]>(
+    () => [
+      {
+        label: "Supplier assigned",
+        detail: supplierId
+          ? "This invoice will be tied to a real supplier record."
+          : "Choose the supplier before saving the batch.",
+        status: supplierId ? "complete" : "attention",
+      },
+      {
+        label: "Invoice dated",
+        detail: invoiceDate
+          ? `Invoice date captured as ${invoiceDate}.`
+          : "Set the invoice date so reporting periods stay correct.",
+        status: invoiceDate ? "complete" : "attention",
+      },
+      {
+        label: "Line capture",
+        detail:
+          completeManualLines > 0
+            ? `${completeManualLines} line${completeManualLines === 1 ? "" : "s"} ready to normalize.`
+            : "Add at least one complete invoice line.",
+        status: completeManualLines > 0 ? "complete" : "attention",
+      },
+      {
+        label: "Row quality",
+        detail:
+          incompleteManualLines === 0
+            ? "All visible rows are complete."
+            : `${incompleteManualLines} line${incompleteManualLines === 1 ? "" : "s"} still need attention.`,
+        status:
+          incompleteManualLines === 0
+            ? "complete"
+            : completeManualLines > 0
+              ? "attention"
+              : "pending",
+      },
+      {
+        label: "Reference hygiene",
+        detail: missingReference
+          ? "Invoice reference is optional, but adding it makes audits and later lookup easier."
+          : "Reference captured for easier lookup later.",
+        status: missingReference ? "pending" : "complete",
+      },
+    ],
+    [
+      supplierId,
+      invoiceDate,
+      completeManualLines,
+      incompleteManualLines,
+      missingReference,
+    ],
+  );
+  const uploadRows = useMemo<ReadinessRow[]>(
+    () =>
+      uploadResult?.ok
+        ? [
+            {
+              label: "Supplier",
+              value: uploadResult.supplier ?? "Detected",
+              emphasis: "secondary",
+              valueClassName: "text-base leading-6",
+            },
+            { label: "Created", value: uploadResult.linesCreated ?? 0 },
+            {
+              label: "Skipped",
+              value: uploadResult.linesSkipped ?? 0,
+              valueClassName:
+                (uploadResult.linesSkipped ?? 0) > 0
+                  ? "text-(--tone-warning-foreground)"
+                  : undefined,
+            },
+            {
+              label: "Invoice total",
+              value: formatAud(uploadResult.totalCost ?? 0),
+              emphasis: "primary",
+            },
+          ]
+        : [
+            {
+              label: "Selected file",
+              value: invoiceFile?.name ?? "No file selected",
+              emphasis: "secondary",
+              valueClassName: invoiceFile
+                ? "text-foreground text-base leading-6"
+                : "text-muted-foreground text-base leading-6",
+            },
+            { label: "Created", value: "—" },
+            { label: "Skipped", value: "—" },
+            { label: "Invoice total", value: "—", emphasis: "primary" },
+          ],
+    [invoiceFile, uploadResult],
+  );
+  const uploadChecks = useMemo<ReadinessCheck[]>(
+    () => [
+      {
+        label: "File staged",
+        detail: invoiceFile
+          ? `${invoiceFile.name} is ready for procurement intake.`
+          : "Choose an invoice JSON export to stage the next import.",
+        status: invoiceFile ? "complete" : "pending",
+      },
+      {
+        label: "Supplier capture",
+        detail: uploadResult?.ok
+          ? `${uploadResult.supplier ?? "The supplier"} was matched and the invoice was imported.`
+          : uploadResult?.existingBatchId
+            ? "A duplicate invoice already exists in history and needs an explicit replace decision."
+            : "The importer will detect or create the supplier during intake.",
+        status: uploadResult?.ok
+          ? "complete"
+          : uploadResult?.existingBatchId
+            ? "attention"
+            : "pending",
+      },
+      {
+        label: "Line normalization",
+        detail: uploadResult?.ok
+          ? `${uploadResult.linesCreated ?? 0} line${uploadResult.linesCreated === 1 ? "" : "s"} were normalized into live AP costing.`
+          : "Created and skipped lines appear here right after a successful import.",
+        status: uploadResult?.ok ? "complete" : "pending",
+      },
+      {
+        label: "Duplicate protection",
+        detail: uploadResult?.existingBatchId
+          ? "Delete and re-import only if this file should supersede the existing invoice batch."
+          : uploadResult?.ok
+            ? "No duplicate invoice was detected during intake."
+            : "Duplicate checks run automatically during upload.",
+        status: uploadResult?.existingBatchId
+          ? "attention"
+          : uploadResult?.ok
+            ? "complete"
+            : "pending",
+      },
+    ],
+    [invoiceFile, uploadResult],
+  );
+  const previewSummaryCard = previewMeta ? (
+    <AdminSummaryCard
+      title="Invoice Summary"
+      rows={
+        previewSummary
+          ? [
+              {
+                label: "Tracked lines",
+                value: previewSummary.trackedLines.length,
+              },
+              { label: "Unmatched", value: previewSummary.unmatched.length },
+              {
+                label: "Imported",
+                value: formatPurchaseDate(
+                  previewBatch?.importedAt ?? previewMeta.importedAt,
+                ),
+              },
+            ]
+          : [
+              { label: "Saved lines", value: previewMeta._count.lines },
+              { label: "Supplier", value: previewMeta.supplier.name },
+            ]
+      }
+      footer={
+        previewSummary
+          ? {
+              label: "Tracked total",
+              value: formatAud(previewSummary.trackedTotal),
+            }
+          : { label: "Invoice total", value: formatAud(previewMeta.totalCost) }
+      }
+      className="max-w-none"
+    />
+  ) : null;
+  const previewTitle =
+    previewBatch?.supplier.name ??
+    previewMeta?.supplier.name ??
+    "Invoice preview";
+  const previewDescription = previewBatch
+    ? `${previewBatch.invoiceRef ? `${previewBatch.invoiceRef} · ` : ""}Invoice dated ${formatPurchaseDate(previewBatch.invoiceDate)} · imported ${formatPurchaseDate(previewBatch.importedAt)}.`
+    : previewMeta
+      ? `${previewMeta.invoiceRef ? `${previewMeta.invoiceRef} · ` : ""}Loading quick summary for ${previewMeta._count.lines} saved lines.`
+      : "Loading invoice summary.";
 
   return (
     <div className="flex flex-col gap-8">
-      <div className="flex flex-col gap-6">
-        <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-          <div className="flex max-w-2xl flex-col gap-2">
-            <h1 className="text-3xl font-bold tracking-tight text-foreground">Purchases</h1>
-            <p className="text-sm text-muted-foreground">Record supplier invoices in the same operating layer that drives ingredient costs. The normalization step translates pack-level buying into base-unit reality for the engine.</p>
-          </div>
-        </div>
+      <AdminPageHeader
+        eyebrow="Cost Intake"
+        title="Purchases"
+        description="Record supplier invoices in the same operating layer that drives ingredient costs. The normalization step translates pack-level buying into base-unit reality for the engine."
+        metrics={[
+          {
+            label: "Invoice Batches",
+            value: batches.length,
+            description: "saved purchase imports",
+            emphasis: "secondary",
+          },
+          {
+            label: "Suppliers",
+            value: suppliers.length,
+            description: "available to allocate",
+            emphasis: "secondary",
+          },
+          {
+            label: "Draft Lines",
+            value: lines.length,
+            description: "currently in this invoice",
+          },
+          {
+            label: "Draft Total",
+            value: formatAud(draftTotal),
+            description: "invoice amount being entered",
+            emphasis: "primary",
+          },
+        ]}
+      />
 
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          <MetricCard label="Invoice Batches" value={batches.length} description="saved purchase imports" />
-          <MetricCard label="Suppliers" value={suppliers.length} description="available to allocate" />
-          <MetricCard label="Draft Lines" value={lines.length} description="currently in this invoice" />
-          <MetricCard label="Draft Total" value={formatAud(draftTotal)} description="invoice amount being entered" />
-        </div>
-      </div>
-
-      <Card>
-        <CardHeader>
-          <div className="flex items-center gap-3">
-            <div className="flex size-9 items-center justify-center rounded-lg bg-primary/10 text-primary">
-              <FileJson className="size-5" />
-            </div>
-            <div>
-              <CardTitle className="text-base">Upload Invoice JSON</CardTitle>
-              <CardDescription className="text-xs">MarketMan / procurement system export</CardDescription>
-            </div>
-          </div>
-          <p className="text-sm text-muted-foreground">
-            Drop the invoice JSON from your procurement system. Ingredients are matched by name, the supplier is found or created automatically, and each line is normalized to base units.
-          </p>
-        </CardHeader>
-        <CardContent>
-          <div className="flex flex-col gap-4 sm:flex-row sm:items-start">
-            <div className="flex-1">
-              <div
-                role="button"
-                tabIndex={0}
-                aria-label="Upload invoice JSON file"
-                className={cn(
-                  "flex cursor-pointer flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed px-4 py-6 transition-colors",
-                  isDragging
-                    ? "border-primary/60 bg-primary/5"
-                    : invoiceFile
-                      ? "border-border bg-secondary/50"
-                      : "border-border/70 bg-secondary/30 hover:border-border hover:bg-secondary/50"
-                )}
-                onClick={() => invoiceFileInputRef.current?.click()}
-                onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") invoiceFileInputRef.current?.click(); }}
-                onDragOver={(e) => { e.preventDefault(); setIsDragging(true); }}
-                onDragLeave={() => setIsDragging(false)}
-                onDrop={(e) => { e.preventDefault(); setIsDragging(false); const f = e.dataTransfer.files[0]; if (f) { setInvoiceFile(f); setUploadResult(null); } }}
-              >
-                <UploadCloud className={cn("size-5", isDragging ? "text-primary" : "text-muted-foreground")} />
-                {invoiceFile ? (
-                  <p className="text-sm font-medium text-foreground">{invoiceFile.name}</p>
-                ) : (
-                  <p className="text-xs text-muted-foreground">Drop invoice <span className="font-mono">.json</span> or click to browse</p>
-                )}
-                <input
-                  ref={invoiceFileInputRef}
-                  type="file"
-                  accept=".json"
-                  className="hidden"
-                  onChange={(e) => { const f = e.target.files?.[0]; if (f) { setInvoiceFile(f); setUploadResult(null); } }}
-                />
+      <div className="grid gap-8 xl:grid-cols-[minmax(0,1.18fr)_minmax(20rem,0.82fr)]">
+        <Card className="rounded-[1.6rem] border-border/55 bg-card/42 shadow-none backdrop-blur-sm">
+          <CardHeader className="gap-3 px-6 py-6">
+            <div className="flex items-center gap-3">
+              <div className="flex size-10 items-center justify-center rounded-2xl bg-primary/10 text-primary">
+                <FileJson className="size-5" />
+              </div>
+              <div>
+                <CardTitle className="text-lg">Upload Invoice JSON</CardTitle>
+                <CardDescription className="text-sm">
+                  MarketMan / procurement system export
+                </CardDescription>
               </div>
             </div>
-            <div className="flex flex-col gap-3 sm:w-56">
-              <button
-                className="inline-flex h-9 w-full items-center justify-center gap-2 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90 disabled:pointer-events-none disabled:opacity-50"
-                onClick={handleInvoiceUpload}
-                disabled={!invoiceFile || uploading}
-              >
-                {uploading ? (
-                  <><Loader2 className="size-4 animate-spin" />Importing…</>
-                ) : (
-                  <><UploadCloud className="size-4" />Import Invoice</>
-                )}
-              </button>
-              {uploadResult && (
-                uploadResult.ok ? (
-                  <Alert>
-                    <CheckCircle2 className="size-4 text-green-500" />
-                    <AlertTitle>Invoice imported</AlertTitle>
-                    <AlertDescription className="text-xs space-y-1">
-                      <p>
-                        {uploadResult.supplier}{uploadResult.invoiceRef ? ` · ${uploadResult.invoiceRef}` : ""} ·{" "}
-                        {uploadResult.linesCreated} lines · {formatAud(uploadResult.totalCost ?? 0)}
-                      </p>
-                      {(uploadResult.linesSkipped ?? 0) > 0 && (
-                        <p className="text-muted-foreground">
-                          {uploadResult.linesSkipped} item{uploadResult.linesSkipped === 1 ? "" : "s"} skipped:{" "}
-                          {uploadResult.unmatchedItems?.map((u) => u.name).join(", ")}
-                        </p>
-                      )}
-                    </AlertDescription>
-                  </Alert>
-                ) : (
-                  <Alert variant="destructive">
-                    <AlertCircle className="size-4" />
-                    <AlertTitle>Import failed</AlertTitle>
-                    <AlertDescription className="text-xs">
-                      {uploadResult.error}
-                      {uploadResult.existingBatchId && (
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          className="mt-2 w-full"
-                          disabled={replacing}
-                          onClick={handleReplace}
-                        >
-                          {replacing ? (
-                            <><Loader2 className="size-3 animate-spin" />Replacing…</>
-                          ) : (
-                            "Delete existing & re-import"
-                          )}
-                        </Button>
-                      )}
-                    </AlertDescription>
-                  </Alert>
-                )
-              )}
-            </div>
-          </div>
-        </CardContent>
-      </Card>
-
-      <div className="grid gap-5 xl:grid-cols-[minmax(0,1.25fr)_minmax(20rem,0.75fr)]">
-        <Card>
-          <CardHeader>
-            <CardTitle>Create Purchase Batch</CardTitle>
-            <CardDescription>Add supplier, date and line items. The save step normalizes each purchase to the ingredient base unit and updates current AP pricing.</CardDescription>
+            <p className="max-w-2xl text-sm leading-6 text-muted-foreground">
+              Drop the invoice JSON from your procurement system. Ingredients
+              are matched by name, the supplier is found or created
+              automatically, and each line is normalized to base units.
+            </p>
           </CardHeader>
-          <CardContent>
-          <div className="flex flex-col gap-6">
-            <div className="grid gap-4 lg:grid-cols-3">
-              <div className="flex flex-col gap-1.5">
-                <Label htmlFor="purchase-supplier">Supplier</Label>
-                <Select value={supplierId || undefined} onValueChange={setSupplierId}>
-                  <SelectTrigger id="purchase-supplier">
-                    <SelectValue placeholder="Select supplier" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectGroup>
-                      {suppliers.map((supplier) => (
-                        <SelectItem key={supplier.id} value={supplier.id}>
-                          {supplier.name}
-                        </SelectItem>
-                      ))}
-                    </SelectGroup>
-                  </SelectContent>
-                </Select>
-              </div>
+          <CardContent className="flex flex-col gap-5 px-6 pb-6 pt-0">
+            <FileDropzone
+              file={invoiceFile}
+              onSelect={(file) => {
+                if (file) {
+                  setInvoiceFile(file);
+                  setUploadResult(null);
+                }
+              }}
+              accept=".json"
+              title="Drop invoice JSON"
+              hint="Click to browse or drag the procurement export here"
+              ariaLabel="Upload invoice JSON file"
+              className="px-5 py-7"
+            />
 
-              <div className="flex flex-col gap-1.5">
-                <Label htmlFor="purchase-date">Invoice date</Label>
-                <Input
-                  id="purchase-date"
-                  type="date"
-                  value={invoiceDate}
-                  onChange={(event) => setInvoiceDate(event.target.value)}
-                />
-              </div>
-
-              <div className="flex flex-col gap-1.5">
-                <Label htmlFor="purchase-ref">Invoice reference</Label>
-                <Input
-                  id="purchase-ref"
-                  placeholder="Optional"
-                  value={invoiceRef}
-                  onChange={(event) => setInvoiceRef(event.target.value)}
-                />
-              </div>
+            <div className="flex flex-col gap-1">
+              <p className="text-sm font-medium text-foreground">
+                What happens next
+              </p>
+              <p className="text-sm leading-6 text-muted-foreground">
+                Supplier identity, invoice lines and line totals are translated
+                into live AP evidence so ingredient costs update from real
+                purchase history instead of manual estimates.
+              </p>
             </div>
+          </CardContent>
+        </Card>
 
-            <div className="rounded-xl border border-border/70 bg-secondary/50 flex flex-col gap-4 px-4 py-4">
-              <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-                <div className="flex flex-col gap-1">
-                  <p className="text-sm font-semibold text-foreground">Invoice line items</p>
-                  <p className="text-sm leading-6 text-muted-foreground">
-                    Capture quantity, purchased unit and total line value exactly as they appear on
-                    the supplier invoice.
-                  </p>
-                </div>
+        <div className="flex flex-col gap-4 xl:sticky xl:top-24 xl:self-start">
+          <AdminReadinessCard
+            title="Import status"
+            description="Use this rail to confirm whether the procurement export is staged, safe to import and ready to update live AP costing."
+            rows={uploadRows}
+            checks={uploadChecks}
+            action={
+              uploadResult?.existingBatchId ? (
                 <Button
                   variant="outline"
-                  size="sm"
-                  onClick={() =>
-                    setLines([...lines, { ingredientId: "", quantityAP: 0, unit: "KG", totalCost: 0 }])
-                  }
+                  disabled={replacing}
+                  onClick={handleReplace}
+                  className="w-full"
                 >
-                  <Plus data-icon="inline-start" />
-                  Add Line
+                  {replacing ? (
+                    <>
+                      <Loader2
+                        data-icon="inline-start"
+                        className="animate-spin"
+                      />
+                      Replacing invoice
+                    </>
+                  ) : (
+                    "Delete existing & re-import"
+                  )}
                 </Button>
-              </div>
-
-              <div className="flex flex-col gap-3">
-                {lines.map((line, index) => (
-                  <div
-                    key={`${line.ingredientId}-${index}`}
-                    className="grid gap-3 rounded-[1.2rem] border border-border/70 bg-background/72 p-3 md:grid-cols-[minmax(0,1fr)_7rem_6rem_8rem_auto]"
-                  >
-                    <Select
-                      value={line.ingredientId || undefined}
-                      onValueChange={(value) => updateLine(index, "ingredientId", value)}
-                    >
-                      <SelectTrigger>
-                        <SelectValue placeholder="Select ingredient" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectGroup>
-                          {ingredients.map((ingredient) => (
-                            <SelectItem key={ingredient.id} value={ingredient.id}>
-                              {ingredient.name}
-                            </SelectItem>
-                          ))}
-                        </SelectGroup>
-                      </SelectContent>
-                    </Select>
-
-                    <Input
-                      type="number"
-                      inputMode="decimal"
-                      step="0.01"
-                      min={0}
-                      placeholder="Qty"
-                      value={line.quantityAP}
-                      onChange={(event) =>
-                        updateLine(index, "quantityAP", Number(event.target.value))
-                      }
-                    />
-
-                    <Select value={line.unit} onValueChange={(value) => updateLine(index, "unit", value)}>
-                      <SelectTrigger>
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectGroup>
-                          {UNITS.map((unit) => (
-                            <SelectItem key={unit} value={unit}>
-                              {unit}
-                            </SelectItem>
-                          ))}
-                        </SelectGroup>
-                      </SelectContent>
-                    </Select>
-
-                    <Input
-                      type="number"
-                      inputMode="decimal"
-                      step="0.01"
-                      min={0}
-                      placeholder="Total AUD"
-                      value={line.totalCost}
-                      onChange={(event) =>
-                        updateLine(index, "totalCost", Number(event.target.value))
-                      }
-                    />
-
-                    <Button
-                      variant="ghost"
-                      size="icon-sm"
-                      className="justify-self-end self-center"
-                      onClick={() => setLines(lines.filter((_, itemIndex) => itemIndex !== index))}
-                      disabled={lines.length === 1}
-                      aria-label={`Remove purchase line ${index + 1}`}
-                    >
-                      <Trash2 />
-                    </Button>
-                  </div>
-                ))}
-              </div>
-            </div>
-
-            <Button onClick={handleSubmit} disabled={saving} className="w-full sm:w-auto">
-              {saving ? (
-                <>
-                  <Loader2 data-icon="inline-start" className="animate-spin" />
-                  Saving Invoice
-                </>
               ) : (
-                "Create Invoice Batch"
-              )}
-            </Button>
-          </div>
-          </CardContent>
-        </Card>
+                <Button
+                  onClick={handleInvoiceUpload}
+                  disabled={!invoiceFile || uploading}
+                  className="w-full"
+                >
+                  {uploading ? (
+                    <>
+                      <Loader2
+                        data-icon="inline-start"
+                        className="animate-spin"
+                      />
+                      Importing invoice
+                    </>
+                  ) : (
+                    <>
+                      <UploadCloud data-icon="inline-start" />
+                      Import invoice
+                    </>
+                  )}
+                </Button>
+              )
+            }
+          />
 
-        <Card>
-          <CardHeader>
-            <CardTitle>What Happens On Save</CardTitle>
-            <CardDescription>The API converts invoice lines into comparable ingredient costs so downstream recipe and report math stays coherent.</CardDescription>
-          </CardHeader>
-          <CardContent>
-          <div className="flex flex-col gap-4">
-            {result ? (
-              <Alert variant={result.ok ? "default" : "destructive"}>
-                {result.ok ? <CheckCircle2 className="h-4 w-4 text-green-500" /> : <AlertCircle className="h-4 w-4" />}
-                <AlertTitle>{result.ok ? "Invoice batch saved" : "Invoice batch failed"}</AlertTitle>
-                <AlertDescription>{result.message}</AlertDescription>
-              </Alert>
-            ) : (
-              <Alert>
-                <TrendingUp className="h-4 w-4 text-primary" />
-                <AlertTitle>Normalization pipeline</AlertTitle>
-                <AlertDescription>Each line is converted into base quantity and base unit cost, then current ingredient AP pricing is refreshed from that latest purchase evidence.</AlertDescription>
-              </Alert>
-            )}
+          {uploadResult && !uploadResult.ok ? (
+            <Alert
+              variant="destructive"
+              className="rounded-[1.35rem] border-destructive/35 bg-destructive/6 shadow-none"
+            >
+              <AlertCircle className="size-4" />
+              <AlertTitle>Import failed</AlertTitle>
+              <AlertDescription className="text-sm leading-6">
+                {uploadResult.error}
+              </AlertDescription>
+            </Alert>
+          ) : null}
 
-            <div className="grid gap-3">
-              <div className="rounded-xl border border-border/70 bg-secondary/50 px-4 py-4">
-                <p className="text-[0.65rem] font-semibold uppercase tracking-[0.12em] text-muted-foreground">Base Quantity</p>
-                <p className="mt-1 text-xl font-semibold tracking-[-0.03em] text-foreground">Normalized</p>
-                <p className="text-xs text-muted-foreground">invoice pack units converted to ingredient base units</p>
+          {uploadResult?.ok && (uploadResult.linesSkipped ?? 0) > 0 ? (
+            <Collapsible
+              key={
+                uploadResult.existingBatchId ??
+                uploadResult.invoiceRef ??
+                String(uploadResult.linesSkipped)
+              }
+              defaultOpen={false}
+              className="rounded-[1.35rem] border border-(--tone-warning-border) bg-(--tone-warning-bg)"
+            >
+              <div className="flex items-start justify-between gap-3 px-5 py-4">
+                <div className="flex min-w-0 flex-col gap-1">
+                  <p className="text-sm font-semibold text-(--tone-warning-foreground)">
+                    {uploadResult.linesSkipped} skipped item
+                    {uploadResult.linesSkipped === 1 ? "" : "s"}
+                  </p>
+                  <p className="text-sm leading-6 text-(--tone-warning-foreground)/80">
+                    Review the unmatched invoice names before relying on the
+                    imported batch.
+                  </p>
+                </div>
+                <CollapsibleTrigger asChild>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="text-(--tone-warning-foreground)"
+                  >
+                    Show items
+                    <ChevronsUpDown data-icon="inline-end" />
+                  </Button>
+                </CollapsibleTrigger>
               </div>
-              <div className="rounded-xl border border-border/70 bg-secondary/50 px-4 py-4">
-                <p className="text-[0.65rem] font-semibold uppercase tracking-[0.12em] text-muted-foreground">Current Price AP</p>
-                <p className="mt-1 text-xl font-semibold tracking-[-0.03em] text-foreground">Refreshed</p>
-                <p className="text-xs text-muted-foreground">latest purchase cost becomes the live costing baseline</p>
-              </div>
-            </div>
-          </div>
-          </CardContent>
-        </Card>
+              <CollapsibleContent>
+                <Separator className="bg-(--tone-warning-border)" />
+                <div className="flex flex-wrap gap-2 px-5 py-4">
+                  {uploadResult.unmatchedItems?.map((item) => (
+                    <Badge
+                      key={`${item.name}-${item.reason}`}
+                      variant="outline"
+                      className="text-xs"
+                    >
+                      {item.name}
+                    </Badge>
+                  ))}
+                </div>
+              </CollapsibleContent>
+            </Collapsible>
+          ) : (
+            <AdminRailNote
+              icon={<TrendingUp className="size-4" />}
+              title={
+                uploadResult?.ok
+                  ? "AP evidence refreshed"
+                  : "Procurement intake guidance"
+              }
+              description={
+                uploadResult?.ok
+                  ? "A clean invoice import gives the costing engine fresher supplier evidence before manual edits or weekly reporting."
+                  : "Use procurement JSON when possible. It keeps supplier naming, invoice totals and unmatched lines more consistent than manual entry."
+              }
+            />
+          )}
+        </div>
       </div>
 
-      <Card>
-        <CardHeader>
-          <CardTitle>Purchase History</CardTitle>
-          <CardDescription>Click any row to view full invoice details.</CardDescription>
-          <CardDescription>Check which invoices have already been imported and confirm supplier attribution before running weekly reports.</CardDescription>
-        </CardHeader>
-        <CardContent>
-        {!loading && batches.length > 0 && (
-          <TableToolbar
-            searchPlaceholder="Filter by supplier or reference..."
-            searchValue={search}
-            onSearch={(term) => {
-              setSearch(term);
-              batchesPagination.resetPage();
-            }}
-            count={filteredBatches.length}
+      <div className="grid gap-8 xl:grid-cols-[minmax(0,1.34fr)_minmax(21rem,0.66fr)]">
+        <Card className="rounded-[1.6rem] border-border/55 bg-card/42 shadow-none backdrop-blur-sm">
+          <CardHeader className="gap-3 px-6 py-6">
+            <div className="flex items-center gap-3">
+              <div className="flex size-10 items-center justify-center rounded-2xl bg-primary/10 text-primary">
+                <Receipt className="size-5" />
+              </div>
+              <div>
+                <CardTitle className="text-lg">Manual invoice intake</CardTitle>
+                <CardDescription className="text-sm">
+                  Capture supplier evidence and refresh live AP pricing
+                </CardDescription>
+              </div>
+            </div>
+            <p className="max-w-3xl text-sm leading-6 text-muted-foreground">
+              Record the invoice exactly as received. On save, each line is
+              converted into base-unit cost and the latest supplier evidence
+              refreshes live AP pricing across the model.
+            </p>
+          </CardHeader>
+          <CardContent className="px-6 pb-6 pt-0">
+            <div className="flex flex-col gap-8">
+              <div className="shell-card-muted px-5 py-5 sm:px-6 sm:py-6">
+                <div className="grid gap-6 xl:grid-cols-[minmax(0,1.2fr)_minmax(16rem,0.8fr)] xl:items-start">
+                  <div className="flex flex-col gap-5">
+                    <div className="flex flex-col gap-1.5">
+                      <p className="eyebrow">Invoice header</p>
+                      <p className="text-[1.15rem] font-semibold tracking-[-0.03em] text-foreground">
+                        Lock the evidence first
+                      </p>
+                      <p className="text-sm leading-6 text-muted-foreground">
+                        Supplier, invoice date and reference define the audit
+                        trail before any line is normalized into live AP.
+                      </p>
+                    </div>
+
+                    <div className="grid gap-4 lg:grid-cols-3">
+                      <div className="flex flex-col gap-1.5">
+                        <Label htmlFor="purchase-supplier">Supplier</Label>
+                        <Select
+                          value={supplierId || undefined}
+                          onValueChange={setSupplierId}
+                        >
+                          <SelectTrigger id="purchase-supplier">
+                            <SelectValue placeholder="Select supplier" />
+                          </SelectTrigger>
+                          <SelectContent>
+                            <SelectGroup>
+                              {suppliers.map((supplier) => (
+                                <SelectItem
+                                  key={supplier.id}
+                                  value={supplier.id}
+                                >
+                                  {supplier.name}
+                                </SelectItem>
+                              ))}
+                            </SelectGroup>
+                          </SelectContent>
+                        </Select>
+                      </div>
+
+                      <div className="flex flex-col gap-1.5">
+                        <Label htmlFor="purchase-date">Invoice date</Label>
+                        <Input
+                          id="purchase-date"
+                          type="date"
+                          value={invoiceDate}
+                          onChange={(event) =>
+                            setInvoiceDate(event.target.value)
+                          }
+                        />
+                      </div>
+
+                      <div className="flex flex-col gap-1.5">
+                        <Label htmlFor="purchase-ref">Invoice reference</Label>
+                        <Input
+                          id="purchase-ref"
+                          placeholder="Optional"
+                          value={invoiceRef}
+                          onChange={(event) =>
+                            setInvoiceRef(event.target.value)
+                          }
+                        />
+                      </div>
+                    </div>
+                  </div>
+
+                  <AdminSummaryCard
+                    title="Invoice snapshot"
+                    rows={[
+                      {
+                        label: "Supplier",
+                        value: selectedSupplierName,
+                        emphasis: "secondary",
+                        valueClassName: !supplierId
+                          ? "text-muted-foreground"
+                          : undefined,
+                      },
+                      {
+                        label: "Invoice date",
+                        value: formattedDraftInvoiceDate,
+                        emphasis: "secondary",
+                        valueClassName: !invoiceDate
+                          ? "text-muted-foreground"
+                          : undefined,
+                      },
+                      {
+                        label: "Reference",
+                        value: invoiceRef || "Optional",
+                        emphasis: "secondary",
+                        valueClassName: missingReference
+                          ? "text-muted-foreground"
+                          : undefined,
+                      },
+                    ]}
+                    footer={{
+                      label: "Draft total",
+                      value: formatAud(draftTotal),
+                      emphasis: "primary",
+                    }}
+                    className="max-w-none bg-background/18"
+                  />
+                </div>
+              </div>
+
+              <div className="flex flex-col gap-5">
+                <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+                  <div className="flex flex-col gap-1.5">
+                    <p className="eyebrow">Invoice lines</p>
+                    <p className="text-[1.15rem] font-semibold tracking-[-0.03em] text-foreground">
+                      Capture the invoice line by line
+                    </p>
+                    <p className="max-w-2xl text-sm leading-6 text-muted-foreground">
+                      Match the ingredient, confirm the purchased unit and enter
+                      the total line value exactly as shown on the supplier
+                      invoice. The engine handles the base-unit conversion on
+                      save.
+                    </p>
+                  </div>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() =>
+                      setLines([
+                        ...lines,
+                        {
+                          ingredientId: "",
+                          quantityAP: 0,
+                          unit: "KG",
+                          totalCost: 0,
+                        },
+                      ])
+                    }
+                  >
+                    <Plus data-icon="inline-start" />
+                    Add Line
+                  </Button>
+                </div>
+
+                <div className="metric-strip lg:grid-cols-3">
+                  <div className="metric-tile">
+                    <p className="metric-label">Ready lines</p>
+                    <p className="metric-value">{completeManualLines}</p>
+                    <p className="metric-meta">
+                      captured cleanly and ready to normalize
+                    </p>
+                  </div>
+                  <div className="metric-tile metric-tile-secondary">
+                    <p className="metric-label">Needs attention</p>
+                    <p className="metric-value">{incompleteManualLines}</p>
+                    <p className="metric-meta">
+                      rows still missing ingredient, quantity or line value
+                    </p>
+                  </div>
+                  <div className="metric-tile metric-tile-primary">
+                    <p className="metric-label">Draft total</p>
+                    <p className="metric-value">{formatAud(draftTotal)}</p>
+                    <p className="metric-meta">
+                      running invoice total before normalization
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex flex-col gap-4">
+                  {lines.map((line, index) => {
+                    const diagnostic = manualLineDiagnostics[index] ?? {
+                      index,
+                      isComplete: false,
+                      issues: [
+                        "Select ingredient",
+                        "Enter quantity",
+                        "Enter total cost",
+                      ],
+                      ingredientName: null,
+                      ingredientUnit: null,
+                    };
+
+                    return (
+                      <ManualPurchaseLineEditor
+                        key={`${index}-${line.ingredientId}-${line.unit}`}
+                        index={index}
+                        line={line}
+                        diagnostic={diagnostic}
+                        ingredientOptions={ingredientOptions}
+                        canRemove={lines.length > 1}
+                        onUpdateLine={updateLine}
+                        onRemove={(lineIndex) =>
+                          setLines((current) =>
+                            current.filter(
+                              (_, itemIndex) => itemIndex !== lineIndex,
+                            ),
+                          )
+                        }
+                      />
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+
+        <div className="flex flex-col gap-4 xl:sticky xl:top-24 xl:self-start">
+          <AdminReadinessCard
+            title="Normalization checkpoint"
+            description="Use this rail for the final audit before the invoice updates live AP costing."
+            rows={[
+              {
+                label: "Supplier",
+                value: selectedSupplierName,
+                emphasis: "secondary",
+                valueClassName: supplierId
+                  ? "text-foreground"
+                  : "text-muted-foreground",
+              },
+              {
+                label: "Invoice date",
+                value: formattedDraftInvoiceDate,
+                emphasis: "secondary",
+                valueClassName: invoiceDate
+                  ? "text-foreground"
+                  : "text-muted-foreground",
+              },
+              {
+                label: "Ready lines",
+                value: completeManualLines,
+              },
+              {
+                label: "Draft total",
+                value: formatAud(draftTotal),
+                emphasis: "primary",
+              },
+            ]}
+            checks={readinessChecks}
+            action={
+              <Button
+                onClick={handleSubmit}
+                disabled={saving || !manualEntryReady}
+                className="w-full"
+              >
+                {saving ? (
+                  <>
+                    <Loader2
+                      data-icon="inline-start"
+                      className="animate-spin"
+                    />
+                    Saving invoice
+                  </>
+                ) : (
+                  "Save and normalize batch"
+                )}
+              </Button>
+            }
           />
-        )}
-        {loading ? (
-          <TableSkeleton columns={7} />
-        ) : batches.length === 0 ? (
-          <div className="py-8">
-            <Empty>
-              <EmptyHeader>
-                <EmptyMedia variant="icon"><Receipt /></EmptyMedia>
-                <EmptyTitle>No purchase batches yet</EmptyTitle>
-                <EmptyDescription>Imported invoices will appear here with supplier, reference and line count once the first batch is saved.</EmptyDescription>
-              </EmptyHeader>
-            </Empty>
-          </div>
-        ) : filteredBatches.length === 0 ? (
-          <div className="py-8 text-center text-sm text-muted-foreground">
-            No batches match your filter.
-          </div>
-        ) : (
-          <div className="rounded-md border">
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <SortableTableHead column="invoiceDate" label="Invoice Date" sort={sort} onSort={toggleSort}>
-                    Invoice Date
-                  </SortableTableHead>
-                  <SortableTableHead column="supplier" label="Supplier" sort={sort} onSort={toggleSort}>
-                    Supplier
-                  </SortableTableHead>
-                  <SortableTableHead column="reference" label="Reference" sort={sort} onSort={toggleSort}>
-                    Reference
-                  </SortableTableHead>
-                  <SortableTableHead column="lines" label="Lines" sort={sort} onSort={toggleSort}>
-                    Lines
-                  </SortableTableHead>
-                  <SortableTableHead
-                    column="total"
-                    label="Total"
-                    sort={sort}
-                    onSort={toggleSort}
-                    align="right"
+
+          {result ? (
+            <Alert
+              variant={result.ok ? "default" : "destructive"}
+              className={
+                result.ok
+                  ? "rounded-[1.35rem] border-border/55 bg-card/42 shadow-none"
+                  : "rounded-[1.35rem] border-destructive/35 bg-destructive/6 shadow-none"
+              }
+            >
+              {result.ok ? (
+                <CheckCircle2 className="h-4 w-4 text-(--tone-success-foreground)" />
+              ) : (
+                <AlertCircle className="h-4 w-4" />
+              )}
+              <AlertTitle>
+                {result.ok ? "Invoice batch saved" : "Invoice batch failed"}
+              </AlertTitle>
+              <AlertDescription className="text-sm leading-6">
+                {result.message}
+              </AlertDescription>
+            </Alert>
+          ) : (
+            <AdminRailNote
+              icon={<TrendingUp className="size-4" />}
+              title="How normalization works"
+              description="Each line is converted into base quantity and base-unit cost, then the latest supplier evidence refreshes current ingredient AP pricing."
+            />
+          )}
+        </div>
+      </div>
+
+      <Card className="rounded-[1.6rem] border-border/55 bg-card/42 shadow-none backdrop-blur-sm">
+        <CardHeader className="gap-3 px-6 py-6">
+          <CardTitle className="text-lg">Invoice history</CardTitle>
+          <CardDescription className="max-w-3xl text-sm leading-6">
+            Review recorded invoices, confirm supplier attribution and use the
+            quick preview before opening the full detail.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="px-6 pb-6 pt-0">
+          {!loading && batches.length > 0 && (
+            <TableToolbar
+              title="Saved invoices"
+              searchPlaceholder="Filter by supplier or reference..."
+              searchValue={search}
+              onSearch={(term) => updateViewParams({ q: term })}
+              count={filteredBatches.length}
+              filters={
+                <AdminSavedViews
+                  label="Saved views"
+                  value={view}
+                  onValueChange={(value) => updateViewParams({ view: value })}
+                  options={viewOptions}
+                />
+              }
+            />
+          )}
+          {loading ? (
+            <TableSkeleton columns={7} />
+          ) : batches.length === 0 ? (
+            <div className="py-8">
+              <Empty>
+                <EmptyHeader>
+                  <EmptyMedia variant="icon">
+                    <Receipt />
+                  </EmptyMedia>
+                  <EmptyTitle>No purchase batches yet</EmptyTitle>
+                  <EmptyDescription>
+                    Imported invoices will appear here with supplier, reference
+                    and line count once the first batch is saved.
+                  </EmptyDescription>
+                </EmptyHeader>
+              </Empty>
+            </div>
+          ) : filteredBatches.length === 0 ? (
+            <div className="py-8">
+              <AdminEmptyState
+                icon={<Receipt />}
+                title="No batches match your filter"
+                description="Try another supplier or invoice reference."
+                action={
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => updateViewParams({ q: "", view: "all" })}
                   >
-                    Total
-                  </SortableTableHead>
-                  <SortableTableHead column="importedAt" label="Imported At" sort={sort} onSort={toggleSort}>
-                    Imported At
-                  </SortableTableHead>
-                  <TableHead className="w-10" />
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {batchesPagination.pageItems.map((batch) => (
-                  <TableRow
-                    key={batch.id}
-                    className="cursor-pointer"
-                    tabIndex={0}
-                    role="link"
-                    onClick={() => router.push(`/admin/purchases/${batch.id}`)}
-                    onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); router.push(`/admin/purchases/${batch.id}`); } }}
-                  >
-                    <TableCell className="font-medium tabular-nums">
-                      {new Date(batch.invoiceDate).toLocaleDateString()}
-                    </TableCell>
-                    <TableCell>{batch.supplier.name}</TableCell>
-                    <TableCell>
-                      {batch.invoiceRef ? (
-                        <Badge variant="outline" className="font-mono">
-                          {batch.invoiceRef}
-                        </Badge>
-                      ) : (
-                        <span className="text-muted-foreground">Not provided</span>
-                      )}
-                    </TableCell>
-                    <TableCell className="tabular-nums">{batch._count.lines}</TableCell>
-                    <TableCell className="text-right tabular-nums font-medium">
-                      {formatAud(batch.totalCost)}
-                    </TableCell>
-                    <TableCell className="text-muted-foreground">
-                      {new Date(batch.importedAt).toLocaleDateString()}
-                    </TableCell>
-                    <TableCell onClick={(e) => e.stopPropagation()}>
-                      {deleteConfirm === batch.id ? (
-                        <div className="flex items-center justify-end gap-1.5">
-                          <span className="text-xs text-muted-foreground whitespace-nowrap">Delete?</span>
-                          <Button
-                            variant="destructive"
-                            size="sm"
-                            onClick={() => { void handleDelete(batch.id); setDeleteConfirm(null); }}
-                            disabled={deleting === batch.id}
-                          >
-                            {deleting === batch.id ? <Loader2 className="size-3 animate-spin" /> : "Confirm"}
-                          </Button>
+                    Clear filters
+                  </Button>
+                }
+                className="border-0 bg-transparent py-2"
+              />
+            </div>
+          ) : (
+            <div className="table-shell-muted">
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <SortableTableHead
+                      column="invoiceDate"
+                      label="Invoice Date"
+                      sort={sort}
+                      onSort={toggleSort}
+                    >
+                      Invoice Date
+                    </SortableTableHead>
+                    <SortableTableHead
+                      column="supplier"
+                      label="Supplier"
+                      sort={sort}
+                      onSort={toggleSort}
+                      className="hidden md:table-cell"
+                    >
+                      Supplier
+                    </SortableTableHead>
+                    <SortableTableHead
+                      column="reference"
+                      label="Reference"
+                      sort={sort}
+                      onSort={toggleSort}
+                      className="hidden md:table-cell"
+                    >
+                      Reference
+                    </SortableTableHead>
+                    <SortableTableHead
+                      column="lines"
+                      label="Lines"
+                      sort={sort}
+                      onSort={toggleSort}
+                      className="hidden md:table-cell"
+                    >
+                      Lines
+                    </SortableTableHead>
+                    <SortableTableHead
+                      column="total"
+                      label="Total"
+                      sort={sort}
+                      onSort={toggleSort}
+                      align="right"
+                    >
+                      Total
+                    </SortableTableHead>
+                    <SortableTableHead
+                      column="importedAt"
+                      label="Imported At"
+                      sort={sort}
+                      onSort={toggleSort}
+                      className="hidden lg:table-cell"
+                    >
+                      Imported At
+                    </SortableTableHead>
+                    <TableHead className="w-24" />
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {batchesPagination.pageItems.map((batch) => (
+                    <TableRow
+                      key={batch.id}
+                      className="cursor-pointer"
+                      tabIndex={0}
+                      role="link"
+                      onClick={() =>
+                        router.push(`/admin/purchases/${batch.id}`)
+                      }
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" || e.key === " ") {
+                          e.preventDefault();
+                          router.push(`/admin/purchases/${batch.id}`);
+                        }
+                      }}
+                    >
+                      <TableCell className="font-medium tabular-nums">
+                        <div className="flex flex-col gap-1">
+                          <span>{formatPurchaseDate(batch.invoiceDate)}</span>
+                          <div className="flex flex-col gap-0.5 text-xs text-muted-foreground md:hidden">
+                            <span>{batch.supplier.name}</span>
+                            <span>{batch._count.lines} lines</span>
+                          </div>
+                          <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground md:hidden">
+                            {batch.invoiceRef ? (
+                              <Badge
+                                variant="outline"
+                                className="font-mono text-[0.65rem]"
+                              >
+                                {batch.invoiceRef}
+                              </Badge>
+                            ) : (
+                              <span>Reference not provided</span>
+                            )}
+                            <span>
+                              Imported {formatPurchaseDate(batch.importedAt)}
+                            </span>
+                          </div>
+                        </div>
+                      </TableCell>
+                      <TableCell className="hidden md:table-cell">
+                        {batch.supplier.name}
+                      </TableCell>
+                      <TableCell className="hidden md:table-cell">
+                        {batch.invoiceRef ? (
+                          <Badge variant="outline" className="font-mono">
+                            {batch.invoiceRef}
+                          </Badge>
+                        ) : (
+                          <span className="text-muted-foreground">
+                            Not provided
+                          </span>
+                        )}
+                      </TableCell>
+                      <TableCell className="hidden tabular-nums md:table-cell">
+                        {batch._count.lines}
+                      </TableCell>
+                      <TableCell className="text-right tabular-nums font-medium">
+                        {formatAud(batch.totalCost)}
+                      </TableCell>
+                      <TableCell className="hidden text-muted-foreground lg:table-cell">
+                        {formatPurchaseDate(batch.importedAt)}
+                      </TableCell>
+                      <TableCell onClick={(e) => e.stopPropagation()}>
+                        <div className="flex items-center justify-end gap-1">
                           <Button
                             variant="ghost"
-                            size="sm"
-                            onClick={() => setDeleteConfirm(null)}
-                            disabled={deleting === batch.id}
+                            size="icon-sm"
+                            className="text-muted-foreground hover:text-foreground"
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              openPreview(batch.id);
+                            }}
+                            aria-label={`Preview invoice ${batch.invoiceRef ?? batch.supplier.name}`}
                           >
-                            Cancel
+                            <Eye />
                           </Button>
+                          <AlertDialog>
+                            <AlertDialogTrigger asChild>
+                              <Button
+                                variant="ghost"
+                                size="icon-sm"
+                                className="text-muted-foreground hover:text-destructive"
+                                disabled={deleting === batch.id}
+                                onClick={(event) => event.stopPropagation()}
+                                aria-label={`Delete batch ${batch.id.slice(0, 8)}`}
+                              >
+                                {deleting === batch.id ? (
+                                  <Loader2 className="animate-spin" />
+                                ) : (
+                                  <Trash2 />
+                                )}
+                              </Button>
+                            </AlertDialogTrigger>
+                            <AlertDialogContent>
+                              <AlertDialogHeader>
+                                <AlertDialogTitle>
+                                  Delete purchase batch?
+                                </AlertDialogTitle>
+                                <AlertDialogDescription>
+                                  This removes the invoice for{" "}
+                                  {batch.supplier.name}
+                                  {batch.invoiceRef
+                                    ? ` (${batch.invoiceRef})`
+                                    : ""}{" "}
+                                  and all normalized lines created from it.
+                                </AlertDialogDescription>
+                              </AlertDialogHeader>
+                              <AlertDialogFooter>
+                                <AlertDialogCancel>Cancel</AlertDialogCancel>
+                                <AlertDialogAction
+                                  className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+                                  onClick={() => {
+                                    void handleDelete(batch.id);
+                                  }}
+                                  disabled={deleting === batch.id}
+                                >
+                                  {deleting === batch.id ? (
+                                    <Loader2
+                                      data-icon="inline-start"
+                                      className="animate-spin"
+                                    />
+                                  ) : null}
+                                  Delete batch
+                                </AlertDialogAction>
+                              </AlertDialogFooter>
+                            </AlertDialogContent>
+                          </AlertDialog>
                         </div>
-                      ) : (
-                        <Button
-                          variant="ghost"
-                          size="icon-sm"
-                          className="text-muted-foreground hover:text-destructive"
-                          disabled={deleting === batch.id}
-                          onClick={() => setDeleteConfirm(batch.id)}
-                          aria-label={`Delete batch ${batch.id.slice(0, 8)}`}
-                        >
-                          {deleting === batch.id ? (
-                            <Loader2 className="size-4 animate-spin" />
-                          ) : (
-                            <Trash2 className="size-4" />
-                          )}
-                        </Button>
-                      )}
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-            <TablePagination pagination={batchesPagination} />
-          </div>
-        )}
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+              <TablePagination pagination={batchesPagination} />
+            </div>
+          )}
         </CardContent>
       </Card>
+
+      <AdminHistoryPreviewDialog
+        open={previewBatchId !== null}
+        onOpenChange={handlePreviewChange}
+        title={previewTitle}
+        description={previewDescription}
+        badge={
+          previewMeta?.invoiceRef || previewBatch?.invoiceRef ? (
+            <Badge variant="outline" className="font-mono">
+              {previewBatch?.invoiceRef ?? previewMeta?.invoiceRef}
+            </Badge>
+          ) : (
+            <Badge variant="outline">No reference</Badge>
+          )
+        }
+        summary={previewSummaryCard}
+        loading={previewLoading}
+        error={previewError}
+        footer={
+          previewBatchId ? (
+            <>
+              <Button
+                variant="outline"
+                onClick={() => handlePreviewChange(false)}
+              >
+                Close
+              </Button>
+              <Button
+                onClick={() => {
+                  const targetId = previewBatchId;
+                  if (!targetId) return;
+                  handlePreviewChange(false);
+                  router.push(`/admin/purchases/${targetId}`);
+                }}
+              >
+                Open full invoice
+                <ArrowUpRight data-icon="inline-end" />
+              </Button>
+            </>
+          ) : null
+        }
+      >
+        {previewSummary?.topCostLines.length ? (
+          <div className="flex flex-col gap-4">
+            <Card className="rounded-[1.6rem] border-border/55 bg-card/42 shadow-none">
+              <CardHeader>
+                <CardTitle className="text-base">Highest-Cost Lines</CardTitle>
+                <CardDescription>
+                  Quick read of the invoice lines driving the biggest cost
+                  impact.
+                </CardDescription>
+              </CardHeader>
+              <CardContent>
+                <div className="table-shell-muted">
+                  <Table>
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead>Ingredient</TableHead>
+                        <TableHead className="text-right">Qty</TableHead>
+                        <TableHead className="text-right">Total</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {previewSummary.topCostLines.map((line) => (
+                        <TableRow key={line.id}>
+                          <TableCell className="font-medium">
+                            {line.name}
+                          </TableCell>
+                          <TableCell className="text-right tabular-nums">
+                            {line.quantity} {line.unit}
+                          </TableCell>
+                          <TableCell className="text-right tabular-nums font-semibold">
+                            {formatAud(line.totalCost)}
+                          </TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                </div>
+              </CardContent>
+            </Card>
+
+            {previewSummary.unmatched.length > 0 ? (
+              <Card className="rounded-[1.6rem] border-border/55 bg-card/42 shadow-none">
+                <CardHeader>
+                  <CardTitle className="text-base">Needs Follow-Up</CardTitle>
+                  <CardDescription>
+                    These invoice names were not matched during import and
+                    should be reviewed before relying on the batch.
+                  </CardDescription>
+                </CardHeader>
+                <CardContent className="flex flex-wrap gap-2">
+                  {previewSummary.unmatched.slice(0, 6).map((item) => (
+                    <Badge
+                      key={`${item.name}-${item.reason}`}
+                      variant="outline"
+                      className="text-xs"
+                    >
+                      {item.name}
+                    </Badge>
+                  ))}
+                </CardContent>
+              </Card>
+            ) : null}
+          </div>
+        ) : (
+          <Empty>
+            <EmptyHeader>
+              <EmptyMedia variant="icon">
+                <Receipt />
+              </EmptyMedia>
+              <EmptyTitle>No tracked lines in this invoice</EmptyTitle>
+              <EmptyDescription>
+                The batch exists, but there are no normalized purchase lines
+                available for preview.
+              </EmptyDescription>
+            </EmptyHeader>
+          </Empty>
+        )}
+      </AdminHistoryPreviewDialog>
     </div>
+  );
+}
+
+export default function PurchasesPage() {
+  return (
+    <Suspense fallback={<TableSkeleton columns={7} />}>
+      <PurchasesPageContent />
+    </Suspense>
   );
 }

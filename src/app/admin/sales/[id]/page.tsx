@@ -1,10 +1,14 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { useParams, useRouter } from "next/navigation";
-import { ArrowLeft } from "lucide-react";
+import { useParams } from "next/navigation";
+import { Search } from "lucide-react";
 import { useSession } from "@/lib/auth-client";
 import { formatAud } from "@/lib/format";
+import { BackLink } from "@/components/admin/back-link";
+import { AdminDetailHeader } from "@/components/admin/detail-header";
+import { AdminEmptyState } from "@/components/admin/empty-state";
+import { AdminSummaryCard } from "@/components/admin/summary-card";
 import { SortableTableHead, useTableSort } from "@/components/admin/sortable-table-head";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
@@ -42,7 +46,6 @@ type SalesDetailSortKey = "date" | "item" | "posCode" | "qty" | "revenue";
 
 export default function SalesDetailPage() {
   const { id } = useParams<{ id: string }>();
-  const router = useRouter();
   const session = useSession();
   const [batch, setBatch] = useState<SalesBatchDetail | null>(null);
   const [loading, setLoading] = useState(true);
@@ -122,14 +125,13 @@ export default function SalesDetailPage() {
   if (notFound || !batch) {
     return (
       <div className="flex flex-col gap-4">
-        <button
-          onClick={() => router.push("/admin/sales")}
-          className="flex w-fit items-center gap-1.5 text-sm text-muted-foreground transition-colors hover:text-foreground"
-        >
-          <ArrowLeft className="size-4" />
-          Sales
-        </button>
-        <p className="text-sm text-muted-foreground">Sales batch not found.</p>
+        <BackLink href="/admin/sales" label="Sales" />
+        <AdminEmptyState
+          icon={<Search />}
+          title="Sales batch not found"
+          description="This sales upload no longer exists or is not available for the current restaurant."
+          className="py-10"
+        />
       </div>
     );
   }
@@ -140,35 +142,29 @@ export default function SalesDetailPage() {
 
   return (
     <div className="flex flex-col gap-6">
-      <button
-        onClick={() => router.push("/admin/sales")}
-        className="flex w-fit items-center gap-1.5 text-sm text-muted-foreground transition-colors hover:text-foreground"
-      >
-        <ArrowLeft className="size-4" />
-        Sales
-      </button>
-
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-        <div className="flex flex-col gap-1">
-          <div className="flex items-center gap-3">
-            <h1 className="text-2xl font-bold tracking-tight text-foreground">
-              {weekStart === weekEnd ? weekStart : `${weekStart} – ${weekEnd}`}
-            </h1>
-            <Badge variant="outline" className="font-mono uppercase">{batch.source}</Badge>
-          </div>
+      <AdminDetailHeader
+        backHref="/admin/sales"
+        backLabel="Sales"
+        title={weekStart === weekEnd ? weekStart : `${weekStart} – ${weekEnd}`}
+        badge={<Badge variant="outline" className="font-mono uppercase">{batch.source}</Badge>}
+        meta={
           <p className="text-sm text-muted-foreground">
             <span className="font-medium text-foreground">Lines:</span> {rows.length}
             <span className="mx-2 text-border">·</span>
             <span className="font-medium text-foreground">Imported:</span> {importedAt}
           </p>
-        </div>
-        <div className="text-left sm:text-right">
-          <p className="text-2xl font-bold tabular-nums text-foreground">{formatAud(totalRevenue)}</p>
-          <p className="text-xs text-muted-foreground">total revenue</p>
-        </div>
-      </div>
+        }
+        trailing={
+          <AdminSummaryCard
+            title="Revenue Summary"
+            rows={[{ label: "Line items", value: rows.length }]}
+            footer={{ label: "Total revenue", value: formatAud(totalRevenue) }}
+            className="max-w-full sm:max-w-xs"
+          />
+        }
+      />
 
-      <Card>
+      <Card className="rounded-2xl border-border/50 shadow-none">
         <CardHeader>
           <CardTitle>Sales Lines</CardTitle>
           <CardDescription>POS items sold within this batch period.</CardDescription>
@@ -178,13 +174,13 @@ export default function SalesDetailPage() {
             <Table>
               <TableHeader>
                 <TableRow>
-                  <SortableTableHead column="date" label="Date" sort={sort} onSort={toggleSort}>
+                  <SortableTableHead column="date" label="Date" sort={sort} onSort={toggleSort} className="hidden md:table-cell">
                     Date
                   </SortableTableHead>
                   <SortableTableHead column="item" label="Item" sort={sort} onSort={toggleSort}>
                     Item
                   </SortableTableHead>
-                  <SortableTableHead column="posCode" label="POS Code" sort={sort} onSort={toggleSort}>
+                  <SortableTableHead column="posCode" label="POS Code" sort={sort} onSort={toggleSort} className="hidden md:table-cell">
                     POS Code
                   </SortableTableHead>
                   <SortableTableHead column="qty" label="Quantity" sort={sort} onSort={toggleSort} align="right">
@@ -198,9 +194,19 @@ export default function SalesDetailPage() {
               <TableBody>
                 {sortedRows.map((row) => (
                   <TableRow key={row.id}>
-                    <TableCell className="tabular-nums text-muted-foreground">{row.date}</TableCell>
-                    <TableCell className="font-medium">{row.name}</TableCell>
-                    <TableCell>
+                    <TableCell className="hidden tabular-nums text-muted-foreground md:table-cell">{row.date}</TableCell>
+                    <TableCell className="font-medium">
+                      <div className="flex flex-col gap-1">
+                        <span>{row.name}</span>
+                        <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground md:hidden">
+                          <span>{row.date}</span>
+                          <Badge variant="secondary" className="font-mono text-[0.65rem]">
+                            {row.posCode}
+                          </Badge>
+                        </div>
+                      </div>
+                    </TableCell>
+                    <TableCell className="hidden md:table-cell">
                       <Badge variant="secondary" className="font-mono text-xs">{row.posCode}</Badge>
                     </TableCell>
                     <TableCell className="text-right tabular-nums">{row.quantity}</TableCell>
@@ -212,25 +218,6 @@ export default function SalesDetailPage() {
           </div>
         </CardContent>
       </Card>
-
-      <div className="flex justify-end">
-        <div className="w-full max-w-xs rounded-xl border border-border/70 bg-secondary/50 px-5 py-4">
-          <p className="mb-3 text-[0.65rem] font-semibold uppercase tracking-[0.12em] text-muted-foreground">
-            Revenue Summary
-          </p>
-          <div className="flex flex-col gap-2">
-            <div className="flex justify-between text-sm">
-              <span className="text-muted-foreground">Line items</span>
-              <span className="tabular-nums font-medium">{rows.length}</span>
-            </div>
-            <div className="my-1 h-px bg-border/70" />
-            <div className="flex justify-between text-sm font-semibold">
-              <span>Total revenue</span>
-              <span className="tabular-nums">{formatAud(totalRevenue)}</span>
-            </div>
-          </div>
-        </div>
-      </div>
     </div>
   );
 }

@@ -1,20 +1,34 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { useParams, useRouter } from "next/navigation";
-import { ArrowLeft, RefreshCw } from "lucide-react";
+import { useParams } from "next/navigation";
+import { RefreshCw, Search } from "lucide-react";
 import { toast } from "sonner";
 import { useSession } from "@/lib/auth-client";
 import { formatAud } from "@/lib/format";
-import { SortableTableHead, useTableSort } from "@/components/admin/sortable-table-head";
+import { BackLink } from "@/components/admin/back-link";
+import { AdminDetailHeader } from "@/components/admin/detail-header";
+import { AdminEmptyState } from "@/components/admin/empty-state";
+import { AdminSummaryCard } from "@/components/admin/summary-card";
+import {
+  SortableTableHead,
+  useTableSort,
+} from "@/components/admin/sortable-table-head";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
+import {
+  Card,
+  CardContent,
+  CardHeader,
+  CardTitle,
+  CardDescription,
+} from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
   Table,
   TableBody,
   TableCell,
+  TableHead,
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
@@ -29,7 +43,12 @@ interface BatchDetailLine {
   baseUnitCost: number;
   invoiceUnit: string | null;
   invoiceUnitCost: number | null;
-  ingredient: { name: string; baseUnit: string };
+  ingredient: {
+    name: string;
+    baseUnit: string;
+    currentPriceAP: number | string;
+    isActive: boolean;
+  };
 }
 
 interface UnmatchedCandidate {
@@ -43,6 +62,12 @@ interface UnmatchedLine {
   cleanedName?: string;
   reason: string;
   candidates?: UnmatchedCandidate[];
+  rawItem?: {
+    Quantity?: number;
+    ReceiveQuantity?: number;
+    Total?: number;
+    ItemMeasureTypeName?: string;
+  };
 }
 
 interface BatchDetail {
@@ -66,13 +91,13 @@ type TrackedLineSortKey =
   | "unitCost"
   | "baseQty"
   | "baseUnitCost"
+  | "liveAp"
   | "total";
 
 type UnmatchedLineSortKey = "item" | "reason";
 
 export default function PurchaseDetailPage() {
   const { id } = useParams<{ id: string }>();
-  const router = useRouter();
   const session = useSession();
   const [batch, setBatch] = useState<BatchDetail | null>(null);
   const [loading, setLoading] = useState(true);
@@ -91,7 +116,10 @@ export default function PurchaseDetailPage() {
     setLoading(true);
     try {
       const r = await fetch(`/api/purchases/${id}`);
-      if (r.status === 404) { setNotFound(true); return; }
+      if (r.status === 404) {
+        setNotFound(true);
+        return;
+      }
       if (!r.ok) throw new Error("Failed to load");
       setBatch(await r.json());
     } catch {
@@ -109,7 +137,9 @@ export default function PurchaseDetailPage() {
   async function handleReprocess() {
     setReprocessing(true);
     try {
-      const r = await fetch(`/api/purchases/${id}/reprocess`, { method: "POST" });
+      const r = await fetch(`/api/purchases/${id}/reprocess`, {
+        method: "POST",
+      });
       const data = await r.json();
       if (!r.ok) {
         toast.error(data.error ?? "Reprocess failed");
@@ -117,7 +147,9 @@ export default function PurchaseDetailPage() {
       }
       toast.success(
         `${data.linesCreated} item${data.linesCreated === 1 ? "" : "s"} matched` +
-          (data.stillUnmatched > 0 ? ` · ${data.stillUnmatched} still untracked` : ""),
+          (data.stillUnmatched > 0
+            ? ` · ${data.stillUnmatched} still untracked`
+            : ""),
       );
       await fetchBatch();
     } catch {
@@ -138,11 +170,14 @@ export default function PurchaseDetailPage() {
         name: line.ingredient.name,
         qtyAP: Number(line.quantityAP),
         unit: line.unit,
+        invoiceUnit: line.invoiceUnit,
         invoiceUnitCost:
           line.invoiceUnitCost !== null ? Number(line.invoiceUnitCost) : null,
         baseQty: Number(line.baseQuantity),
         baseUnit: line.ingredient.baseUnit,
         baseUnitCost: Number(line.baseUnitCost),
+        liveApNow: Number(line.ingredient.currentPriceAP),
+        ingredientActive: line.ingredient.isActive,
         totalCost: Number(line.totalCost),
       };
     });
@@ -157,9 +192,10 @@ export default function PurchaseDetailPage() {
         unitCost: (row) => row.invoiceUnitCost,
         baseQty: (row) => row.baseQty,
         baseUnitCost: (row) => row.baseUnitCost,
+        liveAp: (row) => row.liveApNow,
         total: (row) => row.totalCost,
       }),
-    [rows, trackedSort.sort]
+    [rows, trackedSort.sort],
   );
 
   const unmatched = batch?.unmatchedLines ?? EMPTY_UNMATCHED;
@@ -169,7 +205,7 @@ export default function PurchaseDetailPage() {
         item: (item) => item.name,
         reason: (item) => item.reason,
       }),
-    [unmatched, unmatchedSort.sort]
+    [unmatched, unmatchedSort.sort],
   );
 
   if (loading) {
@@ -191,14 +227,13 @@ export default function PurchaseDetailPage() {
   if (notFound || !batch) {
     return (
       <div className="flex flex-col gap-4">
-        <button
-          onClick={() => router.push("/admin/purchases")}
-          className="flex w-fit items-center gap-1.5 text-sm text-muted-foreground transition-colors hover:text-foreground"
-        >
-          <ArrowLeft className="size-4" />
-          Purchases
-        </button>
-        <p className="text-sm text-muted-foreground">Invoice not found.</p>
+        <BackLink href="/admin/purchases" label="Purchases" />
+        <AdminEmptyState
+          icon={<Search />}
+          title="Invoice not found"
+          description="This purchase batch no longer exists or is not available for the current restaurant."
+          className="py-10"
+        />
       </div>
     );
   }
@@ -212,28 +247,18 @@ export default function PurchaseDetailPage() {
 
   return (
     <div className="flex flex-col gap-6">
-      {/* Back breadcrumb */}
-      <button
-        onClick={() => router.push("/admin/purchases")}
-        className="flex w-fit items-center gap-1.5 text-sm text-muted-foreground transition-colors hover:text-foreground"
-      >
-        <ArrowLeft className="size-4" />
-        Purchases
-      </button>
-
-      {/* Header */}
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-        <div className="flex flex-col gap-1">
-          <div className="flex items-center gap-3">
-            <h1 className="text-2xl font-bold tracking-tight text-foreground">
-              {batch.supplier.name}
-            </h1>
-            {batch.invoiceRef ? (
-              <Badge variant="outline" className="font-mono">
-                {batch.invoiceRef}
-              </Badge>
-            ) : null}
-          </div>
+      <AdminDetailHeader
+        backHref="/admin/purchases"
+        backLabel="Purchases"
+        title={batch.supplier.name}
+        badge={
+          batch.invoiceRef ? (
+            <Badge variant="outline" className="font-mono">
+              {batch.invoiceRef}
+            </Badge>
+          ) : null
+        }
+        meta={
           <p className="text-sm text-muted-foreground">
             <span className="font-medium text-foreground">Invoice date:</span>{" "}
             {invoiceDate}
@@ -241,20 +266,31 @@ export default function PurchaseDetailPage() {
             <span className="font-medium text-foreground">Imported:</span>{" "}
             {importedAt}
           </p>
-        </div>
-        <div className="text-left sm:text-right">
-          <p className="text-2xl font-bold tabular-nums text-foreground">
-            {formatAud(total)}
-          </p>
-          <p className="text-xs text-muted-foreground">
-            {rows.length} tracked
-            {unmatched.length > 0 ? ` · ${unmatched.length} untracked` : ""}
-          </p>
-        </div>
-      </div>
+        }
+        trailing={
+          <AdminSummaryCard
+            title="Pricing Summary"
+            rows={[
+              { label: "Tracked total", value: formatAud(total) },
+              { label: "Lines tracked", value: rows.length },
+              ...(unmatched.length > 0
+                ? [
+                    {
+                      label: "Lines untracked",
+                      value: unmatched.length,
+                      valueClassName: "text-muted-foreground",
+                    },
+                  ]
+                : []),
+            ]}
+            footer={{ label: "Total (tracked)", value: formatAud(total) }}
+            className="max-w-full sm:max-w-xs"
+          />
+        }
+      />
 
       {/* Tracked lines table */}
-      <Card>
+      <Card className="rounded-2xl border-border/50 shadow-none">
         <CardHeader>
           <CardTitle>Tracked Line Items</CardTitle>
           <CardDescription>
@@ -266,25 +302,80 @@ export default function PurchaseDetailPage() {
             <Table>
               <TableHeader>
                 <TableRow>
-                  <SortableTableHead column="ingredient" label="Ingredient" sort={trackedSort.sort} onSort={trackedSort.toggleSort}>
+                  <SortableTableHead
+                    column="ingredient"
+                    label="Ingredient"
+                    sort={trackedSort.sort}
+                    onSort={trackedSort.toggleSort}
+                  >
                     Ingredient
                   </SortableTableHead>
-                  <SortableTableHead column="qty" label="Quantity" sort={trackedSort.sort} onSort={trackedSort.toggleSort} align="right">
-                    Qty
+                  <SortableTableHead
+                    column="qty"
+                    label="Invoice quantity"
+                    sort={trackedSort.sort}
+                    onSort={trackedSort.toggleSort}
+                    align="right"
+                    className="hidden md:table-cell"
+                  >
+                    Invoice qty
                   </SortableTableHead>
-                  <SortableTableHead column="unit" label="Unit" sort={trackedSort.sort} onSort={trackedSort.toggleSort}>
-                    Unit
+                  <SortableTableHead
+                    column="unit"
+                    label="Invoice unit"
+                    sort={trackedSort.sort}
+                    onSort={trackedSort.toggleSort}
+                    className="hidden md:table-cell"
+                  >
+                    Invoice unit
                   </SortableTableHead>
-                  <SortableTableHead column="unitCost" label="Unit Cost" sort={trackedSort.sort} onSort={trackedSort.toggleSort} align="right">
+                  <SortableTableHead
+                    column="unitCost"
+                    label="Unit Cost"
+                    sort={trackedSort.sort}
+                    onSort={trackedSort.toggleSort}
+                    align="right"
+                    className="hidden lg:table-cell"
+                  >
                     Unit Cost
                   </SortableTableHead>
-                  <SortableTableHead column="baseQty" label="Base Quantity" sort={trackedSort.sort} onSort={trackedSort.toggleSort} align="right">
+                  <SortableTableHead
+                    column="baseQty"
+                    label="Base Quantity"
+                    sort={trackedSort.sort}
+                    onSort={trackedSort.toggleSort}
+                    align="right"
+                    className="hidden lg:table-cell"
+                  >
                     Base Qty
                   </SortableTableHead>
-                  <SortableTableHead column="baseUnitCost" label="Cost per Base Unit" sort={trackedSort.sort} onSort={trackedSort.toggleSort} align="right">
+                  <SortableTableHead
+                    column="baseUnitCost"
+                    label="Cost per Base Unit"
+                    sort={trackedSort.sort}
+                    onSort={trackedSort.toggleSort}
+                    align="right"
+                    className="hidden lg:table-cell"
+                  >
                     Cost / Base
                   </SortableTableHead>
-                  <SortableTableHead column="total" label="Total" sort={trackedSort.sort} onSort={trackedSort.toggleSort} align="right">
+                  <SortableTableHead
+                    column="liveAp"
+                    label="Live AP now"
+                    sort={trackedSort.sort}
+                    onSort={trackedSort.toggleSort}
+                    align="right"
+                    className="hidden xl:table-cell"
+                  >
+                    Live AP
+                  </SortableTableHead>
+                  <SortableTableHead
+                    column="total"
+                    label="Total"
+                    sort={trackedSort.sort}
+                    onSort={trackedSort.toggleSort}
+                    align="right"
+                  >
                     Total
                   </SortableTableHead>
                 </TableRow>
@@ -292,30 +383,88 @@ export default function PurchaseDetailPage() {
               <TableBody>
                 {sortedRows.map((row) => (
                   <TableRow key={row.id}>
-                    <TableCell className="font-medium">{row.name}</TableCell>
-                    <TableCell className="text-right tabular-nums">
+                    <TableCell className="font-medium">
+                      <div className="flex flex-col gap-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span>{row.name}</span>
+                          {!row.ingredientActive ? (
+                            <Badge
+                              variant="outline"
+                              className="text-[0.62rem] uppercase"
+                            >
+                              inactive
+                            </Badge>
+                          ) : null}
+                        </div>
+                        <div className="flex flex-col gap-0.5 text-xs text-muted-foreground md:hidden">
+                          <span>
+                            {row.qtyAP.toLocaleString("en-AU", {
+                              maximumFractionDigits: 3,
+                            })}{" "}
+                            {row.invoiceUnit ?? row.unit}
+                          </span>
+                          <span>
+                            Base:{" "}
+                            {row.baseQty.toLocaleString("en-AU", {
+                              maximumFractionDigits: 3,
+                            })}{" "}
+                            {row.baseUnit}
+                          </span>
+                          <span>
+                            Live AP: {formatAud(row.liveApNow)}/
+                            {row.baseUnit.toLowerCase()}
+                          </span>
+                        </div>
+                        <div className="hidden flex-col gap-0.5 text-xs text-muted-foreground md:flex lg:hidden">
+                          <span>
+                            Unit cost:{" "}
+                            {row.invoiceUnitCost !== null
+                              ? formatAud(row.invoiceUnitCost)
+                              : "—"}
+                          </span>
+                          <span>
+                            Cost / {row.baseUnit}: {formatAud(row.baseUnitCost)}
+                          </span>
+                        </div>
+                      </div>
+                    </TableCell>
+                    <TableCell className="hidden text-right tabular-nums md:table-cell">
                       {row.qtyAP.toLocaleString("en-AU", {
                         maximumFractionDigits: 3,
                       })}
                     </TableCell>
-                    <TableCell>
-                      <Badge variant="secondary" className="font-mono text-xs">
-                        {row.unit}
-                      </Badge>
+                    <TableCell className="hidden md:table-cell">
+                      <div className="flex flex-col gap-1">
+                        <Badge
+                          variant="secondary"
+                          className="w-fit font-mono text-xs"
+                        >
+                          {row.invoiceUnit ?? row.unit}
+                        </Badge>
+                        {row.invoiceUnit &&
+                        row.invoiceUnit.toUpperCase() !== row.unit ? (
+                          <span className="text-xs text-muted-foreground">
+                            normalized as {row.unit}
+                          </span>
+                        ) : null}
+                      </div>
                     </TableCell>
-                    <TableCell className="text-right tabular-nums text-muted-foreground">
+                    <TableCell className="hidden text-right tabular-nums text-muted-foreground lg:table-cell">
                       {row.invoiceUnitCost !== null
                         ? formatAud(row.invoiceUnitCost)
                         : "—"}
                     </TableCell>
-                    <TableCell className="text-right tabular-nums text-muted-foreground">
+                    <TableCell className="hidden text-right tabular-nums text-muted-foreground lg:table-cell">
                       {row.baseQty.toLocaleString("en-AU", {
                         maximumFractionDigits: 3,
                       })}{" "}
                       <span className="text-xs">{row.baseUnit}</span>
                     </TableCell>
-                    <TableCell className="text-right tabular-nums text-xs text-muted-foreground">
+                    <TableCell className="hidden text-right tabular-nums text-xs text-muted-foreground lg:table-cell">
                       {formatAud(row.baseUnitCost)}/{row.baseUnit}
+                    </TableCell>
+                    <TableCell className="hidden text-right tabular-nums text-muted-foreground xl:table-cell">
+                      {formatAud(row.liveApNow)}/{row.baseUnit}
                     </TableCell>
                     <TableCell className="text-right tabular-nums font-semibold">
                       {formatAud(row.totalCost)}
@@ -330,13 +479,16 @@ export default function PurchaseDetailPage() {
 
       {/* Untracked items */}
       {unmatched.length > 0 ? (
-        <Card>
+        <Card className="rounded-2xl border-border/50 shadow-none">
           <CardHeader>
             <div className="flex items-start justify-between gap-4">
               <div className="flex flex-col gap-1.5">
-                <CardTitle className="text-muted-foreground">Untracked Items</CardTitle>
+                <CardTitle className="text-muted-foreground">
+                  Untracked Items
+                </CardTitle>
                 <CardDescription>
-                  Items that could not be matched. Add ingredients or conversions, then reprocess.
+                  Items that could not be matched. Add ingredients or
+                  conversions, then reprocess.
                 </CardDescription>
               </div>
               <Button
@@ -345,7 +497,10 @@ export default function PurchaseDetailPage() {
                 disabled={reprocessing}
                 onClick={handleReprocess}
               >
-                <RefreshCw className={`size-4 ${reprocessing ? "animate-spin" : ""}`} />
+                <RefreshCw
+                  data-icon="inline-start"
+                  className={reprocessing ? "animate-spin" : undefined}
+                />
                 {reprocessing ? "Reprocessing…" : "Reprocess"}
               </Button>
             </div>
@@ -355,29 +510,79 @@ export default function PurchaseDetailPage() {
               <Table>
                 <TableHeader>
                   <TableRow>
-                    <SortableTableHead column="item" label="Invoice Item" sort={unmatchedSort.sort} onSort={unmatchedSort.toggleSort}>
+                    <SortableTableHead
+                      column="item"
+                      label="Invoice Item"
+                      sort={unmatchedSort.sort}
+                      onSort={unmatchedSort.toggleSort}
+                    >
                       Invoice Item
                     </SortableTableHead>
-                    <SortableTableHead column="reason" label="Reason" sort={unmatchedSort.sort} onSort={unmatchedSort.toggleSort}>
+                    <TableHead className="hidden lg:table-cell">
+                      Raw line
+                    </TableHead>
+                    <SortableTableHead
+                      column="reason"
+                      label="Reason"
+                      sort={unmatchedSort.sort}
+                      onSort={unmatchedSort.toggleSort}
+                    >
                       Reason
                     </SortableTableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
                   {sortedUnmatched.map((item, i) => (
-                    <TableRow key={`${item.name}-${item.reason}-${i}`} className="text-muted-foreground">
+                    <TableRow
+                      key={`${item.name}-${item.reason}-${i}`}
+                      className="text-muted-foreground"
+                    >
                       <TableCell className="font-medium">
-                        {item.name}
-                        {item.cleanedName && item.cleanedName !== item.name ? (
-                          <span className="block text-xs text-muted-foreground/60">
-                            cleaned: {item.cleanedName}
-                          </span>
-                        ) : null}
+                        <div className="flex flex-col gap-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span>{item.name}</span>
+                            {item.candidates?.length ? (
+                              <Badge
+                                variant="outline"
+                                className="text-[0.62rem] uppercase"
+                              >
+                                {item.candidates.length} candidates
+                              </Badge>
+                            ) : null}
+                          </div>
+                          {item.cleanedName &&
+                          item.cleanedName !== item.name ? (
+                            <span className="block text-xs text-muted-foreground/60">
+                              cleaned: {item.cleanedName}
+                            </span>
+                          ) : null}
+                        </div>
+                      </TableCell>
+                      <TableCell className="hidden text-xs text-muted-foreground lg:table-cell">
+                        {item.rawItem ? (
+                          <div className="flex flex-col gap-0.5">
+                            <span>
+                              {(
+                                item.rawItem.ReceiveQuantity ??
+                                item.rawItem.Quantity ??
+                                0
+                              ).toLocaleString("en-AU", {
+                                maximumFractionDigits: 3,
+                              })}{" "}
+                              {item.rawItem.ItemMeasureTypeName ?? "unit"}
+                            </span>
+                            {typeof item.rawItem.Total === "number" ? (
+                              <span>{formatAud(item.rawItem.Total)}</span>
+                            ) : null}
+                          </div>
+                        ) : (
+                          "—"
+                        )}
                       </TableCell>
                       <TableCell className="text-xs">
                         {item.reason}
                         {item.candidates && item.candidates.length > 0 ? (
-                          <ul className="mt-1.5 space-y-0.5">
+                          <ul className="mt-1.5 flex flex-col gap-0.5">
                             {item.candidates.map((c, j) => (
                               <li key={j} className="text-muted-foreground/70">
                                 {c.ingredientName}{" "}
@@ -397,36 +602,6 @@ export default function PurchaseDetailPage() {
           </CardContent>
         </Card>
       ) : null}
-
-      {/* Pricing summary */}
-      <div className="flex justify-end">
-        <div className="w-full max-w-xs rounded-xl border border-border/70 bg-secondary/50 px-5 py-4">
-          <p className="mb-3 text-[0.65rem] font-semibold uppercase tracking-[0.12em] text-muted-foreground">
-            Pricing Summary
-          </p>
-          <div className="flex flex-col gap-2">
-            <div className="flex justify-between text-sm">
-              <span className="text-muted-foreground">Tracked items</span>
-              <span className="tabular-nums font-medium">{formatAud(total)}</span>
-            </div>
-            <div className="flex justify-between text-sm">
-              <span className="text-muted-foreground">Lines tracked</span>
-              <span className="tabular-nums">{rows.length}</span>
-            </div>
-            {unmatched.length > 0 ? (
-              <div className="flex justify-between text-sm">
-                <span className="text-muted-foreground">Lines untracked</span>
-                <span className="tabular-nums text-muted-foreground">{unmatched.length}</span>
-              </div>
-            ) : null}
-            <div className="my-1 h-px bg-border/70" />
-            <div className="flex justify-between text-sm font-semibold">
-              <span>Total (tracked)</span>
-              <span className="tabular-nums">{formatAud(total)}</span>
-            </div>
-          </div>
-        </div>
-      </div>
     </div>
   );
 }

@@ -1,14 +1,16 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
-import { useRouter } from "next/navigation";
+import { Suspense, startTransition, useDeferredValue, useEffect, useMemo, useState } from "react";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { ChefHat, Plus } from "lucide-react";
 import { useSession } from "@/lib/auth-client";
 import { formatAud } from "@/lib/format";
+import { AdminEmptyState } from "@/components/admin/empty-state";
+import { AdminPageHeader } from "@/components/admin/page-header";
+import { AdminSavedViews } from "@/components/admin/saved-views";
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from "@/components/ui/card";
 import { Empty, EmptyHeader, EmptyTitle, EmptyDescription, EmptyMedia, EmptyContent } from "@/components/ui/empty";
 import { TableSkeleton } from "@/components/admin/table-skeleton";
-import { MetricCard } from "@/components/admin/metric-card";
 import { TableToolbar } from "@/components/admin/table-toolbar";
 import { TablePagination, useTablePagination } from "@/components/admin/table-pagination";
 import { SortableTableHead, useTableSort } from "@/components/admin/sortable-table-head";
@@ -50,31 +52,46 @@ type RecipeSortKey =
   | "ingredients"
   | "status";
 
-export default function RecipesPage() {
+function RecipesPageContent() {
   const session = useSession();
   const router = useRouter();
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
   const [recipes, setRecipes] = useState<Recipe[]>([]);
   const [loading, setLoading] = useState(true);
-  const [search, setSearch] = useState("");
-  const [filter, setFilter] = useState<StatusFilter>("all");
   const { sort, toggleSort } = useTableSort<RecipeSortKey>({
     key: "name",
     direction: "asc",
   });
-
-  async function load() {
-    setLoading(true);
-    const res = await fetch("/api/recipes");
-    if (res.ok) {
-      setRecipes(await res.json());
-    }
-    setLoading(false);
-  }
+  const rawFilter = searchParams.get("view");
+  const filter: StatusFilter =
+    rawFilter === "active" || rawFilter === "inactive" ? rawFilter : "all";
+  const search = searchParams.get("q") ?? "";
+  const deferredSearch = useDeferredValue(search);
 
   useEffect(() => {
-    if (!session.isPending && session.data) {
-      void load();
+    if (session.isPending || !session.data) return;
+
+    let cancelled = false;
+
+    async function loadInitial() {
+      const res = await fetch("/api/recipes");
+      const data = res.ok ? await res.json() : null;
+
+      if (cancelled) return;
+
+      if (data) {
+        setRecipes(data);
+      }
+
+      setLoading(false);
     }
+
+    void loadInitial();
+
+    return () => {
+      cancelled = true;
+    };
   }, [session.isPending, session.data]);
 
   const filteredRecipes = useMemo(() => {
@@ -84,12 +101,12 @@ export default function RecipesPage() {
     } else if (filter === "inactive") {
       result = result.filter((recipe) => !recipe.isActive);
     }
-    if (search.trim()) {
-      const q = search.toLowerCase();
+    if (deferredSearch.trim()) {
+      const q = deferredSearch.toLowerCase();
       result = result.filter((recipe) => recipe.name.toLowerCase().includes(q));
     }
     return result;
-  }, [recipes, filter, search]);
+  }, [recipes, filter, deferredSearch]);
   const sortedRecipes = useMemo(
     () =>
       sortItems(filteredRecipes, sort, {
@@ -119,32 +136,91 @@ export default function RecipesPage() {
       avgCost: costSum / recipes.length,
     };
   }, [recipes]);
+  const viewOptions = useMemo(
+    () => [
+      {
+        value: "all" as const,
+        label: "All",
+        description: "Everything in the theoretical model, including archived recipe builds.",
+        count: recipes.length,
+      },
+      {
+        value: "active" as const,
+        label: "Active",
+        description: "Recipes currently considered live in the operating model.",
+        count: activeRecipes,
+      },
+      {
+        value: "inactive" as const,
+        label: "Inactive",
+        description: "Recipes kept for historical reference but not treated as live.",
+        count: Math.max(recipes.length - activeRecipes, 0),
+      },
+    ],
+    [recipes.length, activeRecipes]
+  );
+
+  function updateViewParams(next: { view?: StatusFilter; q?: string }) {
+    const params = new URLSearchParams(searchParams.toString());
+    const nextView = next.view ?? filter;
+    const nextQuery = next.q ?? search;
+
+    if (nextView === "all") {
+      params.delete("view");
+    } else {
+      params.set("view", nextView);
+    }
+
+    if (nextQuery.trim()) {
+      params.set("q", nextQuery);
+    } else {
+      params.delete("q");
+    }
+
+    const query = params.toString();
+    recipesPagination.resetPage();
+    startTransition(() => {
+      router.replace(query ? `${pathname}?${query}` : pathname, { scroll: false });
+    });
+  }
 
   return (
     <div className="flex flex-col gap-8">
-      <div className="flex flex-col gap-6">
-        <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-          <div className="flex max-w-2xl flex-col gap-2">
-            <h1 className="text-3xl font-bold tracking-tight text-foreground">Recipes</h1>
-            <p className="text-sm text-muted-foreground">Build the theoretical model dish by dish. Ingredient composition, yields and current costs combine here into the benchmark your weekly reports compare against.</p>
-          </div>
-          <div className="shrink-0 pt-1">
-            <Button onClick={() => router.push("/admin/recipes/new")}>
-              <Plus data-icon="inline-start" />
-              Add Recipe
-            </Button>
-          </div>
-        </div>
+      <AdminPageHeader
+        eyebrow="Theoretical Model"
+        title="Recipes"
+        description="Build the theoretical model dish by dish. Ingredient composition, yields and current costs combine here into the benchmark your weekly reports compare against."
+        action={
+          <Button onClick={() => router.push("/admin/recipes/new")}>
+            <Plus data-icon="inline-start" />
+            Add Recipe
+          </Button>
+        }
+        metrics={[
+          {
+            label: "Recipe Count",
+            value: recipes.length,
+            description: "tracked menu builds",
+          },
+          {
+            label: "Active Recipes",
+            value: activeRecipes,
+            description: "currently live",
+          },
+          {
+            label: "Avg Lines",
+            value: avgLines.toFixed(1),
+            description: "ingredients + sub-recipes",
+          },
+          {
+            label: "Avg Theoretical Cost",
+            value: formatAud(avgCost),
+            description: "per recipe build",
+          },
+        ]}
+      />
 
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          <MetricCard label="Recipe Count" value={recipes.length} description="tracked menu builds" />
-          <MetricCard label="Active Recipes" value={activeRecipes} description="currently live" />
-          <MetricCard label="Avg Lines" value={avgLines.toFixed(1)} description="ingredients + sub-recipes" />
-          <MetricCard label="Avg Theoretical Cost" value={formatAud(avgCost)} description="per recipe build" />
-        </div>
-      </div>
-
-      <Card>
+      <Card className="rounded-2xl border-border/50 shadow-none">
         <CardHeader>
           <CardTitle>Recipe Matrix</CardTitle>
           <CardDescription>Use this table as the clean reference point for kitchen production, POS mapping and theoretical cost integrity.</CardDescription>
@@ -154,27 +230,15 @@ export default function RecipesPage() {
           <TableToolbar
             searchPlaceholder="Filter recipes by name..."
             searchValue={search}
-            onSearch={(term) => {
-              setSearch(term);
-              recipesPagination.resetPage();
-            }}
+            onSearch={(term) => updateViewParams({ q: term })}
             count={filteredRecipes.length}
             filters={
-              <div className="flex items-center gap-1">
-                {(["all", "active", "inactive"] as const).map((value) => (
-                  <Button
-                    key={value}
-                    variant={filter === value ? "secondary" : "outline"}
-                    size="sm"
-                    onClick={() => {
-                      setFilter(value);
-                      recipesPagination.resetPage();
-                    }}
-                  >
-                    {value === "all" ? "All" : value === "active" ? "Active" : "Inactive"}
-                  </Button>
-                ))}
-              </div>
+              <AdminSavedViews
+                label="Saved views"
+                value={filter}
+                onValueChange={(value) => updateViewParams({ view: value })}
+                options={viewOptions}
+              />
             }
           />
         )}
@@ -197,8 +261,22 @@ export default function RecipesPage() {
             </Empty>
           </div>
         ) : filteredRecipes.length === 0 ? (
-          <div className="py-8 text-center text-sm text-muted-foreground">
-            No recipes match your filter.
+          <div className="py-8">
+            <AdminEmptyState
+              icon={<ChefHat />}
+              title="No recipes match your filter"
+              description="Try another search term or reset the status filter."
+              action={
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => updateViewParams({ q: "", view: "all" })}
+                >
+                  Clear filters
+                </Button>
+              }
+              className="border-0 bg-transparent py-2"
+            />
           </div>
         ) : (
           <div className="rounded-md border">
@@ -272,5 +350,13 @@ export default function RecipesPage() {
       </Card>
 
     </div>
+  );
+}
+
+export default function RecipesPage() {
+  return (
+    <Suspense fallback={<TableSkeleton columns={5} />}>
+      <RecipesPageContent />
+    </Suspense>
   );
 }

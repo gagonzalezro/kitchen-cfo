@@ -10,9 +10,15 @@ import {
   generateChefNarrative,
 } from "./generateNarrative.deterministic";
 
+export interface NarrativeContext {
+  priorMetrics?: WeeklyMetricsJSON | null;
+  priorWeeks?: WeeklyMetricsJSON[];
+}
+
 export async function generateNarrative(
   metrics: WeeklyMetricsJSON,
-  type: "owner" | "chef"
+  type: "owner" | "chef",
+  ctx?: NarrativeContext,
 ): Promise<string> {
   const mode = process.env.NARRATIVE_MODE ?? "deterministic";
 
@@ -21,13 +27,13 @@ export async function generateNarrative(
       const { generateNarrativeClaude } = await import(
         "./generateNarrative.claude"
       );
-      return await generateNarrativeClaude(metrics, type);
+      return await generateNarrativeClaude(metrics, type, ctx?.priorMetrics);
     } catch {
       // Non-fatal: fall through to deterministic
     }
   }
 
   return type === "owner"
-    ? generateOwnerNarrative(metrics)
-    : generateChefNarrative(metrics);
+    ? generateOwnerNarrative(metrics, ctx?.priorMetrics, ctx?.priorWeeks)
+    : generateChefNarrative(metrics, ctx?.priorMetrics, ctx?.priorWeeks);
 }

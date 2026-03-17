@@ -19,26 +19,38 @@ export function ProfitLensLogo({
         aria-label="ProfitLens"
         className={cn("size-10 shrink-0", className)}
       >
-        <circle cx="128" cy="128" r="110" fill="#1F7A63" />
-        <circle cx="128" cy="128" r="70" fill="none" stroke="#FFFFFF" strokeWidth="10" opacity="0.9" />
+        <circle cx="128" cy="128" r="110" fill="var(--brand-logo-mark)" />
+        <circle
+          cx="128"
+          cy="128"
+          r="70"
+          fill="none"
+          stroke="var(--brand-on-solid)"
+          strokeWidth="10"
+          opacity="0.9"
+        />
         <polyline
           points="80,150 110,120 140,135 175,95"
           fill="none"
-          stroke="#F59E0B"
+          stroke="var(--brand-accent)"
           strokeWidth="10"
           strokeLinecap="round"
           strokeLinejoin="round"
         />
-        <polygon points="175,95 190,102 178,115" fill="#F59E0B" />
+        <polygon points="175,95 190,102 178,115" fill="var(--brand-accent)" />
       </svg>
     );
   }
 
   const dark = theme === "dark";
-  const ring = dark ? "#FFFFFF" : "#1F7A63";
-  const ringFaded = dark ? "rgba(255,255,255,0.4)" : "rgba(31,122,99,0.4)";
-  const textPrimary = dark ? "#FFFFFF" : "#1F2937";
-  const textSecondary = dark ? "rgba(255,255,255,0.82)" : "#1F7A63";
+  const ring = dark ? "var(--brand-on-solid)" : "var(--brand-logo-ring)";
+  const ringFaded = dark
+    ? "var(--brand-on-solid-ring-muted)"
+    : "var(--brand-logo-ring-muted)";
+  const textPrimary = dark ? "var(--brand-on-solid)" : "var(--brand-wordmark-primary)";
+  const textSecondary = dark
+    ? "var(--brand-on-solid-muted)"
+    : "var(--brand-wordmark-secondary)";
 
   return (
     <svg
@@ -51,12 +63,12 @@ export function ProfitLensLogo({
       <polyline
         points="60,115 80,95 100,105 120,75"
         fill="none"
-        stroke="#F59E0B"
+        stroke="var(--brand-accent)"
         strokeWidth="6"
         strokeLinecap="round"
         strokeLinejoin="round"
       />
-      <polygon points="120,75 130,80 122,88" fill="#F59E0B" />
+      <polygon points="120,75 130,80 122,88" fill="var(--brand-accent)" />
       <text
         x="170"
         y="115"

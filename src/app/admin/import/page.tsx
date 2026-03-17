@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useState } from "react";
 import {
   AlertCircle,
   CheckCircle2,
@@ -13,10 +13,10 @@ import {
   ShoppingBag,
   Truck,
   UtensilsCrossed,
-  UploadCloud,
 } from "lucide-react";
 import { useSession } from "@/lib/auth-client";
-import { cn } from "@/lib/utils";
+import { AdminPageHeader } from "@/components/admin/page-header";
+import { FileDropzone } from "@/components/admin/file-dropzone";
 import {
   Card,
   CardHeader,
@@ -132,16 +132,12 @@ export default function ImportPage() {
   }
 
   return (
-    <div className="flex flex-col gap-8">
-      <div className="flex flex-col gap-2">
-        <h1 className="text-3xl font-bold tracking-tight text-foreground">
-          Import Data
-        </h1>
-        <p className="text-sm text-muted-foreground">
-          Bulk-import reference data from your POS system. Re-importing updates
-          prices and names without creating duplicates.
-        </p>
-      </div>
+      <div className="flex flex-col gap-8">
+      <AdminPageHeader
+        eyebrow="Bulk Sync"
+        title="Import Data"
+        description="Bulk-import reference data from your POS system. Re-importing updates prices and names without creating duplicates."
+      />
 
       <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-3">
         {IMPORT_CONFIGS.map((config) => (
@@ -206,10 +202,10 @@ function PasteImportCard() {
   }
 
   return (
-    <Card>
+    <Card className="rounded-2xl border-border/50 shadow-none">
       <CardHeader>
         <div className="flex items-center gap-3">
-          <div className="flex size-9 items-center justify-center rounded-lg bg-primary/10 text-primary">
+          <div className="flex size-9 items-center justify-center rounded-xl bg-primary/10 text-primary">
             <ClipboardPaste className="size-5" />
           </div>
           <div>
@@ -302,10 +298,8 @@ function PasteImportCard() {
 
 function ImportCard({ config }: { config: ImportConfig }) {
   const [file, setFile] = useState<File | null>(null);
-  const [isDragging, setIsDragging] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [result, setResult] = useState<ImportResult | null>(null);
-  const fileInputRef = useRef<HTMLInputElement>(null);
 
   const Icon = config.icon;
 
@@ -314,12 +308,6 @@ function ImportCard({ config }: { config: ImportConfig }) {
       setFile(selected);
       setResult(null);
     }
-  }
-
-  function handleDrop(event: React.DragEvent) {
-    event.preventDefault();
-    setIsDragging(false);
-    handleFileSelect(event.dataTransfer.files[0]);
   }
 
   async function handleUpload() {
@@ -360,10 +348,10 @@ function ImportCard({ config }: { config: ImportConfig }) {
   }
 
   return (
-    <Card className="flex flex-col">
+    <Card className="flex flex-col rounded-2xl border-border/50 shadow-none">
       <CardHeader>
         <div className="flex items-center gap-3">
-          <div className="flex size-9 items-center justify-center rounded-lg bg-primary/10 text-primary">
+          <div className="flex size-9 items-center justify-center rounded-xl bg-primary/10 text-primary">
             <Icon className="size-5" />
           </div>
           <div>
@@ -377,53 +365,15 @@ function ImportCard({ config }: { config: ImportConfig }) {
       </CardHeader>
 
       <CardContent className="flex flex-1 flex-col gap-4">
-        {/* Dropzone */}
-        <div
-          role="button"
-          tabIndex={0}
-          aria-label={`Upload ${config.title} file`}
-          className={cn(
-            "flex cursor-pointer flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed px-4 py-6 transition-colors",
-            isDragging
-              ? "border-primary/60 bg-primary/5"
-              : file
-                ? "border-border bg-secondary/50"
-                : "border-border/70 bg-secondary/30 hover:border-border hover:bg-secondary/50"
-          )}
-          onClick={() => fileInputRef.current?.click()}
-          onKeyDown={(e) => {
-            if (e.key === "Enter" || e.key === " ")
-              fileInputRef.current?.click();
-          }}
-          onDragOver={(e) => {
-            e.preventDefault();
-            setIsDragging(true);
-          }}
-          onDragLeave={() => setIsDragging(false)}
-          onDrop={handleDrop}
-        >
-          <UploadCloud
-            className={cn(
-              "size-5",
-              isDragging ? "text-primary" : "text-muted-foreground"
-            )}
-          />
-          {file ? (
-            <p className="text-sm font-medium text-foreground">{file.name}</p>
-          ) : (
-            <p className="text-xs text-muted-foreground">
-              Drop <span className="font-mono">{config.fileName}</span> or
-              click to browse
-            </p>
-          )}
-          <input
-            ref={fileInputRef}
-            type="file"
-            accept={config.accept ?? ".json"}
-            className="hidden"
-            onChange={(e) => handleFileSelect(e.target.files?.[0])}
-          />
-        </div>
+        <FileDropzone
+          file={file}
+          onSelect={handleFileSelect}
+          accept={config.accept ?? ".json"}
+          title={`Drop ${config.fileName}`}
+          hint="Click to browse or drag the export file here"
+          ariaLabel={`Upload ${config.title} file`}
+          className="px-4 py-6"
+        />
 
         <Button
           onClick={handleUpload}

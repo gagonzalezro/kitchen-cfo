@@ -1,9 +1,9 @@
 import { AlertTriangle, CheckCircle2, Sprout, TrendingUp } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { formatAud, formatKg, formatPct } from "@/lib/format";
-import { cn } from "@/lib/utils";
 import type { WeeklyMetricsJSON } from "@/domain/types";
 import { clampPercent } from "./utils";
+import { ReportPanel } from "./report-panel";
 
 type Props = {
   metrics: Pick<
@@ -19,13 +19,27 @@ type Props = {
   >;
 };
 
-function HealthyState({ icon: Icon, title, description }: { icon: React.ElementType; title: string; description: string }) {
+function HealthyState({
+  icon: Icon,
+  title,
+  description,
+}: {
+  icon: React.ElementType;
+  title: string;
+  description: string;
+}) {
   return (
-    <div className="flex items-center gap-3 rounded-xl border border-(--tone-success-border) bg-(--tone-success-bg) px-4 py-3.5">
-      <Icon className="size-4 shrink-0 text-(--tone-success-foreground)" />
-      <div>
-        <p className="text-sm font-semibold text-(--tone-success-foreground)">{title}</p>
-        <p className="text-xs text-(--tone-success-foreground)/80">{description}</p>
+    <div className="rounded-[1.2rem] border border-(--tone-success-border) bg-(--tone-success-bg)/60 px-4 py-4">
+      <div className="flex items-start gap-3">
+        <Icon className="mt-0.5 size-4 shrink-0 text-(--tone-success-foreground)" />
+        <div>
+          <p className="text-sm font-semibold text-(--tone-success-foreground)">
+            {title}
+          </p>
+          <p className="mt-1 text-sm leading-6 text-(--tone-success-foreground)/82">
+            {description}
+          </p>
+        </div>
       </div>
     </div>
   );
@@ -38,245 +52,245 @@ export function ReportInsightLists({ metrics }: Props) {
   const actions =
     metrics.suggestedChefActions.length > 0
       ? metrics.suggestedChefActions.slice(0, 3)
-      : [
-          topMarginDrop ? `Review ${topMarginDrop.ingredientName} supplier pricing — ${formatAud(topMarginDrop.weeklyImpactAud)} at stake.` : null,
-          primaryWaste ? `Tighten ${primaryWaste.ingredientName} prep and portion control.` : null,
+      : ([
+          topMarginDrop
+            ? `Review ${topMarginDrop.ingredientName} pricing. ${formatAud(topMarginDrop.weeklyImpactAud)} is currently at stake.`
+            : null,
+          primaryWaste
+            ? `Tighten prep and portioning on ${primaryWaste.ingredientName}.`
+            : null,
           "Protect the current profit drivers in next week's prep plan.",
-        ].filter(Boolean) as string[];
+        ].filter(Boolean) as string[]);
 
   return (
-    <section className="grid gap-5 lg:grid-cols-[minmax(0,1.55fr)_minmax(18rem,0.8fr)]">
-      {/* Biggest Margin Leak */}
-      <article className={cn("flex flex-col gap-6 rounded-xl border p-6 shadow-sm", topMarginDrop ? "bg-card border-border" : "bg-card/30 border-dashed border-border/80")}>
-        <div className="flex items-center gap-3">
-          <div className={cn("flex size-8 items-center justify-center rounded-lg", topMarginDrop ? "bg-(--tone-warning-bg) text-(--tone-warning-foreground)" : "bg-(--tone-success-bg) text-(--tone-success-foreground)")}>
-            {topMarginDrop ? <AlertTriangle className="size-4" /> : <CheckCircle2 className="size-4" />}
-          </div>
-          <div>
-            <h3 className="text-sm font-semibold tracking-[-0.01em] text-foreground">
-              {topMarginDrop ? "Biggest Margin Leak" : "Margin Optimization"}
-            </h3>
-            <p className="text-[0.68rem] text-muted-foreground">
-              {topMarginDrop ? "Strongest profitability drag detected this week." : "Pricing and margins held stable this week."}
-            </p>
-          </div>
-        </div>
-
-        {topMarginDrop ? (
-          <div className="flex flex-col gap-5">
-            <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(18rem,0.8fr)]">
+    <section className="flex flex-col gap-5">
+      <div className="grid gap-5 xl:grid-cols-[minmax(0,1.12fr)_minmax(19rem,0.88fr)]">
+        <ReportPanel
+          title={topMarginDrop ? "Biggest margin leak" : "Margin stability"}
+          description={
+            topMarginDrop
+              ? "The single price movement with the clearest commercial drag this week."
+              : "Pricing and contribution stayed stable across the reporting week."
+          }
+          icon={topMarginDrop ? AlertTriangle : CheckCircle2}
+          tone={topMarginDrop ? "warning" : "success"}
+        >
+          {topMarginDrop ? (
+            <div className="flex flex-col gap-5">
               <div className="flex flex-col gap-2">
-                <p className="text-xl font-semibold tracking-[-0.03em] text-foreground">
+                <p className="text-2xl font-semibold tracking-[-0.04em] text-foreground">
                   {topMarginDrop.ingredientName}
                 </p>
-                <div className="flex flex-col gap-1 text-sm text-muted-foreground">
-                  <p>
-                    Expected:{" "}
-                    <span className="font-semibold text-foreground">
-                      {formatAud(topMarginDrop.priceAPPrevious)}
-                    </span>
-                    {" "}→ Actual:{" "}
-                    <span className="font-semibold text-foreground">
-                      {formatAud(topMarginDrop.priceAPCurrent)}
-                    </span>
-                  </p>
-                </div>
+                <p className="text-sm leading-6 text-muted-foreground">
+                  Expected price {formatAud(topMarginDrop.priceAPPrevious)} and
+                  current price {formatAud(topMarginDrop.priceAPCurrent)} per
+                  base unit.
+                </p>
               </div>
 
               <div className="grid gap-3 sm:grid-cols-2">
-                <div className="rounded-[0.9rem] border border-border/80 bg-secondary/50 p-5">
-                  <p className="text-xs font-semibold uppercase tracking-[0.16em] text-muted-foreground">
-                    Previous margin
-                  </p>
-                  <p className="mt-2 text-xl font-semibold tracking-[-0.03em] text-foreground">
+                <div className="metric-tile">
+                  <p className="metric-label">Previous margin</p>
+                  <p className="metric-value">
                     {formatPct(topMarginDrop.marginPrevPct)}
                   </p>
+                  <p className="metric-meta">before supplier movement</p>
                 </div>
-                <div className="rounded-[0.9rem] border border-(--tone-warning-border) bg-(--tone-warning-bg) p-5">
-                  <p className="text-xs font-semibold uppercase tracking-[0.16em] text-(--tone-warning-foreground)">
+                <div className="rounded-2xl border border-(--tone-warning-border) bg-(--tone-warning-bg)/30 px-5 py-4">
+                  <p className="metric-label text-(--tone-warning-foreground)">
                     Weekly leak
                   </p>
-                  <p className="mt-2 text-xl font-semibold tracking-[-0.03em] text-(--tone-warning-foreground)">
+                  <p className="metric-value text-(--tone-warning-foreground)">
                     {formatAud(topMarginDrop.weeklyImpactAud)}
                   </p>
-                </div>
-              </div>
-            </div>
-
-            <div className="flex flex-col gap-2">
-              <div className="profit-bar">
-                <div
-                  className="profit-bar-fill"
-                  style={{ width: `${clampPercent(Math.abs(topMarginDrop.priceChangePct))}%` }}
-                />
-              </div>
-              <div className="flex flex-wrap items-center justify-between gap-3 text-xs text-muted-foreground">
-                <span>Price movement {formatPct(topMarginDrop.priceChangePct)}</span>
-                <span>Current margin {formatPct(topMarginDrop.marginCurrPct)}</span>
-              </div>
-            </div>
-          </div>
-        ) : (
-          <HealthyState
-            icon={CheckCircle2}
-            title="No margin leak detected"
-            description="The engine found no dominant pricing drag for this reporting week."
-          />
-        )}
-      </article>
-
-      {/* Right column: Waste + Actions */}
-      <div className="flex flex-col gap-5">
-        <article className={cn("flex flex-col gap-5 rounded-xl border p-6 shadow-sm", primaryWaste ? "bg-card border-border" : "bg-card/30 border-dashed border-border/80")}>
-          <div className="flex items-center gap-3">
-            <div className={cn("flex size-8 items-center justify-center rounded-lg", primaryWaste ? "bg-(--tone-warning-bg) text-(--tone-warning-foreground)" : "bg-(--tone-success-bg) text-(--tone-success-foreground)")}>
-              {primaryWaste ? <Sprout className="size-4" /> : <CheckCircle2 className="size-4" />}
-            </div>
-            <div>
-              <h3 className="text-sm font-semibold tracking-[-0.01em] text-foreground">
-                Waste Operations
-              </h3>
-              <p className="text-[0.68rem] text-muted-foreground">
-                {primaryWaste ? "Most relevant over-purchase or waste pattern." : "No significant waste signals flagged."}
-              </p>
-            </div>
-          </div>
-
-          {primaryWaste ? (
-            <div className="flex flex-col gap-3">
-              <div className="flex items-start justify-between gap-3">
-                <div>
-                  <p className="text-base font-semibold tracking-[-0.02em] text-foreground">
-                    {primaryWaste.ingredientName}
-                  </p>
-                  <p className="mt-0.5 text-sm font-semibold text-(--tone-warning-foreground)">
-                    {formatAud(primaryWaste.estimatedWasteAud)} estimated loss
-                  </p>
-                  <p className="text-xs text-muted-foreground">
-                    {formatKg(primaryWaste.differenceKg)} above recipe expectation
+                  <p className="metric-meta text-(--tone-warning-foreground)/80">
+                    margin currently exposed
                   </p>
                 </div>
-                <Badge variant="secondary">{formatPct(primaryWaste.wastePct)}</Badge>
               </div>
-              <div className="profit-bar">
-                <div
-                  className="profit-bar-fill"
-                  style={{ width: `${clampPercent(primaryWaste.wastePct)}%` }}
-                />
+
+              <div className="flex flex-col gap-2">
+                <div className="profit-bar">
+                  <div
+                    className="profit-bar-fill"
+                    style={{
+                      width: `${clampPercent(Math.abs(topMarginDrop.priceChangePct))}%`,
+                    }}
+                  />
+                </div>
+                <div className="flex flex-wrap items-center justify-between gap-3 text-sm text-muted-foreground">
+                  <span>
+                    Price movement {formatPct(topMarginDrop.priceChangePct)}
+                  </span>
+                  <span>
+                    Current margin {formatPct(topMarginDrop.marginCurrPct)}
+                  </span>
+                </div>
               </div>
             </div>
           ) : (
             <HealthyState
               icon={CheckCircle2}
-              title="No waste signal"
-              description="Waste stayed within thresholds for this reporting window."
+              title="No dominant margin leak"
+              description="The engine found no single pricing movement large enough to distort the week."
             />
           )}
-        </article>
+        </ReportPanel>
 
-        <article className="flex flex-col gap-5 rounded-xl border border-border bg-card p-6 shadow-sm">
-          <div className="flex items-center gap-3">
-            <div className="flex size-8 items-center justify-center rounded-lg bg-primary/10 text-primary">
-              <TrendingUp className="size-4" />
-            </div>
-            <div>
-              <h3 className="text-sm font-semibold tracking-[-0.01em] text-foreground">
-                Action Plan
-              </h3>
-              <p className="text-[0.68rem] text-muted-foreground">
-                Operator moves derived from this week's findings.
-              </p>
-            </div>
-          </div>
+        <div className="flex flex-col gap-5">
+          <ReportPanel
+            title="Waste operations"
+            description={
+              primaryWaste
+                ? "The most relevant waste or over-purchase signal in the current model read."
+                : "No material waste signal was detected in this reporting window."
+            }
+            icon={primaryWaste ? Sprout : CheckCircle2}
+            tone={primaryWaste ? "warning" : "success"}
+          >
+            {primaryWaste ? (
+              <div className="flex flex-col gap-4">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="text-lg font-semibold tracking-[-0.03em] text-foreground">
+                      {primaryWaste.ingredientName}
+                    </p>
+                    <p className="mt-1 text-sm font-medium text-(--tone-warning-foreground)">
+                      {formatAud(primaryWaste.estimatedWasteAud)} estimated loss
+                    </p>
+                    <p className="text-sm leading-6 text-muted-foreground">
+                      {formatKg(primaryWaste.differenceKg)} above recipe
+                      expectation.
+                    </p>
+                  </div>
+                  <Badge
+                    variant="outline"
+                    className="rounded-full border-(--tone-warning-border) bg-(--tone-warning-bg)/35 px-2.5 py-1 text-[0.68rem] text-(--tone-warning-foreground)"
+                  >
+                    {formatPct(primaryWaste.wastePct)}
+                  </Badge>
+                </div>
 
-          <div className="flex flex-col gap-2">
-            {actions.map((action, index) => (
-              <div
-                key={action}
-                className="flex items-start gap-3 rounded-[0.9rem] border border-border/80 bg-secondary/50 px-5 py-4"
-              >
-                <span className="mt-0.5 flex size-5 shrink-0 items-center justify-center rounded-full bg-primary/10 text-[0.65rem] font-bold text-primary">
-                  {index + 1}
-                </span>
-                <p className="text-sm leading-6 text-foreground">{action}</p>
+                <div className="flex flex-col gap-2">
+                  <div className="profit-bar">
+                    <div
+                      className="profit-bar-fill"
+                      style={{
+                        width: `${clampPercent(primaryWaste.wastePct)}%`,
+                      }}
+                    />
+                  </div>
+                  <p className="text-sm text-muted-foreground">
+                    Waste ratio versus expected recipe draw.
+                  </p>
+                </div>
               </div>
-            ))}
-          </div>
-        </article>
+            ) : (
+              <HealthyState
+                icon={CheckCircle2}
+                title="Waste stayed contained"
+                description="No ingredient crossed the current waste threshold for the week."
+              />
+            )}
+          </ReportPanel>
+
+          <ReportPanel
+            title="Operator moves"
+            description="The three next moves most likely to improve the coming week."
+            icon={TrendingUp}
+            tone="default"
+          >
+            <div className="flex flex-col gap-3">
+              {actions.map((action, index) => (
+                <div
+                  key={action}
+                  className="rounded-[1.15rem] border border-border/55 bg-background/40 px-4 py-4"
+                >
+                  <div className="flex items-start gap-3">
+                    <span className="mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-full bg-primary/10 text-[0.7rem] font-semibold text-primary">
+                      {index + 1}
+                    </span>
+                    <p className="text-sm leading-6 text-foreground">
+                      {action}
+                    </p>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </ReportPanel>
+        </div>
       </div>
 
-      {/* Confidence + Positive Signals — full width */}
-      <article className="report-card flex flex-col gap-4 px-6 py-6 lg:col-span-2">
-        <div className="flex flex-col gap-0.5">
-          <h3 className="text-sm font-semibold tracking-[-0.01em] text-foreground">
-            Data Confidence & Positive Signals
-          </h3>
-          <p className="text-xs text-muted-foreground">
-            Coverage drives report trust. Wins show what to protect.
-          </p>
-        </div>
-
-        <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,0.9fr)]">
-          <div className="grid gap-2 sm:grid-cols-3">
-            <div className="rounded-xl border border-border/80 bg-secondary/55 px-4 py-3.5">
-              <p className="text-[0.6rem] font-semibold uppercase tracking-[0.16em] text-muted-foreground">
-                Sales Coverage
-              </p>
-              <p className="mt-1 text-lg font-semibold tracking-[-0.03em] text-foreground">
+      <ReportPanel
+        title="Confidence and protected wins"
+        description="Coverage tells you how hard to lean into the numbers. Wins show what is already working and should be preserved."
+        icon={TrendingUp}
+        tone="muted"
+      >
+        <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(0,0.9fr)]">
+          <div className="grid gap-3 sm:grid-cols-3">
+            <div className="metric-tile">
+              <p className="metric-label">Sales coverage</p>
+              <p className="metric-value">
                 {formatPct(metrics.dciSalesCoverage)}
               </p>
+              <p className="metric-meta">days with captured sales</p>
             </div>
-            <div className="rounded-xl border border-border/80 bg-secondary/55 px-4 py-3.5">
-              <p className="text-[0.6rem] font-semibold uppercase tracking-[0.16em] text-muted-foreground">
-                Purchase Coverage
-              </p>
-              <p className="mt-1 text-lg font-semibold tracking-[-0.03em] text-foreground">
+            <div className="metric-tile">
+              <p className="metric-label">Purchase coverage</p>
+              <p className="metric-value">
                 {formatPct(metrics.dciPurchaseCoverage)}
               </p>
+              <p className="metric-meta">active products costed</p>
             </div>
-            <div className="rounded-xl border border-border/80 bg-secondary/55 px-4 py-3.5">
-              <p className="text-[0.6rem] font-semibold uppercase tracking-[0.16em] text-muted-foreground">
-                Recipe Coverage
-              </p>
-              <p className="mt-1 text-lg font-semibold tracking-[-0.03em] text-foreground">
+            <div className="metric-tile">
+              <p className="metric-label">Recipe coverage</p>
+              <p className="metric-value">
                 {formatPct(metrics.recipeCoveragePct)}
               </p>
+              <p className="metric-meta">revenue mapped to recipes</p>
             </div>
           </div>
 
-          <div className="grid gap-2">
+          <div className="grid gap-3">
             {metrics.dciReasons.slice(0, 2).map((reason) => (
               <div
                 key={reason}
-                className="rounded-xl border border-border/80 bg-background px-4 py-3 text-sm text-muted-foreground"
+                className="rounded-[1.15rem] border border-border/55 bg-background/40 px-4 py-3.5"
               >
-                {reason}
+                <p className="text-sm leading-6 text-muted-foreground">
+                  {reason}
+                </p>
               </div>
             ))}
-            {wins.length ? (
+
+            {wins.length > 0 ? (
               wins.map((win) => (
                 <div
                   key={win.metric}
-                  className="rounded-xl border border-(--tone-success-border) bg-(--tone-success-bg) px-4 py-3"
+                  className="rounded-[1.15rem] border border-(--tone-success-border) bg-(--tone-success-bg)/28 px-4 py-3.5"
                 >
-                  <span className="text-sm font-semibold text-(--tone-success-foreground)">
+                  <p className="text-sm font-semibold text-(--tone-success-foreground)">
                     {win.metric}
-                  </span>
-                  {typeof win.impactAud === "number" ? (
-                    <span className="text-sm text-(--tone-success-foreground)/80">
-                      {" "}· {formatAud(win.impactAud)}
-                    </span>
-                  ) : null}
+                  </p>
+                  <p className="mt-1 text-sm leading-6 text-(--tone-success-foreground)/82">
+                    {typeof win.impactAud === "number"
+                      ? `${formatAud(win.impactAud)} protected or recovered from this signal.`
+                      : "A positive operating signal worth protecting next week."}
+                  </p>
                 </div>
               ))
             ) : (
-              <div className="rounded-xl border border-border/80 bg-background px-4 py-3 text-sm text-muted-foreground">
-                No standout positive signals captured this week.
+              <div className="rounded-[1.15rem] border border-border/55 bg-background/40 px-4 py-3.5">
+                <p className="text-sm leading-6 text-muted-foreground">
+                  No standout positive signals were captured in this week&apos;s
+                  model output.
+                </p>
               </div>
             )}
           </div>
         </div>
-      </article>
+      </ReportPanel>
     </section>
   );
 }

@@ -1,15 +1,17 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
-import { useRouter } from "next/navigation";
+import { Suspense, startTransition, useDeferredValue, useEffect, useMemo, useState } from "react";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Plus } from "lucide-react";
 import { useSession } from "@/lib/auth-client";
 import { formatAud } from "@/lib/format";
+import { AdminEmptyState } from "@/components/admin/empty-state";
+import { AdminPageHeader } from "@/components/admin/page-header";
+import { AdminSavedViews } from "@/components/admin/saved-views";
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from "@/components/ui/card";
 import { Empty, EmptyHeader, EmptyTitle, EmptyDescription, EmptyMedia, EmptyContent } from "@/components/ui/empty";
 import { TableSkeleton } from "@/components/admin/table-skeleton";
 import { TableToolbar } from "@/components/admin/table-toolbar";
-import { MetricCard } from "@/components/admin/metric-card";
 import { TablePagination, useTablePagination } from "@/components/admin/table-pagination";
 import { SortableTableHead, useTableSort } from "@/components/admin/sortable-table-head";
 import { Button } from "@/components/ui/button";
@@ -41,31 +43,46 @@ type IngredientSortKey =
   | "price"
   | "status";
 
-export default function IngredientsPage() {
+function IngredientsPageContent() {
   const session = useSession();
   const router = useRouter();
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
   const [ingredients, setIngredients] = useState<Ingredient[]>([]);
   const [loading, setLoading] = useState(true);
-  const [search, setSearch] = useState("");
-  const [filter, setFilter] = useState<StatusFilter>("all");
   const { sort, toggleSort } = useTableSort<IngredientSortKey>({
     key: "name",
     direction: "asc",
   });
-
-  async function load() {
-    setLoading(true);
-    const res = await fetch("/api/ingredients");
-    if (res.ok) {
-      setIngredients(await res.json());
-    }
-    setLoading(false);
-  }
+  const rawFilter = searchParams.get("view");
+  const filter: StatusFilter =
+    rawFilter === "active" || rawFilter === "inactive" ? rawFilter : "all";
+  const search = searchParams.get("q") ?? "";
+  const deferredSearch = useDeferredValue(search);
 
   useEffect(() => {
-    if (!session.isPending && session.data) {
-      void load();
+    if (session.isPending || !session.data) return;
+
+    let cancelled = false;
+
+    async function loadInitial() {
+      const res = await fetch("/api/ingredients");
+      const data = res.ok ? await res.json() : null;
+
+      if (cancelled) return;
+
+      if (data) {
+        setIngredients(data);
+      }
+
+      setLoading(false);
     }
+
+    void loadInitial();
+
+    return () => {
+      cancelled = true;
+    };
   }, [session.isPending, session.data]);
 
   const filteredIngredients = useMemo(() => {
@@ -75,12 +92,12 @@ export default function IngredientsPage() {
     } else if (filter === "inactive") {
       result = result.filter((i) => !i.isActive);
     }
-    if (search.trim()) {
-      const q = search.toLowerCase();
+    if (deferredSearch.trim()) {
+      const q = deferredSearch.toLowerCase();
       result = result.filter((i) => i.name.toLowerCase().includes(q) || i.baseUnit.toLowerCase().includes(q));
     }
     return result;
-  }, [ingredients, filter, search]);
+  }, [ingredients, filter, deferredSearch]);
   const sortedIngredients = useMemo(
     () =>
       sortItems(filteredIngredients, sort, {
@@ -111,32 +128,91 @@ export default function IngredientsPage() {
       avgPrice: priceSum / ingredients.length,
     };
   }, [ingredients]);
+  const viewOptions = useMemo(
+    () => [
+      {
+        value: "all" as const,
+        label: "All",
+        description: "Every ingredient in the catalogue, regardless of live status.",
+        count: ingredients.length,
+      },
+      {
+        value: "active" as const,
+        label: "Active",
+        description: "Only ingredients currently feeding live costing calculations.",
+        count: activeCount,
+      },
+      {
+        value: "inactive" as const,
+        label: "Inactive",
+        description: "Archived ingredients kept for history but excluded from live costing.",
+        count: Math.max(ingredients.length - activeCount, 0),
+      },
+    ],
+    [ingredients.length, activeCount]
+  );
+
+  function updateViewParams(next: { view?: StatusFilter; q?: string }) {
+    const params = new URLSearchParams(searchParams.toString());
+    const nextView = next.view ?? filter;
+    const nextQuery = next.q ?? search;
+
+    if (nextView === "all") {
+      params.delete("view");
+    } else {
+      params.set("view", nextView);
+    }
+
+    if (nextQuery.trim()) {
+      params.set("q", nextQuery);
+    } else {
+      params.delete("q");
+    }
+
+    const query = params.toString();
+    ingredientsPagination.resetPage();
+    startTransition(() => {
+      router.replace(query ? `${pathname}?${query}` : pathname, { scroll: false });
+    });
+  }
 
   return (
     <div className="flex flex-col gap-8">
-      <div className="flex flex-col gap-6">
-        <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-          <div className="flex max-w-2xl flex-col gap-2">
-            <h1 className="text-3xl font-bold tracking-tight text-foreground">Ingredients</h1>
-            <p className="text-sm text-muted-foreground">Keep the raw cost model clean. Units, yields and active purchase prices feed every downstream recipe, purchase normalization and report.</p>
-          </div>
-          <div className="shrink-0 pt-1">
-            <Button onClick={() => router.push("/admin/ingredients/new")}>
-              <Plus data-icon="inline-start" />
-              Add Ingredient
-            </Button>
-          </div>
-        </div>
+      <AdminPageHeader
+        eyebrow="Cost Inputs"
+        title="Ingredients"
+        description="Keep the raw cost model clean. Units, yields and active purchase prices feed every downstream recipe, purchase normalization and report."
+        action={
+          <Button onClick={() => router.push("/admin/ingredients/new")}>
+            <Plus data-icon="inline-start" />
+            Add Ingredient
+          </Button>
+        }
+        metrics={[
+          {
+            label: "Catalogue Size",
+            value: ingredients.length,
+            description: "tracked ingredients",
+          },
+          {
+            label: "Active Coverage",
+            value: `${activePct}%`,
+            description: `${activeCount} marked live`,
+          },
+          {
+            label: "Average Yield",
+            value: `${avgYield.toFixed(0)}%`,
+            description: "default edible yield",
+          },
+          {
+            label: "Average AP Cost",
+            value: formatAud(avgPrice),
+            description: "current purchase price",
+          },
+        ]}
+      />
 
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          <MetricCard label="Catalogue Size" value={ingredients.length} description="tracked ingredients" />
-          <MetricCard label="Active Coverage" value={`${activePct}%`} description={`${activeCount} marked live`} />
-          <MetricCard label="Average Yield" value={`${avgYield.toFixed(0)}%`} description="default edible yield" />
-          <MetricCard label="Average AP Cost" value={formatAud(avgPrice)} description="current purchase price" />
-        </div>
-      </div>
-
-      <Card>
+      <Card className="rounded-2xl border-border/50 shadow-none">
         <CardHeader>
           <CardTitle>Ingredient Library</CardTitle>
           <CardDescription>Review costing inputs before you touch recipes. Every edit updates the engine baseline immediately.</CardDescription>
@@ -146,27 +222,15 @@ export default function IngredientsPage() {
           <TableToolbar
             searchPlaceholder="Filter ingredients by name or unit..."
             searchValue={search}
-            onSearch={(term) => {
-              setSearch(term);
-              ingredientsPagination.resetPage();
-            }}
+            onSearch={(term) => updateViewParams({ q: term })}
             count={filteredIngredients.length}
             filters={
-              <div className="flex items-center gap-1">
-                {(["all", "active", "inactive"] as const).map((value) => (
-                  <Button
-                    key={value}
-                    variant={filter === value ? "secondary" : "outline"}
-                    size="sm"
-                    onClick={() => {
-                      setFilter(value);
-                      ingredientsPagination.resetPage();
-                    }}
-                  >
-                    {value === "all" ? "All" : value === "active" ? "Active" : "Inactive"}
-                  </Button>
-                ))}
-              </div>
+              <AdminSavedViews
+                label="Saved views"
+                value={filter}
+                onValueChange={(value) => updateViewParams({ view: value })}
+                options={viewOptions}
+              />
             }
           />
         )}
@@ -189,8 +253,22 @@ export default function IngredientsPage() {
             </Empty>
           </div>
         ) : filteredIngredients.length === 0 ? (
-          <div className="py-8 text-center text-sm text-muted-foreground">
-            No ingredients match your filter.
+          <div className="py-8">
+            <AdminEmptyState
+              icon={<FlaskConical />}
+              title="No ingredients match your filter"
+              description="Try another search term or reset the status filter."
+              action={
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => updateViewParams({ q: "", view: "all" })}
+                >
+                  Clear filters
+                </Button>
+              }
+              className="border-0 bg-transparent py-2"
+            />
           </div>
         ) : (
           <div className="rounded-md border">
@@ -243,5 +321,13 @@ export default function IngredientsPage() {
         </CardContent>
       </Card>
     </div>
+  );
+}
+
+export default function IngredientsPage() {
+  return (
+    <Suspense fallback={<TableSkeleton columns={5} />}>
+      <IngredientsPageContent />
+    </Suspense>
   );
 }
