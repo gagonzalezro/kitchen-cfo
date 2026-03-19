@@ -22,7 +22,7 @@ export async function GET(
         invoiceRef: true,
         importedAt: true,
         unmatchedLines: true,
-        supplier: { select: { name: true } },
+        supplier: { select: { name: true, leadTimeDays: true } },
         lines: {
           include: {
             ingredient: {
@@ -43,7 +43,21 @@ export async function GET(
       return NextResponse.json({ error: "Not found" }, { status: 404 });
     }
 
-    return NextResponse.json(batch);
+    const reportWindow = await prisma.weeklyReport.findFirst({
+      where: {
+        restaurantId,
+        weekStart: { lte: batch.invoiceDate },
+        weekEnd: { gte: batch.invoiceDate },
+      },
+      select: {
+        id: true,
+        weekStart: true,
+        weekEnd: true,
+        status: true,
+      },
+    });
+
+    return NextResponse.json({ ...batch, reportWindow });
   } catch (error) {
     return handleTenantError(error);
   }

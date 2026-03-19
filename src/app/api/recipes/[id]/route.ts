@@ -34,6 +34,9 @@ export async function GET(
       include: {
         ingredients: { include: { ingredient: true } },
         subRecipes: { select: SUB_RECIPE_SELECT },
+        _count: {
+          select: { posItems: true, salesLines: true, usedAsSubRecipeIn: true },
+        },
       },
     });
 
@@ -58,6 +61,17 @@ export async function GET(
       .div(recipe.yieldServings.toString())
       .toDecimalPlaces(2)
       .toNumber();
+    const posItemsPreview = await prisma.posItemRecipe.findMany({
+      where: { recipeId: id },
+      select: {
+        posItemId: true,
+        recipeFactor: true,
+        posItem: {
+          select: { name: true, posCode: true, isActive: true },
+        },
+      },
+      orderBy: { posItemId: "asc" },
+    });
 
     // Compute lineCostAud for each sub-recipe line
     const subRecipesWithCost = recipe.subRecipes.map((sr) => {
@@ -78,6 +92,11 @@ export async function GET(
       ...recipe,
       subRecipes: subRecipesWithCost,
       theoreticalCostAud,
+      posItemsPreview: posItemsPreview.map((mapping) => ({
+        posItemId: mapping.posItemId,
+        recipeFactor: Number(mapping.recipeFactor),
+        ...mapping.posItem,
+      })),
     });
   } catch (error) {
     return handleTenantError(error);
@@ -108,7 +127,7 @@ export async function PUT(
       );
     }
 
-    const { name, yieldServings, isActive, ingredients, subRecipes } =
+    const { name, yieldServings, isActive, ingredients, subRecipes, posItems } =
       parsed.data;
 
     // Validate sub-recipes + cycle detection if provided
@@ -183,6 +202,19 @@ export async function PUT(
               recipeId: id,
               subRecipeId: s.subRecipeId,
               quantity: s.quantity,
+            })),
+          });
+        }
+      }
+
+      if (posItems !== undefined) {
+        await tx.posItemRecipe.deleteMany({ where: { recipeId: id } });
+        if (posItems.length > 0) {
+          await tx.posItemRecipe.createMany({
+            data: posItems.map((p) => ({
+              recipeId: id,
+              posItemId: p.posItemId,
+              recipeFactor: p.recipeFactor,
             })),
           });
         }

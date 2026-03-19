@@ -13,14 +13,49 @@ import {
 } from "@/domain/purchases/normalize";
 import { Decimal } from "decimal.js";
 
-export async function GET(request: NextRequest) {
+function summarizeUnmatchedLines(unmatchedLines: unknown) {
+  if (!Array.isArray(unmatchedLines)) {
+    return { unmatchedCount: 0, unmatchedValue: 0 };
+  }
+
+  let unmatchedValue = 0;
+
+  for (const item of unmatchedLines) {
+    if (!item || typeof item !== "object") continue;
+    const record = item as Record<string, unknown>;
+    const rawItem =
+      record.rawItem && typeof record.rawItem === "object"
+        ? (record.rawItem as Record<string, unknown>)
+        : null;
+    const total =
+      typeof rawItem?.Total === "number"
+        ? rawItem.Total
+        : typeof record.Total === "number"
+          ? record.Total
+          : 0;
+
+    unmatchedValue += total;
+  }
+
+  return {
+    unmatchedCount: unmatchedLines.length,
+    unmatchedValue: Number(unmatchedValue.toFixed(2)),
+  };
+}
+
+export async function GET() {
   try {
     const { restaurantId } = await requireTenantRestaurantId();
 
     const batches = await prisma.purchaseBatch.findMany({
       where: { restaurantId },
-      include: {
-        supplier: { select: { name: true } },
+      select: {
+        id: true,
+        invoiceDate: true,
+        invoiceRef: true,
+        importedAt: true,
+        unmatchedLines: true,
+        supplier: { select: { name: true, leadTimeDays: true } },
         _count: { select: { lines: true } },
       },
       orderBy: { invoiceDate: "desc" },
@@ -37,7 +72,31 @@ export async function GET(request: NextRequest) {
     );
 
     return NextResponse.json(
-      batches.map((batch) => ({ ...batch, totalCost: totalMap.get(batch.id) ?? 0 }))
+      batches.map((batch) => {
+        const trackedTotal = totalMap.get(batch.id) ?? 0;
+        const unmatchedSummary = summarizeUnmatchedLines(batch.unmatchedLines);
+        const capturedLineCount =
+          batch._count.lines + unmatchedSummary.unmatchedCount;
+
+        return {
+          id: batch.id,
+          invoiceDate: batch.invoiceDate,
+          invoiceRef: batch.invoiceRef,
+          importedAt: batch.importedAt,
+          supplier: batch.supplier,
+          _count: batch._count,
+          totalCost: trackedTotal,
+          invoiceTotal: Number(
+            (trackedTotal + unmatchedSummary.unmatchedValue).toFixed(2),
+          ),
+          ...unmatchedSummary,
+          capturedLineCount,
+          matchCoveragePct:
+            capturedLineCount > 0
+              ? Math.round((batch._count.lines / capturedLineCount) * 100)
+              : 100,
+        };
+      })
     );
   } catch (error) {
     return handleTenantError(error);

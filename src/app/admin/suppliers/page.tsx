@@ -1,8 +1,9 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Loader2, Pencil, Plus, Trash2, Truck } from "lucide-react";
 import { useSession } from "@/lib/auth-client";
+import { formatDateLabel } from "@/lib/format";
 import { AdminEmptyState } from "@/components/admin/empty-state";
 import { AdminPageHeader } from "@/components/admin/page-header";
 import {
@@ -10,6 +11,7 @@ import {
   type ReadinessCheck,
 } from "@/components/admin/readiness-card";
 import { AdminRailNote } from "@/components/admin/rail-note";
+import { AdminTableCellStack } from "@/components/admin/table-cell-stack";
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from "@/components/ui/card";
 import { Empty, EmptyHeader, EmptyTitle, EmptyDescription, EmptyMedia, EmptyContent } from "@/components/ui/empty";
 import { TableSkeleton } from "@/components/admin/table-skeleton";
@@ -49,7 +51,7 @@ interface Supplier {
   email: string | null;
   leadTimeDays: number;
   createdAt: string;
-  _count: { purchases: number };
+  _count: { purchases: number; ingredientPacks: number };
 }
 
 const DEFAULT_FORM = {
@@ -59,6 +61,13 @@ const DEFAULT_FORM = {
 };
 
 type SupplierSortKey = "name" | "email" | "leadTime" | "purchases";
+
+function describeLeadTime(days: number) {
+  if (days <= 0) return "same-day supplier window";
+  if (days <= 2) return "short lead-time supplier";
+  if (days <= 7) return "within-the-week supplier";
+  return "long lead-time supplier";
+}
 
 export default function SuppliersPage() {
   const session = useSession();
@@ -76,14 +85,10 @@ export default function SuppliersPage() {
     direction: "asc",
   });
 
-  async function load() {
-    setLoading(true);
+  const refresh = useCallback(async () => {
     const res = await fetch("/api/suppliers");
-    if (res.ok) {
-      setSuppliers(await res.json());
-    }
-    setLoading(false);
-  }
+    if (res.ok) setSuppliers(await res.json());
+  }, []);
 
   useEffect(() => {
     if (session.isPending || !session.data) return;
@@ -147,7 +152,7 @@ export default function SuppliersPage() {
     if (res.ok) {
       setOpen(false);
       toast.success(editing ? "Supplier updated" : "Supplier created");
-      void load();
+      void refresh();
     } else {
       const data = await res.json();
       setError(data.error ?? "Save failed");
@@ -162,7 +167,7 @@ export default function SuppliersPage() {
 
     if (res.ok) {
       toast.success("Supplier deleted");
-      void load();
+      void refresh();
     } else {
       const data = await res.json();
       toast.error(data.error ?? "Delete failed");
@@ -490,17 +495,42 @@ export default function SuppliersPage() {
                 <TableBody>
                   {suppliersPagination.pageItems.map((supplier) => (
                     <TableRow key={supplier.id}>
-                      <TableCell className="font-medium text-foreground">{supplier.name}</TableCell>
-                      <TableCell className="text-muted-foreground">
-                        {supplier.email ? supplier.email : (
-                          <span className="text-muted-foreground/50">—</span>
-                        )}
-                      </TableCell>
-                      <TableCell className="tabular-nums">{supplier.leadTimeDays}d</TableCell>
                       <TableCell>
-                        <Badge variant={supplier._count.purchases > 0 ? "default" : "outline"}>
-                          {supplier._count.purchases}
-                        </Badge>
+                        <AdminTableCellStack
+                          title={supplier.name}
+                          description={`Added ${formatDateLabel(supplier.createdAt)}`}
+                        />
+                      </TableCell>
+                      <TableCell>
+                        <AdminTableCellStack
+                          title={
+                            supplier.email ? (
+                              supplier.email
+                            ) : (
+                              <span className="text-muted-foreground/50">No email on file</span>
+                            )
+                          }
+                          description={`${supplier._count.ingredientPacks} ingredient pack${supplier._count.ingredientPacks === 1 ? "" : "s"} linked`}
+                          titleClassName={supplier.email ? "text-muted-foreground font-normal" : ""}
+                        />
+                      </TableCell>
+                      <TableCell>
+                        <AdminTableCellStack
+                          title={`${supplier.leadTimeDays}d`}
+                          description={describeLeadTime(supplier.leadTimeDays)}
+                          titleClassName="tabular-nums"
+                        />
+                      </TableCell>
+                      <TableCell>
+                        <AdminTableCellStack
+                          title={
+                            <Badge variant={supplier._count.purchases > 0 ? "default" : "outline"}>
+                              {supplier._count.purchases}
+                            </Badge>
+                          }
+                          description={`${supplier._count.ingredientPacks} pack${supplier._count.ingredientPacks === 1 ? "" : "s"} configured`}
+                          titleClassName="w-fit"
+                        />
                       </TableCell>
                       <TableCell className="text-right">
                         <div className="flex items-center justify-end gap-1">

@@ -13,7 +13,14 @@ export async function GET() {
 
     const suppliers = await prisma.supplier.findMany({
       where: { restaurantId },
-      include: { _count: { select: { purchases: true } } },
+      include: {
+        _count: {
+          select: {
+            purchases: true,
+            ingredientPacks: true,
+          },
+        },
+      },
       orderBy: { name: "asc" },
     });
 

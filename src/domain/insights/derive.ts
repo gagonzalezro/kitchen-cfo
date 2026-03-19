@@ -5,6 +5,7 @@
 
 import type { WeeklyMetricsJSON } from "@/domain/types";
 import type { Insight, InsightSeverity } from "./types";
+import { RULES } from "@/domain/config/rules";
 
 // ─── Formatters (internal) ──────────────────────────────────────────────────
 
@@ -36,7 +37,29 @@ export function deriveInsights(
   const usageIssueIds = new Set<string>();
 
   // ── 1. Price spikes (from topMarginDrops) ─────────────────────────────
+  // Ingredients with negligible theoretical consumption = data gap, not operational signal
+  const coverageGapIds = new Set(
+    metrics.ingredientBreakdown
+      .filter((i) => i.theoreticalConsumptionAP < RULES.COVERAGE_GAP_THEORETICAL_EPSILON)
+      .map((i) => i.ingredientId),
+  );
+
   for (const drop of metrics.topMarginDrops) {
+    if (coverageGapIds.has(drop.ingredientId)) {
+      insights.push({
+        type: "coverage_gap",
+        severity: drop.weeklyImpactAud > 100 ? "notable" : "informational",
+        ingredientId: drop.ingredientId,
+        ingredientName: drop.ingredientName,
+        headline: `${drop.ingredientName} has purchases but no recipe — ${aud(drop.weeklyImpactAud)} unattributed`,
+        explanation:
+          "This ingredient was purchased this week but has no active recipe. The full purchase cost appears as variance because there is no theoretical baseline.",
+        actionable: `Add or complete the recipe/mapping for ${drop.ingredientName} to enable accurate variance tracking.`,
+        impactAud: drop.weeklyImpactAud,
+      });
+      continue;
+    }
+
     priceIssueIds.add(drop.ingredientId);
 
     const severity: InsightSeverity =
@@ -168,7 +191,12 @@ export function deriveInsights(
   }
 
   // ── 7. Week-over-week trends (from wow* fields) ──────────────────────
-  if (metrics.wowSalesChangePct != null) {
+  // Suppress when prior week had insufficient sales days for a meaningful baseline
+  const suppressWoW =
+    priorMetrics != null &&
+    priorMetrics.salesDaysCount < RULES.WOW_MIN_PRIOR_SALES_DAYS;
+
+  if (!suppressWoW && metrics.wowSalesChangePct != null) {
     const changePct = metrics.wowSalesChangePct;
     const direction = changePct > 0 ? "up" : changePct < 0 ? "down" : "flat";
     const severity: InsightSeverity =
@@ -192,7 +220,7 @@ export function deriveInsights(
     });
   }
 
-  if (metrics.wowFoodCostPtChange != null) {
+  if (!suppressWoW && metrics.wowFoodCostPtChange != null) {
     const ptChange = metrics.wowFoodCostPtChange;
     const direction = ptChange > 0 ? "up" : ptChange < 0 ? "down" : "flat";
     const severity: InsightSeverity =
@@ -215,7 +243,7 @@ export function deriveInsights(
     }
   }
 
-  if (metrics.wowVarianceAudChange != null) {
+  if (!suppressWoW && metrics.wowVarianceAudChange != null) {
     const audChange = metrics.wowVarianceAudChange;
 
     if (Math.abs(audChange) > 30) {

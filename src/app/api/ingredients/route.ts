@@ -7,16 +7,65 @@ import { prisma } from "@/lib/db";
 import { requireTenantRestaurantId, handleTenantError } from "@/lib/tenant";
 import { CreateIngredientSchema } from "@/domain/schemas/ingredients";
 
-export async function GET(request: NextRequest) {
+export async function GET() {
   try {
     const { restaurantId } = await requireTenantRestaurantId();
 
     const ingredients = await prisma.ingredient.findMany({
       where: { restaurantId },
+      select: {
+        id: true,
+        name: true,
+        baseUnit: true,
+        defaultYieldPct: true,
+        currentPriceAP: true,
+        priceUpdatedAt: true,
+        isActive: true,
+        packs: {
+          select: {
+            supplierId: true,
+            price: true,
+          },
+        },
+        _count: {
+          select: {
+            packs: true,
+            recipeLines: true,
+            purchaseLines: true,
+          },
+        },
+      },
       orderBy: { name: "asc" },
     });
 
-    return NextResponse.json(ingredients);
+    return NextResponse.json(
+      ingredients.map((ingredient) => {
+        const supplierCount = new Set(
+          ingredient.packs
+            .map((pack) => pack.supplierId)
+            .filter((supplierId): supplierId is string => Boolean(supplierId)),
+        ).size;
+        const pricedPackCount = ingredient.packs.reduce(
+          (sum, pack) => sum + (pack.price != null ? 1 : 0),
+          0,
+        );
+
+        return {
+          id: ingredient.id,
+          name: ingredient.name,
+          baseUnit: ingredient.baseUnit,
+          defaultYieldPct: ingredient.defaultYieldPct,
+          currentPriceAP: ingredient.currentPriceAP,
+          priceUpdatedAt: ingredient.priceUpdatedAt,
+          isActive: ingredient.isActive,
+          packCount: ingredient._count.packs,
+          supplierCount,
+          pricedPackCount,
+          recipeCount: ingredient._count.recipeLines,
+          purchaseCount: ingredient._count.purchaseLines,
+        };
+      }),
+    );
   } catch (error) {
     return handleTenantError(error);
   }

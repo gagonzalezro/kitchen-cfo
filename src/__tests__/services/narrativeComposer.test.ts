@@ -213,3 +213,145 @@ describe("generateChefNarrative", () => {
     }
   });
 });
+
+// ─── Fix 5: FC% Confidence Label ─────────────────────────────────────────────
+
+describe("FC% confidence label", () => {
+  const LOW_COVERAGE_METRICS: WeeklyMetricsJSON = {
+    ...BASE_METRICS,
+    dciPurchaseCoverage: 55,
+    recipeCoveragePct: 40,
+  };
+
+  it("owner narrative includes LOW confidence label when data is sparse", () => {
+    const result = generateOwnerNarrative(LOW_COVERAGE_METRICS);
+    expect(result).toContain("LOW confidence");
+  });
+
+  it("chef narrative includes LOW confidence label when data is sparse", () => {
+    const result = generateChefNarrative(LOW_COVERAGE_METRICS);
+    expect(result).toContain("LOW confidence");
+  });
+
+  it("owner narrative has NO confidence label when coverages are adequate", () => {
+    const result = generateOwnerNarrative(BASE_METRICS); // 100% coverage
+    expect(result).not.toContain("LOW confidence");
+  });
+
+  it("chef narrative has NO confidence label when coverages are adequate", () => {
+    const result = generateChefNarrative(BASE_METRICS);
+    expect(result).not.toContain("LOW confidence");
+  });
+});
+
+// ─── Fix 4: Typed Action Engine ──────────────────────────────────────────────
+
+describe("typed action engine", () => {
+  it("renders supplier-specific action for price_spike", () => {
+    // BASE_METRICS has a price spike on Chicken (also compound due to waste)
+    // Remove waste to isolate price_spike
+    const metrics: WeeklyMetricsJSON = { ...BASE_METRICS, wasteFlags: [] };
+    const result = generateOwnerNarrative(metrics);
+    expect(result).toContain("Review Chicken supplier pricing");
+    expect(result).toContain("compare against backup suppliers");
+  });
+
+  it("renders prep-specific action for usage_anomaly", () => {
+    const metrics: WeeklyMetricsJSON = { ...BASE_METRICS, topMarginDrops: [] };
+    const result = generateOwnerNarrative(metrics);
+    expect(result).toContain("Audit Chicken prep quantities");
+    expect(result).toContain("portioning against recipe spec");
+  });
+});
+
+// ─── Fix 1+3: Coverage Gap in Narrative ─────────────────────────────────────
+
+describe("coverage gap rendering in narrative", () => {
+  const GAP_METRICS: WeeklyMetricsJSON = {
+    ...BASE_METRICS,
+    topMarginDrops: [
+      {
+        ingredientName: "Braised Beef",
+        ingredientId: "ing-99",
+        priceAPPrevious: 0,
+        priceAPCurrent: 12.33,
+        priceChangePct: 0,
+        marginPrevPct: 0,
+        marginCurrPct: 0,
+        weeklyImpactAud: 185,
+      },
+    ],
+    wasteFlags: [],
+    ingredientBreakdown: [
+      ...BASE_METRICS.ingredientBreakdown,
+      {
+        ingredientName: "Braised Beef",
+        ingredientId: "ing-99",
+        baseUnit: "KG",
+        currentPriceAP: 12.33,
+        yieldPct: 100,
+        theoreticalConsumptionAP: 0,
+        actualPurchasedAP: 15,
+        differenceAP: 15,
+        costTheoreticalAud: 0,
+        costActualAud: 185,
+        varianceAud: 185,
+      },
+    ],
+  };
+
+  it("owner narrative shows Data quality section for per-ingredient coverage gaps", () => {
+    const result = generateOwnerNarrative(GAP_METRICS);
+    expect(result).toContain("Data quality");
+    expect(result).toContain("Braised Beef");
+    expect(result).toContain("no recipe");
+    // Should NOT contain price spike action for this ingredient
+    expect(result).not.toContain("Review Braised Beef supplier pricing");
+  });
+
+  it("chef narrative shows recipe-needed note for per-ingredient coverage gaps", () => {
+    const result = generateChefNarrative(GAP_METRICS);
+    expect(result).toContain("recipes added");
+    expect(result).toContain("Braised Beef");
+  });
+});
+
+// ─── Fix 3: Signal Cap on LOW DCI ───────────────────────────────────────────
+
+describe("signal cap on LOW DCI", () => {
+  // Create metrics with many operational signals + LOW DCI
+  const MANY_SIGNALS_LOW_DCI: WeeklyMetricsJSON = {
+    ...BASE_METRICS,
+    dci: "LOW",
+    dciScore: 40,
+    dciReasons: ["Sales data covers 1/7 days"],
+    topMarginDrops: [
+      { ingredientName: "Ing A", ingredientId: "a", priceAPPrevious: 10, priceAPCurrent: 15, priceChangePct: 50, marginPrevPct: 0, marginCurrPct: 0, weeklyImpactAud: 200 },
+      { ingredientName: "Ing B", ingredientId: "b", priceAPPrevious: 10, priceAPCurrent: 14, priceChangePct: 40, marginPrevPct: 0, marginCurrPct: 0, weeklyImpactAud: 150 },
+      { ingredientName: "Ing C", ingredientId: "c", priceAPPrevious: 10, priceAPCurrent: 13, priceChangePct: 30, marginPrevPct: 0, marginCurrPct: 0, weeklyImpactAud: 120 },
+      { ingredientName: "Ing D", ingredientId: "d", priceAPPrevious: 10, priceAPCurrent: 12, priceChangePct: 20, marginPrevPct: 0, marginCurrPct: 0, weeklyImpactAud: 100 },
+    ],
+    wasteFlags: [],
+    ingredientBreakdown: [
+      { ingredientName: "Ing A", ingredientId: "a", baseUnit: "KG", currentPriceAP: 15, yieldPct: 100, theoreticalConsumptionAP: 10, actualPurchasedAP: 20, differenceAP: 10, costTheoreticalAud: 150, costActualAud: 300, varianceAud: 200 },
+      { ingredientName: "Ing B", ingredientId: "b", baseUnit: "KG", currentPriceAP: 14, yieldPct: 100, theoreticalConsumptionAP: 10, actualPurchasedAP: 18, differenceAP: 8, costTheoreticalAud: 140, costActualAud: 252, varianceAud: 150 },
+      { ingredientName: "Ing C", ingredientId: "c", baseUnit: "KG", currentPriceAP: 13, yieldPct: 100, theoreticalConsumptionAP: 10, actualPurchasedAP: 16, differenceAP: 6, costTheoreticalAud: 130, costActualAud: 208, varianceAud: 120 },
+      { ingredientName: "Ing D", ingredientId: "d", baseUnit: "KG", currentPriceAP: 12, yieldPct: 100, theoreticalConsumptionAP: 10, actualPurchasedAP: 15, differenceAP: 5, costTheoreticalAud: 120, costActualAud: 180, varianceAud: 100 },
+    ],
+  };
+
+  it("owner narrative caps operational signals to 3 when DCI is LOW", () => {
+    const result = generateOwnerNarrative(MANY_SIGNALS_LOW_DCI);
+    // Should NOT mention Ing D (4th signal)
+    expect(result).not.toContain("Ing D");
+    // Should mention top 3
+    expect(result).toContain("Ing A");
+    expect(result).toContain("Ing B");
+    expect(result).toContain("Ing C");
+  });
+
+  it("chef narrative caps opportunities to 3 when DCI is LOW", () => {
+    const result = generateChefNarrative(MANY_SIGNALS_LOW_DCI);
+    expect(result).not.toContain("Ing D");
+  });
+});

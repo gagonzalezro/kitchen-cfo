@@ -7,6 +7,7 @@ const srcDir = path.join(rootDir, "src");
 const allowedRawTableFiles = new Set([
   "src/components/ui/table.tsx",
   "src/services/email/templates/chefReport.ts",
+  "src/services/email/templates/helpers.ts",
   "src/services/email/templates/ownerReport.ts",
 ]);
 

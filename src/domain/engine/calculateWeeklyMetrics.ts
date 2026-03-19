@@ -125,13 +125,9 @@ export function calculateWeeklyMetrics(input: EngineInput): WeeklyMetricsJSON {
     salesTotal.toNumber()
   );
 
-  // G2: ABORT if coverage < 30%
-  if (coverageResult.status === "ABORT") {
-    throw new EngineGuardrailError(
-      coverageResult.reason ?? "Recipe coverage too low.",
-      "ABORT_RECIPE_COVERAGE"
-    );
-  }
+  // G2: Degraded mode if coverage < 30% (was: ABORT)
+  // Engine runs with zeroed theoretical values; DCI capped at DEGRADED threshold.
+  const degradedMode = coverageResult.status === "ABORT";
 
   // ─── Theoretical Food Cost ───
   const ingredientConsumption = new Map<string, Decimal>();
@@ -174,11 +170,17 @@ export function calculateWeeklyMetrics(input: EngineInput): WeeklyMetricsJSON {
   const foodCostRealPct = foodCostRealAud.div(salesTotal).mul(100);
 
   // ─── Variance ───
-  const variancePct = foodCostRealPct.minus(foodCostTheoreticalPct);
-  const varianceAud = foodCostRealAud.minus(foodCostTheoreticalAud);
+  // In degraded mode: no theoretical baseline → no variance is computable.
+  const variancePct = degradedMode
+    ? new Decimal(0)
+    : foodCostRealPct.minus(foodCostTheoreticalPct);
+  const varianceAud = degradedMode
+    ? new Decimal(0)
+    : foodCostRealAud.minus(foodCostTheoreticalAud);
 
-  const varianceDirection: "OVER" | "UNDER" | "ON_TARGET" =
-    varianceAud.greaterThan(RULES.VARIANCE_OVER_THRESHOLD_AUD)
+  const varianceDirection: "OVER" | "UNDER" | "ON_TARGET" = degradedMode
+    ? "ON_TARGET"
+    : varianceAud.greaterThan(RULES.VARIANCE_OVER_THRESHOLD_AUD)
       ? "OVER"
       : varianceAud.lessThan(RULES.VARIANCE_UNDER_THRESHOLD_AUD)
         ? "UNDER"
@@ -296,17 +298,27 @@ export function calculateWeeklyMetrics(input: EngineInput): WeeklyMetricsJSON {
   }
 
   // Sort by impact, limit to top N
-  topMarginDrops.sort((a, b) => b.weeklyImpactAud - a.weeklyImpactAud);
-  wasteFlags.sort((a, b) => b.estimatedWasteAud - a.estimatedWasteAud);
-  wins.sort((a, b) => (b.impactAud ?? 0) - (a.impactAud ?? 0));
+  // In degraded mode: no theoretical → no margin drops, waste, or wins.
+  if (degradedMode) {
+    topMarginDrops.length = 0;
+    wasteFlags.length = 0;
+    wins.length = 0;
+  } else {
+    topMarginDrops.sort((a, b) => b.weeklyImpactAud - a.weeklyImpactAud);
+    wasteFlags.sort((a, b) => b.estimatedWasteAud - a.estimatedWasteAud);
+    wins.sort((a, b) => (b.impactAud ?? 0) - (a.impactAud ?? 0));
+  }
 
   const topDrops = topMarginDrops.slice(0, RULES.TOP_MARGIN_DROPS);
   const topWaste = wasteFlags.slice(0, RULES.TOP_WASTE_FLAGS);
   const topWins = wins.slice(0, RULES.TOP_WINS);
 
   // ─── Waste totals ───
-  const totalWaste_kg = totalPurchasesAP_kg.minus(totalTheoreticalAP_kg);
-  const totalWastePct = totalPurchasesAP_kg.isZero()
+  // In degraded mode: no baseline → no waste can be computed.
+  const totalWaste_kg = degradedMode
+    ? new Decimal(0)
+    : totalPurchasesAP_kg.minus(totalTheoreticalAP_kg);
+  const totalWastePct = degradedMode || totalPurchasesAP_kg.isZero()
     ? new Decimal(0)
     : totalWaste_kg.div(totalPurchasesAP_kg).mul(100);
 
@@ -318,8 +330,17 @@ export function calculateWeeklyMetrics(input: EngineInput): WeeklyMetricsJSON {
     coverageResult.recipeCoveragePct
   );
 
+  // Degraded mode: force DCI LOW + cap score at degraded threshold
+  if (degradedMode) {
+    dciResult.level = "LOW";
+    dciResult.score = Math.min(dciResult.score, RULES.DCI_SCORE_CAP_DEGRADED);
+    dciResult.reasons.unshift(
+      "Recipe coverage below 30% — operating in degraded mode. Only actual purchase pressure is available, not theoretical variance."
+    );
+  }
+
   // G3: Force DCI LOW if recipe coverage is LOW + cap score ≤ 59
-  if (coverageResult.status === "LOW") {
+  if (!degradedMode && coverageResult.status === "LOW") {
     dciResult.level = "LOW";
     dciResult.score = Math.min(dciResult.score, RULES.DCI_SCORE_MEDIUM - 1);
     if (coverageResult.reason) {
@@ -343,7 +364,7 @@ export function calculateWeeklyMetrics(input: EngineInput): WeeklyMetricsJSON {
   const recoverableMargin = computeRecoverableMargin({
     totalPriceVarianceAud: priceVar,
     totalUsageVarianceAud: usageVar,
-    totalWasteAud: totalWasteAud.toNumber(),
+    totalWasteAud: degradedMode ? 0 : totalWasteAud.toNumber(),
     purchaseCoverageIsLow,
   });
 
@@ -379,19 +400,43 @@ export function calculateWeeklyMetrics(input: EngineInput): WeeklyMetricsJSON {
 
   // ─── suggestedChefActions (max 3, from engine findings) ───
   const suggestedChefActions: string[] = [];
-  const coveredInActions = new Set<string>();
 
-  for (const flag of topWaste.slice(0, 2)) {
-    suggestedChefActions.push(
-      `Check ${flag.ingredientName} prep quantities — ${flag.wastePct.toFixed(1)}% above recipe target.`
-    );
-    coveredInActions.add(flag.ingredientId);
-  }
-  for (const drop of topDrops.slice(0, 1)) {
-    if (!coveredInActions.has(drop.ingredientId)) {
+  if (degradedMode) {
+    // Generic purchase/supplier/order-control actions — never recipe-based.
+    const topBySpend = [...ingredientBreakdown]
+      .filter((ib) => ib.costActualAud > 0)
+      .sort((a, b) => b.costActualAud - a.costActualAud);
+
+    if (topBySpend[0]) {
       suggestedChefActions.push(
-        `Review ${drop.ingredientName} supplier pricing — AUD $${drop.weeklyImpactAud.toFixed(2)} weekly impact.`
+        `Review supplier pricing for ${topBySpend[0].ingredientName} — largest purchase this week.`
       );
+    }
+    if (topBySpend[1]) {
+      suggestedChefActions.push(
+        `Check ordering levels for ${topBySpend[1].ingredientName}.`
+      );
+    }
+    if (topBySpend[2]) {
+      suggestedChefActions.push(
+        `Verify prep and portion control on dishes using ${topBySpend[2].ingredientName}.`
+      );
+    }
+  } else {
+    const coveredInActions = new Set<string>();
+
+    for (const flag of topWaste.slice(0, 2)) {
+      suggestedChefActions.push(
+        `Check ${flag.ingredientName} prep quantities — ${flag.wastePct.toFixed(1)}% above recipe target.`
+      );
+      coveredInActions.add(flag.ingredientId);
+    }
+    for (const drop of topDrops.slice(0, 1)) {
+      if (!coveredInActions.has(drop.ingredientId)) {
+        suggestedChefActions.push(
+          `Review ${drop.ingredientName} supplier pricing — AUD $${drop.weeklyImpactAud.toFixed(2)} weekly impact.`
+        );
+      }
     }
   }
 
@@ -422,7 +467,7 @@ export function calculateWeeklyMetrics(input: EngineInput): WeeklyMetricsJSON {
     totalTheoreticalAP_kg: totalTheoreticalAP_kg.toDecimalPlaces(2).toNumber(),
     totalWaste_kg: totalWaste_kg.toDecimalPlaces(2).toNumber(),
     totalWastePct: totalWastePct.toDecimalPlaces(2).toNumber(),
-    totalWasteAud: totalWasteAud.toDecimalPlaces(2).toNumber(),
+    totalWasteAud: degradedMode ? 0 : totalWasteAud.toDecimalPlaces(2).toNumber(),
 
     weeklyTargetPct: restaurant.foodCostTargetPct,
     potentialSavingsAud: potentialSavingsAud.toDecimalPlaces(2).toNumber(),

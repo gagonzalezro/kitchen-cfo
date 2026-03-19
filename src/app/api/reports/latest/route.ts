@@ -1,11 +1,11 @@
 // src/app/api/reports/latest/route.ts
 // GET /api/reports/latest — get the latest GENERATED or SENT report
 
-import { NextRequest, NextResponse } from "next/server";
+import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { requireTenantRestaurantId, handleTenantError } from "@/lib/tenant";
 
-export async function GET(request: NextRequest) {
+export async function GET() {
   try {
     const { restaurantId } = await requireTenantRestaurantId();
 

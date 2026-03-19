@@ -158,13 +158,12 @@
 
   html {
     scroll-behavior: smooth;
-    color-scheme: light;
+    color-scheme: dark;
   }
 
   body {
     @apply bg-background text-foreground;
     font-family: var(--font-manrope), sans-serif;
-    color-scheme: dark;
   }
 
   h1,
@@ -216,16 +215,8 @@
     @apply text-[clamp(2rem,3vw,3.35rem)] font-semibold tracking-[-0.055em] text-foreground;
   }
 
-  .section-title {
-    @apply text-[1.45rem] font-semibold tracking-[-0.04em] text-foreground;
-  }
-
   .body-muted {
     @apply text-base leading-8 text-muted-foreground;
-  }
-
-  .caption {
-    @apply text-sm leading-6 text-muted-foreground;
   }
 
   /* Eyebrow label — small caps section identifier */

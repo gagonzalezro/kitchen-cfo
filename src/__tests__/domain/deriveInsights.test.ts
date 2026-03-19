@@ -496,3 +496,145 @@ describe("deriveInsights — multi-week trends", () => {
     expect(multiPrice.length).toBe(0);
   });
 });
+
+// ─── Coverage Gap Reclassification ──────────────────────────────────────────
+
+describe("deriveInsights — coverage gap reclassification", () => {
+  const NO_RECIPE_METRICS: WeeklyMetricsJSON = {
+    ...BASE_METRICS,
+    topMarginDrops: [
+      {
+        ingredientName: "Braised Beef",
+        ingredientId: "ing-99",
+        priceAPPrevious: 0,
+        priceAPCurrent: 12.33,
+        priceChangePct: 0,
+        marginPrevPct: 0,
+        marginCurrPct: 0,
+        weeklyImpactAud: 185,
+      },
+    ],
+    wasteFlags: [],
+    ingredientBreakdown: [
+      ...BASE_METRICS.ingredientBreakdown,
+      {
+        ingredientName: "Braised Beef",
+        ingredientId: "ing-99",
+        baseUnit: "KG",
+        currentPriceAP: 12.33,
+        yieldPct: 100,
+        theoreticalConsumptionAP: 0,
+        actualPurchasedAP: 15,
+        differenceAP: 15,
+        costTheoreticalAud: 0,
+        costActualAud: 185,
+        varianceAud: 185,
+      },
+    ],
+  };
+
+  it("reclassifies margin drop as coverage_gap when theoreticalConsumptionAP < epsilon", () => {
+    const insights = deriveInsights(NO_RECIPE_METRICS);
+    const spikes = insights.filter((i) => i.type === "price_spike" && i.ingredientId === "ing-99");
+    const gaps = insights.filter((i) => i.type === "coverage_gap" && i.ingredientId === "ing-99");
+
+    expect(spikes.length).toBe(0);
+    expect(gaps.length).toBe(1);
+    expect(gaps[0].headline).toContain("Braised Beef");
+    expect(gaps[0].headline).toContain("no recipe");
+    expect(gaps[0].headline).toContain("$185.00");
+    expect(gaps[0].actionable).toContain("recipe/mapping");
+  });
+
+  it("uses notable severity for coverage_gap with impact > $100", () => {
+    const insights = deriveInsights(NO_RECIPE_METRICS);
+    const gap = insights.find((i) => i.type === "coverage_gap" && i.ingredientId === "ing-99");
+    expect(gap?.severity).toBe("notable");
+  });
+
+  it("uses informational severity for coverage_gap with impact <= $100", () => {
+    const metrics: WeeklyMetricsJSON = {
+      ...NO_RECIPE_METRICS,
+      topMarginDrops: [{ ...NO_RECIPE_METRICS.topMarginDrops[0], weeklyImpactAud: 60 }],
+    };
+    const insights = deriveInsights(metrics);
+    const gap = insights.find((i) => i.type === "coverage_gap" && i.ingredientId === "ing-99");
+    expect(gap?.severity).toBe("informational");
+  });
+
+  it("does NOT add coverage_gap ingredient to priceIssueIds (no compound_issue)", () => {
+    const metrics: WeeklyMetricsJSON = {
+      ...NO_RECIPE_METRICS,
+      wasteFlags: [
+        {
+          ingredientName: "Braised Beef",
+          ingredientId: "ing-99",
+          purchasedAP_kg: 15,
+          theoreticalAP_kg: 0,
+          differenceKg: 15,
+          wastePct: 100,
+          estimatedWasteAud: 185,
+        },
+      ],
+    };
+    const insights = deriveInsights(metrics);
+    const compounds = insights.filter((i) => i.type === "compound_issue" && i.ingredientId === "ing-99");
+    expect(compounds.length).toBe(0);
+  });
+
+  it("preserves normal price_spike when theoreticalConsumptionAP > 0", () => {
+    // BASE_METRICS Chicken has theoretical 12.5 — should stay as price_spike
+    const insights = deriveInsights(BASE_METRICS);
+    const spikes = insights.filter((i) => i.type === "price_spike");
+    expect(spikes.length).toBe(1);
+    expect(spikes[0].ingredientName).toBe("Chicken");
+  });
+});
+
+// ─── WoW Suppression ───────────────────────────────────────────────────────
+
+describe("deriveInsights — WoW suppression when prior week has insufficient data", () => {
+  const SPARSE_PRIOR: WeeklyMetricsJSON = {
+    ...BASE_METRICS,
+    weekStart: "2026-02-23",
+    weekEnd: "2026-03-01",
+    salesDaysCount: 1,
+  };
+
+  it("suppresses wow_revenue when priorMetrics.salesDaysCount < 3", () => {
+    const metrics: WeeklyMetricsJSON = { ...BASE_METRICS, wowSalesChangePct: 1152.2 };
+    const insights = deriveInsights(metrics, SPARSE_PRIOR);
+    expect(insights.filter((i) => i.type === "wow_revenue").length).toBe(0);
+  });
+
+  it("suppresses wow_fc_trend when priorMetrics.salesDaysCount < 3", () => {
+    const metrics: WeeklyMetricsJSON = { ...BASE_METRICS, wowFoodCostPtChange: 25 };
+    const insights = deriveInsights(metrics, SPARSE_PRIOR);
+    expect(insights.filter((i) => i.type === "wow_fc_trend").length).toBe(0);
+  });
+
+  it("suppresses wow_variance_trend when priorMetrics.salesDaysCount < 3", () => {
+    const metrics: WeeklyMetricsJSON = { ...BASE_METRICS, wowVarianceAudChange: 500 };
+    const insights = deriveInsights(metrics, SPARSE_PRIOR);
+    expect(insights.filter((i) => i.type === "wow_variance_trend").length).toBe(0);
+  });
+
+  it("allows WoW insights when priorMetrics.salesDaysCount >= 3", () => {
+    const validPrior: WeeklyMetricsJSON = { ...SPARSE_PRIOR, salesDaysCount: 3 };
+    const metrics: WeeklyMetricsJSON = { ...BASE_METRICS, wowSalesChangePct: -20 };
+    const insights = deriveInsights(metrics, validPrior);
+    expect(insights.filter((i) => i.type === "wow_revenue").length).toBe(1);
+  });
+
+  it("allows WoW insights when priorMetrics is undefined (existing behavior)", () => {
+    const metrics: WeeklyMetricsJSON = { ...BASE_METRICS, wowSalesChangePct: -20 };
+    const insights = deriveInsights(metrics);
+    expect(insights.filter((i) => i.type === "wow_revenue").length).toBe(1);
+  });
+
+  it("allows WoW insights when priorMetrics is null (existing behavior)", () => {
+    const metrics: WeeklyMetricsJSON = { ...BASE_METRICS, wowSalesChangePct: -20 };
+    const insights = deriveInsights(metrics, null);
+    expect(insights.filter((i) => i.type === "wow_revenue").length).toBe(1);
+  });
+});

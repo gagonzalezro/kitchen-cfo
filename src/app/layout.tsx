@@ -35,7 +35,6 @@ export default function RootLayout({
     <html lang="en" suppressHydrationWarning data-palette={DEFAULT_PALETTE}>
       <body
         className={`${manrope.variable} ${plexMono.variable} antialiased`}
-        suppressHydrationWarning
       >
         <Script id="profitlens-palette-init" strategy="beforeInteractive">
           {PALETTE_INIT_SCRIPT}

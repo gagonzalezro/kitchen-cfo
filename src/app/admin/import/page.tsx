@@ -202,7 +202,7 @@ function PasteImportCard() {
   }
 
   return (
-    <Card className="rounded-2xl border-border/50 shadow-none">
+    <Card className="rounded-[1.6rem] border-border/55 bg-card/42 shadow-none backdrop-blur-sm">
       <CardHeader>
         <div className="flex items-center gap-3">
           <div className="flex size-9 items-center justify-center rounded-xl bg-primary/10 text-primary">
@@ -256,7 +256,7 @@ function PasteImportCard() {
         {result &&
           (result.ok ? (
             <Alert>
-              <CheckCircle2 className="size-4 text-green-500" />
+              <CheckCircle2 className="size-4 text-(--tone-success-foreground)" />
               <AlertTitle>
                 {TYPE_LABELS[result.type ?? ""] ?? "Import"} complete
               </AlertTitle>
@@ -348,7 +348,7 @@ function ImportCard({ config }: { config: ImportConfig }) {
   }
 
   return (
-    <Card className="flex flex-col rounded-2xl border-border/50 shadow-none">
+    <Card className="flex flex-col rounded-[1.6rem] border-border/55 bg-card/42 shadow-none backdrop-blur-sm">
       <CardHeader>
         <div className="flex items-center gap-3">
           <div className="flex size-9 items-center justify-center rounded-xl bg-primary/10 text-primary">
@@ -398,7 +398,7 @@ function ImportCard({ config }: { config: ImportConfig }) {
         {result &&
           (result.ok ? (
             <Alert>
-              <CheckCircle2 className="size-4 text-green-500" />
+              <CheckCircle2 className="size-4 text-(--tone-success-foreground)" />
               <AlertTitle>Import complete</AlertTitle>
               <AlertDescription className="text-xs">
                 {result.format && (

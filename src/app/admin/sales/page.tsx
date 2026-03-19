@@ -1,20 +1,22 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   ArrowUpRight,
   AlertCircle,
+  CalendarDays,
   ChevronsUpDown,
   Eye,
   Loader2,
+  PenLine,
   Sparkles,
   Trash2,
   Upload,
   UploadCloud,
 } from "lucide-react";
 import { useSession } from "@/lib/auth-client";
-import { formatAud } from "@/lib/format";
+import { formatAud, formatDateLabel } from "@/lib/format";
 import { AdminHistoryPreviewDialog } from "@/components/admin/history-preview-dialog";
 import { AdminPageHeader } from "@/components/admin/page-header";
 import {
@@ -25,6 +27,7 @@ import {
 import { AdminRailNote } from "@/components/admin/rail-note";
 import { FileDropzone } from "@/components/admin/file-dropzone";
 import { AdminSummaryCard } from "@/components/admin/summary-card";
+import { AdminTableCellStack } from "@/components/admin/table-cell-stack";
 import {
   Card,
   CardHeader,
@@ -77,6 +80,12 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
+import { Label } from "@/components/ui/label";
+import { Input } from "@/components/ui/input";
+import {
+  ToggleGroup,
+  ToggleGroupItem,
+} from "@/components/ui/toggle-group";
 import { toast } from "sonner";
 import { sortItems } from "@/lib/table-sort";
 
@@ -132,7 +141,7 @@ type SalesBatchSortKey =
   | "importedAt";
 
 function formatSalesDate(value: string) {
-  return new Date(value).toLocaleDateString("en-AU", { dateStyle: "medium" });
+  return formatDateLabel(value);
 }
 
 function formatSalesWeekRange(weekStart: string, weekEnd: string) {
@@ -141,9 +150,43 @@ function formatSalesWeekRange(weekStart: string, weekEnd: string) {
   return start === end ? start : `${start} – ${end}`;
 }
 
+type SalesMode = "upload" | "manual";
+
+const DAY_LABELS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"] as const;
+
+/** Returns the Monday of the current ISO week. */
+function currentMonday(): string {
+  const now = new Date();
+  const day = now.getUTCDay();
+  const diff = day === 0 ? -6 : 1 - day;
+  const monday = new Date(now);
+  monday.setUTCDate(now.getUTCDate() + diff);
+  return monday.toISOString().slice(0, 10);
+}
+
+/** Build 7 consecutive YYYY-MM-DD strings from a Monday start. */
+function weekDates(weekStart: string): string[] {
+  const start = new Date(weekStart + "T00:00:00Z");
+  return Array.from({ length: 7 }, (_, i) => {
+    const d = new Date(start);
+    d.setUTCDate(d.getUTCDate() + i);
+    return d.toISOString().slice(0, 10);
+  });
+}
+
+interface ManualResult {
+  ok: boolean;
+  batchId?: string;
+  daysWithSales?: number;
+  totalRevenue?: number;
+  replaced?: boolean;
+  error?: string;
+}
+
 export default function SalesPage() {
   const session = useSession();
   const router = useRouter();
+  const [mode, setMode] = useState<SalesMode>("upload");
   const [batches, setBatches] = useState<SalesBatch[]>([]);
   const [loading, setLoading] = useState(true);
   const [file, setFile] = useState<File | null>(null);
@@ -161,14 +204,80 @@ export default function SalesPage() {
     direction: "desc",
   });
 
-  async function load() {
-    setLoading(true);
-    const res = await fetch("/api/sales");
-    if (res.ok) {
-      setBatches(await res.json());
-    }
-    setLoading(false);
+  // ─── Manual entry state ───
+  const [manualWeekStart, setManualWeekStart] = useState(currentMonday);
+  const [dailyRevenues, setDailyRevenues] = useState<string[]>(Array(7).fill(""));
+  const [submittingManual, setSubmittingManual] = useState(false);
+  const [manualResult, setManualResult] = useState<ManualResult | null>(null);
+
+  const manualTotal = useMemo(
+    () => dailyRevenues.reduce((sum, v) => sum + (parseFloat(v) || 0), 0),
+    [dailyRevenues],
+  );
+
+  function handleDayChange(index: number, value: string) {
+    setDailyRevenues((prev) => {
+      const next = [...prev];
+      next[index] = value;
+      return next;
+    });
+    setManualResult(null);
   }
+
+  function handleWeekStartChange(value: string) {
+    setManualWeekStart(value);
+    setManualResult(null);
+  }
+
+  async function handleManualSubmit() {
+    // Client-side Monday check
+    const d = new Date(manualWeekStart + "T00:00:00Z");
+    if (d.getUTCDay() !== 1) {
+      setManualResult({ ok: false, error: "Week start must be a Monday." });
+      return;
+    }
+
+    const dates = weekDates(manualWeekStart);
+    const entries = dates.map((date, i) => ({
+      date,
+      revenue: parseFloat(dailyRevenues[i]) || 0,
+    }));
+
+    setSubmittingManual(true);
+    setManualResult(null);
+
+    try {
+      const res = await fetch("/api/sales/manual", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ weekStart: manualWeekStart, entries }),
+      });
+
+      const data = await res.json().catch(() => ({ error: `Server error (${res.status})` }));
+
+      if (res.ok || res.status === 201) {
+        setManualResult({ ok: true, ...data });
+        setDailyRevenues(Array(7).fill(""));
+        toast.success(
+          data.replaced
+            ? `Week updated — ${data.daysWithSales} days, $${data.totalRevenue.toFixed(2)}`
+            : `Saved — ${data.daysWithSales} days, $${data.totalRevenue.toFixed(2)}`
+        );
+        void refresh();
+      } else {
+        setManualResult({ ok: false, error: data.error ?? "Failed to save" });
+      }
+    } catch {
+      setManualResult({ ok: false, error: "Network error" });
+    } finally {
+      setSubmittingManual(false);
+    }
+  }
+
+  const refresh = useCallback(async () => {
+    const res = await fetch("/api/sales");
+    if (res.ok) setBatches(await res.json());
+  }, []);
 
   useEffect(() => {
     if (session.isPending || !session.data) return;
@@ -267,7 +376,7 @@ export default function SalesPage() {
 
     if (res.ok || res.status === 201) {
       setResult({ ok: true, ...data });
-      void load();
+      void refresh();
     } else if (res.status === 409) {
       toast.error(data.message || "This file was already uploaded");
       setResult(null);
@@ -304,10 +413,15 @@ export default function SalesPage() {
     setPreviewBatchId(batchId);
   }
 
-  const { totalLines, latestBatch } = useMemo(
+  const { totalLines, latestBatch, totalRevenueImported, fullWeekCount } = useMemo(
     () => ({
       totalLines: batches.reduce((sum, b) => sum + b._count.lines, 0),
       latestBatch: batches[0],
+      totalRevenueImported: batches.reduce(
+        (sum, batch) => sum + Number(batch.totalRevenue),
+        0,
+      ),
+      fullWeekCount: batches.filter((batch) => batch.activeDays >= 7).length,
     }),
     [batches],
   );
@@ -521,15 +635,15 @@ export default function SalesPage() {
             emphasis: "secondary",
           },
           {
-            label: "Imported Lines",
-            value: totalLines,
-            description: "across all batches",
+            label: "Revenue Imported",
+            value: formatAud(totalRevenueImported),
+            description: `${totalLines} sales lines now inside the revenue layer`,
           },
           {
-            label: "Latest Upload",
-            value: latestBatch ? `${latestBatch._count.lines}` : "0",
+            label: "Full Weeks",
+            value: fullWeekCount,
             description: latestBatch
-              ? new Date(latestBatch.importedAt).toLocaleDateString()
+              ? `${latestBatch.activeDays}/7 days in the latest batch`
               : "no uploads yet",
             emphasis: "secondary",
           },
@@ -544,7 +658,24 @@ export default function SalesPage() {
         ]}
       />
 
+      <ToggleGroup
+        type="single"
+        value={mode}
+        onValueChange={(v) => { if (v) setMode(v as SalesMode); }}
+        className="self-start"
+      >
+        <ToggleGroupItem value="upload" className="gap-2">
+          <Upload className="size-4" />
+          Upload POS Export
+        </ToggleGroupItem>
+        <ToggleGroupItem value="manual" className="gap-2">
+          <PenLine className="size-4" />
+          Enter Daily Totals
+        </ToggleGroupItem>
+      </ToggleGroup>
+
       <div className="grid gap-8 xl:grid-cols-[minmax(0,1.18fr)_minmax(20rem,0.82fr)]">
+        {mode === "upload" ? (
         <Card className="rounded-[1.6rem] border-border/55 bg-card/42 shadow-none backdrop-blur-sm">
           <CardHeader className="gap-3 px-6 py-6">
             <CardTitle className="text-lg">Upload POS Export</CardTitle>
@@ -577,8 +708,95 @@ export default function SalesPage() {
             </div>
           </CardContent>
         </Card>
+        ) : (
+        <Card className="rounded-[1.6rem] border-border/55 bg-card/42 shadow-none backdrop-blur-sm">
+          <CardHeader className="gap-3 px-6 py-6">
+            <CardTitle className="text-lg">Enter Daily Totals</CardTitle>
+            <CardDescription className="max-w-2xl text-sm leading-6">
+              No POS export? Enter total daily revenue for the week.
+              Days without sales can be left at 0.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="flex flex-col gap-5 px-6 pb-6 pt-0">
+            <div className="flex flex-col gap-2">
+              <Label htmlFor="manual-week-start">Week starting (Monday)</Label>
+              <Input
+                id="manual-week-start"
+                type="date"
+                value={manualWeekStart}
+                onChange={(e) => handleWeekStartChange(e.target.value)}
+                className="w-48"
+              />
+            </div>
+
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+              {DAY_LABELS.map((day, i) => {
+                const dates = weekDates(manualWeekStart);
+                return (
+                  <div key={day} className="flex flex-col gap-1.5">
+                    <Label htmlFor={`day-${i}`} className="text-xs text-muted-foreground">
+                      {day} · {dates[i]?.slice(5) ?? ""}
+                    </Label>
+                    <div className="relative">
+                      <span className="absolute left-3 top-1/2 -translate-y-1/2 text-sm text-muted-foreground">$</span>
+                      <Input
+                        id={`day-${i}`}
+                        type="number"
+                        min={0}
+                        step={0.01}
+                        placeholder="0.00"
+                        value={dailyRevenues[i]}
+                        onChange={(e) => handleDayChange(i, e.target.value)}
+                        className="pl-7 tabular-nums"
+                      />
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            <div className="flex items-center justify-between rounded-[1.35rem] border border-border/45 bg-card/56 px-5 py-3">
+              <span className="text-sm font-medium text-muted-foreground">Weekly total</span>
+              <span className="text-lg font-semibold tabular-nums">
+                {formatAud(manualTotal)}
+              </span>
+            </div>
+
+            {manualResult && !manualResult.ok ? (
+              <Alert
+                variant="destructive"
+                className="rounded-[1.35rem] border-destructive/35 bg-destructive/6 shadow-none"
+              >
+                <AlertCircle className="h-4 w-4" />
+                <AlertTitle>Save failed</AlertTitle>
+                <AlertDescription>{manualResult.error}</AlertDescription>
+              </Alert>
+            ) : null}
+
+            <Button
+              onClick={handleManualSubmit}
+              disabled={submittingManual || manualTotal <= 0}
+              className="w-full sm:w-auto sm:self-end"
+            >
+              {submittingManual ? (
+                <>
+                  <Loader2 data-icon="inline-start" className="animate-spin" />
+                  Saving
+                </>
+              ) : (
+                <>
+                  <CalendarDays data-icon="inline-start" />
+                  Save weekly sales
+                </>
+              )}
+            </Button>
+          </CardContent>
+        </Card>
+        )}
 
         <div className="flex flex-col gap-4 xl:sticky xl:top-24 xl:self-start">
+          {mode === "upload" ? (
+          <>
           <AdminReadinessCard
             title="Upload status"
             description="Use this rail to confirm whether the next sales file is staged, imported and safe to trust in reporting."
@@ -693,6 +911,18 @@ export default function SalesPage() {
               }
             />
           )}
+          </>
+          ) : (
+          <AdminRailNote
+            icon={<PenLine className="size-4" />}
+            title={manualResult?.ok ? "Sales saved" : "Manual entry"}
+            description={
+              manualResult?.ok
+                ? `${manualResult.daysWithSales} days with revenue saved. The reporting engine will use these totals for food cost calculations.`
+                : "Enter daily revenue totals for restaurants without a POS export. Days with zero sales can be left blank."
+            }
+          />
+          )}
         </div>
       </div>
 
@@ -799,20 +1029,34 @@ export default function SalesPage() {
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {batchesPagination.pageItems.map((batch) => (
-                      <TableRow
-                        key={batch.id}
-                        className="cursor-pointer"
-                        tabIndex={0}
-                        role="link"
-                        onClick={() => router.push(`/admin/sales/${batch.id}`)}
-                        onKeyDown={(e) => {
-                          if (e.key === "Enter" || e.key === " ") {
-                            e.preventDefault();
-                            router.push(`/admin/sales/${batch.id}`);
-                          }
-                        }}
-                      >
+                    {batchesPagination.pageItems.map((batch) => {
+                      const avgDailyRevenue =
+                        batch.activeDays > 0
+                          ? batch.totalRevenue / batch.activeDays
+                          : 0;
+                      const linesPerDay =
+                        batch.activeDays > 0
+                          ? batch._count.lines / batch.activeDays
+                          : 0;
+                      const revenuePerItem =
+                        batch.uniqueItems > 0
+                          ? batch.totalRevenue / batch.uniqueItems
+                          : 0;
+                      const isPartialWeek = batch.activeDays < 7;
+
+                      return (
+                        <TableRow
+                          key={batch.id}
+                          className="cursor-pointer"
+                          tabIndex={0}
+                          onClick={() => router.push(`/admin/sales/${batch.id}`)}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter" || e.key === " ") {
+                              e.preventDefault();
+                              router.push(`/admin/sales/${batch.id}`);
+                            }
+                          }}
+                        >
                         <TableCell className="font-medium tabular-nums">
                           <div className="flex flex-col gap-1">
                             <span>
@@ -832,6 +1076,8 @@ export default function SalesPage() {
                               <span>{batch.uniqueItems} items</span>
                               <span>{batch.activeDays} days</span>
                               <span>{formatAud(batch.totalRevenue)}</span>
+                              <span>Avg/day {formatAud(avgDailyRevenue)}</span>
+                              <span>Rev/item {formatAud(revenuePerItem)}</span>
                               <span>
                                 Imported {formatSalesDate(batch.importedAt)}
                               </span>
@@ -839,24 +1085,64 @@ export default function SalesPage() {
                           </div>
                         </TableCell>
                         <TableCell className="hidden md:table-cell">
-                          <Badge
-                            variant="outline"
-                            className="font-mono uppercase"
-                          >
-                            {batch.source}
-                          </Badge>
+                          <AdminTableCellStack
+                            title={
+                              <Badge
+                                variant="outline"
+                                className="w-fit font-mono uppercase"
+                              >
+                                {batch.source}
+                              </Badge>
+                            }
+                            description={
+                              isPartialWeek
+                                ? `${batch.activeDays}/7 days captured`
+                                : "Full 7-day week"
+                            }
+                          />
                         </TableCell>
                         <TableCell className="hidden tabular-nums md:table-cell">
-                          {batch._count.lines}
+                          <AdminTableCellStack
+                            title={batch._count.lines}
+                            description={`${linesPerDay.toFixed(1)} lines/day`}
+                            titleClassName="tabular-nums"
+                          />
                         </TableCell>
                         <TableCell className="hidden tabular-nums text-muted-foreground lg:table-cell">
-                          {batch.uniqueItems}
+                          <AdminTableCellStack
+                            title={batch.uniqueItems}
+                            description={
+                              revenuePerItem > 0
+                                ? `${formatAud(revenuePerItem)} / item`
+                                : "No mapped revenue"
+                            }
+                            titleClassName="tabular-nums"
+                          />
                         </TableCell>
-                        <TableCell className="hidden tabular-nums text-muted-foreground xl:table-cell">
-                          {batch.activeDays}
+                        <TableCell className="hidden xl:table-cell">
+                          <AdminTableCellStack
+                            title={`${batch.activeDays}/7`}
+                            description={isPartialWeek ? "Partial week" : "Full week"}
+                            titleClassName="tabular-nums text-muted-foreground text-right"
+                            descriptionClassName="text-right"
+                            className="items-end"
+                          />
                         </TableCell>
-                        <TableCell className="text-right tabular-nums font-semibold">
-                          {formatAud(batch.totalRevenue)}
+                        <TableCell className="text-right">
+                          <AdminTableCellStack
+                            title={formatAud(batch.totalRevenue)}
+                            description={`Avg/day ${formatAud(avgDailyRevenue)}`}
+                            meta={
+                              <span>
+                                {isPartialWeek ? "Partial week" : "Full week"} ·{" "}
+                                {formatAud(revenuePerItem)} per item
+                              </span>
+                            }
+                            titleClassName="tabular-nums font-semibold text-right"
+                            descriptionClassName="text-right"
+                            metaClassName="justify-end text-right"
+                            className="items-end"
+                          />
                         </TableCell>
                         <TableCell className="hidden text-muted-foreground lg:table-cell">
                           {formatSalesDate(batch.importedAt)}
@@ -929,7 +1215,8 @@ export default function SalesPage() {
                           </div>
                         </TableCell>
                       </TableRow>
-                    ))}
+                    );
+                    })}
                   </TableBody>
                 </Table>
                 <TablePagination pagination={batchesPagination} />

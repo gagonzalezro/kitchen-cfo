@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { ProfitLensLogo } from "@/components/brand/profitlens-logo";
+import { useSession } from "@/lib/auth-client";
 import { cn } from "@/lib/utils";
 import {
   NavigationMenu,
@@ -26,6 +27,16 @@ export function AppTopNav({
   className,
 }: AppTopNavProps) {
   const pathname = usePathname();
+  const { data: sessionData } = useSession();
+  const user = sessionData?.user;
+  const initials = user?.name
+    ? user.name
+        .split(" ")
+        .map((w) => w[0])
+        .join("")
+        .toUpperCase()
+        .slice(0, 2)
+    : null;
 
   return (
     <header
@@ -61,9 +72,17 @@ export function AppTopNav({
           <div className="flex shrink-0 flex-wrap items-center justify-end gap-2.5 sm:gap-3">
             {utilityAction}
             {trailingAction}
-            <div className="flex size-10 items-center justify-center rounded-2xl border border-white/14 bg-black/12 text-sm font-semibold tracking-[-0.01em] text-white">
-              GA
-            </div>
+            {user?.image ? (
+              <img
+                src={user.image}
+                alt={user.name ?? "User"}
+                className="size-10 rounded-2xl border border-white/14 object-cover"
+              />
+            ) : (
+              <div className="flex size-10 items-center justify-center rounded-2xl border border-white/14 bg-black/12 text-sm font-semibold tracking-[-0.01em] text-white">
+                {initials ?? "?"}
+              </div>
+            )}
           </div>
         </div>
 

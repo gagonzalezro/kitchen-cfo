@@ -54,6 +54,7 @@ import {
 } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Separator } from "@/components/ui/separator";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
   Table,
@@ -77,6 +78,7 @@ interface AllIngredient {
 interface AllRecipe {
   id: string;
   name: string;
+  yieldServings: number;
   theoreticalCostAud: number;
   isActive: boolean;
 }
@@ -98,6 +100,18 @@ interface RecipeDetail {
   yieldServings: number | string;
   isActive: boolean;
   theoreticalCostAud: number;
+  _count: {
+    posItems: number;
+    salesLines: number;
+    usedAsSubRecipeIn: number;
+  };
+  posItemsPreview: Array<{
+    posItemId: string;
+    recipeFactor: number;
+    name: string;
+    posCode: string;
+    isActive: boolean;
+  }>;
   ingredients: Array<{
     ingredientId: string;
     quantityEP: number | string;
@@ -130,14 +144,9 @@ const EMPTY_ALL_INGREDIENTS: AllIngredient[] = [];
 const EMPTY_ALL_RECIPES: AllRecipe[] = [];
 const INITIAL_EDIT_LINES: EditLine[] = [{ ingredientId: "", quantityEP: 0 }];
 const INITIAL_SUB_RECIPE_LINES: EditSubRecipeLine[] = [];
+const EMPTY_ALL_POS_ITEMS: Array<{ id: string; name: string; posCode: string }> = [];
 
 type RecipeDetailSortKey = "name" | "netQty" | "grossQty" | "yield" | "cost";
-
-function formatIssueList(issues: string[]) {
-  if (issues.length <= 1) return issues[0] ?? "";
-  if (issues.length === 2) return `${issues[0]} and ${issues[1]}`;
-  return `${issues.slice(0, -1).join(", ")}, and ${issues.at(-1)}`;
-}
 
 function mergeSelectedOptions<T extends { id: string }>(
   activeOptions: SearchableSelectOption[],
@@ -176,6 +185,14 @@ function toSubRecipeOption(recipeOption: AllRecipe): SearchableSelectOption {
   };
 }
 
+function toPosItemOption(posItem: { id: string; name: string; posCode: string }): SearchableSelectOption {
+  return {
+    value: posItem.id,
+    label: `${posItem.posCode} · ${posItem.name}`,
+    searchText: `${posItem.posCode} ${posItem.name}`,
+  };
+}
+
 function createRecipeSnapshot(
   editName: string,
   editYieldServings: number,
@@ -208,6 +225,7 @@ export default function RecipeDetailPage() {
     EMPTY_ALL_INGREDIENTS,
   );
   const [allRecipes, setAllRecipes] = useState<AllRecipe[]>(EMPTY_ALL_RECIPES);
+  const [allPosItems, setAllPosItems] = useState<Array<{ id: string; name: string; posCode: string }>>(EMPTY_ALL_POS_ITEMS);
   const [loading, setLoading] = useState(true);
   const [notFound, setNotFound] = useState(false);
   const [mode, setMode] = useState<"view" | "edit">("view");
@@ -219,6 +237,7 @@ export default function RecipeDetailPage() {
   const [editSubRecipeLines, setEditSubRecipeLines] = useState<
     EditSubRecipeLine[]
   >(INITIAL_SUB_RECIPE_LINES);
+  const [editPosItemIds, setEditPosItemIds] = useState<string[]>([]);
   const [initialSnapshot, setInitialSnapshot] = useState(() =>
     createRecipeSnapshot("", 1, INITIAL_EDIT_LINES, INITIAL_SUB_RECIPE_LINES),
   );
@@ -237,12 +256,14 @@ export default function RecipeDetailPage() {
     setLoading(true);
     try {
       if (isNew) {
-        const [ingredientRes, recipesRes] = await Promise.all([
+        const [ingredientRes, recipesRes, posItemsRes] = await Promise.all([
           fetch("/api/ingredients"),
           fetch("/api/recipes"),
+          fetch("/api/pos-items"),
         ]);
         if (ingredientRes.ok) setAllIngredients(await ingredientRes.json());
         if (recipesRes.ok) setAllRecipes(await recipesRes.json());
+        if (posItemsRes.ok) setAllPosItems(await posItemsRes.json());
         setEditName("");
         setEditYieldServings(1);
         setEditLines(INITIAL_EDIT_LINES);
@@ -259,10 +280,11 @@ export default function RecipeDetailPage() {
         setMode("edit");
         return;
       }
-      const [recipeRes, ingredientRes, recipesRes] = await Promise.all([
+      const [recipeRes, ingredientRes, recipesRes, posItemsRes] = await Promise.all([
         fetch(`/api/recipes/${id}`),
         fetch("/api/ingredients"),
         fetch("/api/recipes"),
+        fetch("/api/pos-items"),
       ]);
       if (recipeRes.status === 404) {
         setNotFound(true);
@@ -272,6 +294,7 @@ export default function RecipeDetailPage() {
       setRecipe(await recipeRes.json());
       if (ingredientRes.ok) setAllIngredients(await ingredientRes.json());
       if (recipesRes.ok) setAllRecipes(await recipesRes.json());
+      if (posItemsRes.ok) setAllPosItems(await posItemsRes.json());
     } catch {
       setNotFound(true);
     } finally {
@@ -301,6 +324,7 @@ export default function RecipeDetailPage() {
     setEditYieldServings(nextYieldServings);
     setEditLines(nextEditLines);
     setEditSubRecipeLines(nextSubRecipeLines);
+    setEditPosItemIds(recipe.posItemsPreview.map((p) => p.posItemId));
     setInitialSnapshot(
       createRecipeSnapshot(
         nextEditName,
@@ -358,6 +382,9 @@ export default function RecipeDetailPage() {
         subRecipes: editSubRecipeLines
           .filter((s) => s.subRecipeId && s.quantity > 0)
           .map((s) => ({ subRecipeId: s.subRecipeId, quantity: s.quantity })),
+        posItems: editPosItemIds
+          .filter(Boolean)
+          .map((posItemId) => ({ posItemId, recipeFactor: 1 })),
       }),
     });
 
@@ -594,6 +621,37 @@ export default function RecipeDetailPage() {
     () => editCosts.subRecipeCosts.reduce((sum, cost) => sum + cost, 0),
     [editCosts.subRecipeCosts],
   );
+  const viewSubRecipeValue = useMemo(
+    () => subRecipeRows.reduce((sum, row) => sum + row.cost, 0),
+    [subRecipeRows],
+  );
+  const inactiveInputCount = useMemo(
+    () =>
+      ingredientRows.filter((row) => !row.isActive).length +
+      subRecipeRows.filter((row) => !row.isActive).length,
+    [ingredientRows, subRecipeRows],
+  );
+  const topCostDriver = useMemo(() => {
+    const combined = [
+      ...ingredientRows.map((row) => ({
+        name: row.name,
+        cost: row.cost,
+        sharePct: row.sharePct,
+        kind: "ingredient" as const,
+      })),
+      ...subRecipeRows.map((row) => ({
+        name: row.name,
+        cost: row.cost,
+        sharePct: row.sharePct,
+        kind: "sub-recipe" as const,
+      })),
+    ];
+
+    return combined.reduce<(typeof combined)[number] | null>(
+      (top, row) => (top === null || row.cost > top.cost ? row : top),
+      null,
+    );
+  }, [ingredientRows, subRecipeRows]);
   const ingredientLineDiagnostics = useMemo(
     () =>
       editLines.map((line, index) => {
@@ -911,8 +969,140 @@ export default function RecipeDetailPage() {
 
       {!isNew && mode === "view" ? (
         <>
+          <div className="metric-strip lg:grid-cols-4">
+            <div className="metric-tile metric-tile-primary">
+              <p className="metric-label">Cost / serving</p>
+              <p className="metric-value">{formatAud(costPerServing)}</p>
+              <p className="metric-meta">
+                current theoretical benchmark for this recipe
+              </p>
+            </div>
+            <div className="metric-tile">
+              <p className="metric-label">Batch total</p>
+              <p className="metric-value">{formatAud(batchTotal)}</p>
+              <p className="metric-meta">
+                {ingredientRows.length + subRecipeRows.length} total cost driver
+                {ingredientRows.length + subRecipeRows.length === 1 ? "" : "s"}
+              </p>
+            </div>
+            <div className="metric-tile">
+              <p className="metric-label">POS mappings</p>
+              <p className="metric-value">{recipe!._count.posItems}</p>
+              <p className="metric-meta">
+                menu items currently linked to this benchmark
+              </p>
+            </div>
+            <div className="metric-tile metric-tile-secondary">
+              <p className="metric-label">Used by other recipes</p>
+              <p className="metric-value">{recipe!._count.usedAsSubRecipeIn}</p>
+              <p className="metric-meta">
+                parent recipe{recipe!._count.usedAsSubRecipeIn === 1 ? "" : "s"} depending on this batch
+              </p>
+            </div>
+          </div>
+
+          <div className="grid gap-6 xl:grid-cols-[minmax(0,1.2fr)_minmax(18rem,0.8fr)]">
+            <Card className="rounded-[1.6rem] border-border/55 bg-card/42 shadow-none backdrop-blur-sm">
+              <CardHeader>
+                <CardTitle>Operational context</CardTitle>
+                <CardDescription>
+                  Read the structural role of this recipe before changing the live
+                  benchmark. POS links, sales history and upstream/downstream usage
+                  all affect how risky a change really is.
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="flex flex-col gap-4">
+                <div className="grid gap-4 md:grid-cols-3">
+                  <div className="shell-card-muted px-4 py-4">
+                    <p className="metric-label">Sales-linked lines</p>
+                    <p className="mt-2 text-base font-semibold tracking-[-0.03em] text-foreground">
+                      {recipe!._count.salesLines}
+                    </p>
+                    <p className="metric-meta">
+                      historic sales rows already tied back to this recipe
+                    </p>
+                  </div>
+                  <div className="shell-card-muted px-4 py-4">
+                    <p className="metric-label">Inactive inputs</p>
+                    <p className="mt-2 text-base font-semibold tracking-[-0.03em] text-foreground">
+                      {inactiveInputCount}
+                    </p>
+                    <p className="metric-meta">
+                      ingredient or sub-recipe inputs currently inactive
+                    </p>
+                  </div>
+                  <div className="shell-card-muted px-4 py-4">
+                    <p className="metric-label">Top driver</p>
+                    <p className="mt-2 text-base font-semibold tracking-[-0.03em] text-foreground">
+                      {topCostDriver ? formatAud(topCostDriver.cost) : "—"}
+                    </p>
+                    <p className="metric-meta">
+                      {topCostDriver
+                        ? `${topCostDriver.name} · ${topCostDriver.sharePct.toFixed(1)}% of batch`
+                        : "waiting for cost drivers"}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="shell-card-muted px-4 py-4">
+                  <p className="metric-label">Mapped POS preview</p>
+                  {recipe!.posItemsPreview.length > 0 ? (
+                    <>
+                      <div className="mt-3 flex flex-wrap gap-2">
+                        {recipe!.posItemsPreview.map((posItem) => (
+                          <Badge
+                            key={`${posItem.posCode}-${posItem.name}`}
+                            variant="outline"
+                            className="h-auto rounded-full px-2.5 py-1"
+                          >
+                            {posItem.name} · {posItem.posCode}
+                          </Badge>
+                        ))}
+                      </div>
+                      <p className="mt-3 text-sm leading-6 text-muted-foreground">
+                        {recipe!._count.posItems > recipe!.posItemsPreview.length
+                          ? `${recipe!._count.posItems - recipe!.posItemsPreview.length} more mapping${recipe!._count.posItems - recipe!.posItemsPreview.length === 1 ? "" : "s"} are linked beyond this preview.`
+                          : "All current menu mappings are shown here."}
+                      </p>
+                    </>
+                  ) : (
+                    <p className="mt-2 text-sm leading-6 text-muted-foreground">
+                      No POS items are mapped yet, so this recipe is not fully
+                      participating in live menu coverage.
+                    </p>
+                  )}
+                </div>
+              </CardContent>
+            </Card>
+
+            <AdminSummaryCard
+              title="Cost Structure"
+              rows={[
+                {
+                  label: "Ingredient value",
+                  value: formatAud(batchTotal - viewSubRecipeValue),
+                },
+                {
+                  label: "Sub-recipe value",
+                  value: formatAud(viewSubRecipeValue),
+                },
+                { label: "Yield", value: yieldServings },
+                {
+                  label: "Recipe reuse",
+                  value: recipe!._count.usedAsSubRecipeIn,
+                },
+              ]}
+              footer={{
+                label: "Cost per serving",
+                value: formatAud(costPerServing),
+                emphasis: "primary",
+              }}
+              className="max-w-none"
+            />
+          </div>
+
           {/* Ingredient + sub-recipe breakdown table */}
-          <Card className="rounded-2xl border-border/50 shadow-none">
+          <Card className="rounded-[1.6rem] border-border/55 bg-card/42 shadow-none backdrop-blur-sm">
             <CardHeader>
               <CardTitle>Ingredient Breakdown</CardTitle>
               <CardDescription>
@@ -922,7 +1112,7 @@ export default function RecipeDetailPage() {
               </CardDescription>
             </CardHeader>
             <CardContent>
-              <div className="rounded-md border">
+              <div className="table-shell-muted">
                 <Table>
                   <TableHeader>
                     <TableRow>
@@ -1097,21 +1287,6 @@ export default function RecipeDetailPage() {
               </div>
             </CardContent>
           </Card>
-
-          {/* Cost summary */}
-          <div className="flex justify-end">
-            <AdminSummaryCard
-              title="Cost Summary"
-              rows={[
-                { label: "Yield quantity", value: yieldServings },
-                { label: "Batch total", value: formatAud(batchTotal) },
-              ]}
-              footer={{
-                label: "Cost per serving",
-                value: formatAud(costPerServing),
-              }}
-            />
-          </div>
         </>
       ) : (
         <div className="grid gap-8 xl:grid-cols-[minmax(0,1.24fr)_minmax(18rem,0.76fr)] 2xl:grid-cols-[minmax(0,1.28fr)_minmax(18rem,0.72fr)]">
@@ -1137,6 +1312,14 @@ export default function RecipeDetailPage() {
                     </span>{" "}
                     sub-recipes
                   </span>
+                  {!isNew ? (
+                    <span>
+                      <span className="font-semibold text-foreground">
+                        {recipe!._count.posItems}
+                      </span>{" "}
+                      POS mappings
+                    </span>
+                  ) : null}
                   <span>
                     Batch{" "}
                     <span className="font-semibold text-foreground">
@@ -1174,7 +1357,7 @@ export default function RecipeDetailPage() {
 
             <AdminEditorSection
               title="Core setup"
-              description="Define the recipe name and the batch yield the costing engine should treat as the base output."
+              description="Set the batch identity first. Everything below rolls into this live benchmark."
             >
               <div className="grid gap-6 xl:grid-cols-[minmax(0,1.15fr)_minmax(16rem,0.85fr)]">
                 <div className="grid gap-5 sm:grid-cols-3">
@@ -1208,6 +1391,10 @@ export default function RecipeDetailPage() {
                     { label: "Yield", value: editYieldServings || 0 },
                     { label: "Ready drivers", value: totalReadyCostDrivers },
                     {
+                      label: "POS mappings",
+                      value: isNew ? "—" : recipe!._count.posItems,
+                    },
+                    {
                       label: "Ingredient value",
                       value: formatAud(ingredientDriverTotal),
                     },
@@ -1223,7 +1410,7 @@ export default function RecipeDetailPage() {
 
             <AdminEditorSection
               title="Ingredient lines"
-              description="List the raw ingredients that land in the batch and capture the edible-portion quantity for each one."
+              description="Scan the cost drivers fast, then open only the rows that need real editing."
               action={
                 <Button
                   variant="outline"
@@ -1242,27 +1429,23 @@ export default function RecipeDetailPage() {
             >
               <div className="flex flex-col gap-4">
                 <div className="metric-strip lg:grid-cols-3">
-                  <div className="rounded-[1.25rem] border border-border/45 bg-background/28 px-4 py-4">
+                  <div className="metric-tile">
                     <p className="metric-label">Ready lines</p>
-                    <p className="mt-2 text-[1.35rem] font-semibold tracking-[-0.04em] text-foreground">
-                      {completeIngredientLines}
-                    </p>
+                    <p className="metric-value">{completeIngredientLines}</p>
                     <p className="metric-meta">
                       ingredients fully shaped for costing
                     </p>
                   </div>
-                  <div className="rounded-[1.25rem] border border-border/45 bg-background/28 px-4 py-4">
+                  <div className="metric-tile metric-tile-secondary">
                     <p className="metric-label">Needs attention</p>
-                    <p className="mt-2 text-[1.35rem] font-semibold tracking-[-0.04em] text-foreground">
-                      {invalidIngredientLines}
-                    </p>
+                    <p className="metric-value">{invalidIngredientLines}</p>
                     <p className="metric-meta">
                       rows still missing identity, quantity or yield hygiene
                     </p>
                   </div>
-                  <div className="rounded-[1.25rem] border border-border/45 bg-background/28 px-4 py-4">
+                  <div className="metric-tile metric-tile-primary">
                     <p className="metric-label">Ingredient value</p>
-                    <p className="mt-2 text-[1.35rem] font-semibold tracking-[-0.04em] text-foreground">
+                    <p className="metric-value">
                       {formatAud(ingredientDriverTotal)}
                     </p>
                     <p className="metric-meta">
@@ -1276,6 +1459,23 @@ export default function RecipeDetailPage() {
                   const selectedIngredient = diagnostic?.selectedIngredient;
                   const lineCost = editCosts.lineCosts[index];
                   const isInvalid = diagnostic ? !diagnostic.isComplete : false;
+                  const effectiveYield = selectedIngredient
+                    ? Number(
+                        line.yieldPctOverride ?? selectedIngredient.defaultYieldPct,
+                      )
+                    : line.yieldPctOverride != null
+                      ? Number(line.yieldPctOverride)
+                      : null;
+                  const grossQty =
+                    selectedIngredient &&
+                    effectiveYield !== null &&
+                    effectiveYield > 0
+                      ? Number(line.quantityEP) / (effectiveYield / 100)
+                      : Number(line.quantityEP);
+                  const lineSharePct =
+                    editCosts.batchTotal > 0
+                      ? (lineCost / editCosts.batchTotal) * 100
+                      : 0;
 
                   return (
                     <AdminBuilderCard
@@ -1287,10 +1487,55 @@ export default function RecipeDetailPage() {
                       }
                       description={
                         selectedIngredient
-                          ? `Default yield ${selectedIngredient.defaultYieldPct}% · live AP ${formatAud(Number(selectedIngredient.currentPriceAP))}/${selectedIngredient.baseUnit.toLowerCase()}`
-                          : "Choose the ingredient, then capture edible-portion quantity and any row-specific yield override."
+                          ? `${formatQty(Number(line.quantityEP), selectedIngredient.baseUnit)} EP · ${formatAud(Number(selectedIngredient.currentPriceAP))}/${selectedIngredient.baseUnit.toLowerCase()} live AP`
+                          : "Choose the ingredient, set EP quantity and only override yield when needed."
+                      }
+                      meta={
+                        <>
+                          {selectedIngredient ? (
+                            <Badge variant="outline" className="rounded-full px-2.5 py-1 text-[0.68rem]">
+                              Gross {formatQty(grossQty, selectedIngredient.baseUnit)}
+                            </Badge>
+                          ) : null}
+                          {effectiveYield != null ? (
+                            <Badge variant="outline" className="rounded-full px-2.5 py-1 text-[0.68rem]">
+                              Yield {effectiveYield}%
+                            </Badge>
+                          ) : null}
+                          {lineCost > 0 ? (
+                            <Badge variant="secondary" className="rounded-full px-2.5 py-1 text-[0.68rem]">
+                              Cost {formatAud(lineCost)}
+                            </Badge>
+                          ) : null}
+                          {lineCost > 0 ? (
+                            <Badge variant="outline" className="rounded-full px-2.5 py-1 text-[0.68rem]">
+                              {lineSharePct.toFixed(1)}% of batch
+                            </Badge>
+                          ) : null}
+                          {selectedIngredient?.isActive === false ? (
+                            <Badge variant="outline" className="rounded-full px-2.5 py-1 text-[0.68rem]">
+                              Inactive input
+                            </Badge>
+                          ) : null}
+                          {diagnostic?.issues.length
+                            ? diagnostic.issues.map((issue) => (
+                                <Badge
+                                  key={`${index}-${issue}`}
+                                  variant="outline"
+                                  className="rounded-full px-2.5 py-1 text-[0.68rem] whitespace-normal break-words"
+                                >
+                                  {issue}
+                                </Badge>
+                              ))
+                            : null}
+                        </>
                       }
                       status={isInvalid ? "attention" : "ready"}
+                      collapsible
+                      defaultOpen={isInvalid || !selectedIngredient || index === 0}
+                      expandLabel="Edit"
+                      collapseLabel="Collapse"
+                      density="compact"
                       action={
                         <Button
                           variant="ghost"
@@ -1310,44 +1555,8 @@ export default function RecipeDetailPage() {
                           <Trash2 />
                         </Button>
                       }
-                      footer={
-                        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                          <div className="flex min-w-0 flex-col gap-1">
-                            <p className="text-sm font-medium tracking-[-0.01em] text-foreground">
-                              {isInvalid
-                                ? "Still missing"
-                                : "Ingredient line status"}
-                            </p>
-                            <p className="text-sm leading-6 text-muted-foreground">
-                              {isInvalid
-                                ? `Finish ${formatIssueList(diagnostic?.issues ?? [])} before this ingredient can feed the batch benchmark.`
-                                : "This ingredient line is complete and will flow into the batch benchmark on save."}
-                            </p>
-                          </div>
-                          <div className="flex flex-wrap gap-2">
-                            {diagnostic?.issues.length ? (
-                              diagnostic.issues.map((issue) => (
-                                <Badge
-                                  key={`${index}-${issue}`}
-                                  variant="outline"
-                                  className="rounded-full px-2.5 py-1 text-[0.68rem] whitespace-normal break-words"
-                                >
-                                  {issue}
-                                </Badge>
-                              ))
-                            ) : (
-                              <Badge
-                                variant="secondary"
-                                className="rounded-full px-2.5 py-1 text-[0.68rem]"
-                              >
-                                Ready to save
-                              </Badge>
-                            )}
-                          </div>
-                        </div>
-                      }
                     >
-                      <div className="grid gap-4 2xl:grid-cols-[minmax(0,1.08fr)_minmax(0,0.92fr)]">
+                      <div className="grid gap-4 xl:grid-cols-[minmax(0,1.1fr)_minmax(17rem,0.9fr)]">
                         <div className="flex min-w-0 flex-col gap-4">
                           <div className="flex min-w-0 flex-col gap-2">
                             <Label>Ingredient</Label>
@@ -1414,28 +1623,70 @@ export default function RecipeDetailPage() {
                           </div>
                         </div>
 
-                        <div className="grid gap-3 sm:grid-cols-3 2xl:grid-cols-1">
-                          <div className="rounded-[1.15rem] border border-border/45 bg-background/28 px-4 py-4">
-                            <p className="metric-label">Default yield</p>
-                            <p className="mt-2 text-base font-semibold tracking-[-0.03em] text-foreground">
-                              {selectedIngredient
-                                ? `${selectedIngredient.defaultYieldPct}%`
-                                : "—"}
-                            </p>
-                          </div>
-                          <div className="rounded-[1.15rem] border border-border/45 bg-background/28 px-4 py-4">
-                            <p className="metric-label">Live AP</p>
-                            <p className="mt-2 text-base font-semibold tracking-[-0.03em] text-foreground">
-                              {selectedIngredient
-                                ? `${formatAud(Number(selectedIngredient.currentPriceAP))}/${selectedIngredient.baseUnit.toLowerCase()}`
-                                : "—"}
-                            </p>
-                          </div>
-                          <div className="rounded-[1.15rem] border border-border/45 bg-background/28 px-4 py-4">
-                            <p className="metric-label">Line cost</p>
-                            <p className="mt-2 text-base font-semibold tracking-[-0.03em] text-foreground">
-                              {lineCost > 0 ? formatAud(lineCost) : "—"}
-                            </p>
+                        <div className="shell-card-muted px-4 py-4">
+                          <div className="flex flex-col gap-3">
+                            <div>
+                              <p className="eyebrow">Live costing view</p>
+                              <p className="mt-2 text-[1.02rem] font-semibold tracking-[-0.03em] text-foreground">
+                                {selectedIngredient
+                                  ? `${formatQty(grossQty, selectedIngredient.baseUnit)} gross required`
+                                  : "Select an ingredient to preview cost impact"}
+                              </p>
+                              <p className="mt-1 text-sm leading-6 text-muted-foreground">
+                                {selectedIngredient
+                                  ? "Gross requirement and live AP effect for this line."
+                                  : "The live costing snapshot appears once an ingredient is selected."}
+                              </p>
+                            </div>
+
+                            <Separator className="bg-border/55" />
+
+                            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-1">
+                              <div className="flex items-start justify-between gap-3">
+                                <p className="metric-label">Effective yield</p>
+                                <p className="text-sm font-semibold tracking-[-0.02em] text-foreground text-right">
+                                  {effectiveYield != null ? `${effectiveYield}%` : "—"}
+                                </p>
+                              </div>
+                              <div className="flex items-start justify-between gap-3">
+                                <p className="metric-label">Gross qty</p>
+                                <p className="text-sm font-semibold tracking-[-0.02em] text-foreground text-right">
+                                  {selectedIngredient
+                                    ? formatQty(grossQty, selectedIngredient.baseUnit)
+                                    : "—"}
+                                </p>
+                              </div>
+                              <div className="flex items-start justify-between gap-3">
+                                <p className="metric-label">Live AP</p>
+                                <p className="text-sm font-semibold tracking-[-0.02em] text-foreground text-right">
+                                  {selectedIngredient
+                                    ? `${formatAud(Number(selectedIngredient.currentPriceAP))}/${selectedIngredient.baseUnit.toLowerCase()}`
+                                    : "—"}
+                                </p>
+                              </div>
+                              <div className="flex items-start justify-between gap-3">
+                                <p className="metric-label">Line cost</p>
+                                <p className="text-sm font-semibold tracking-[-0.02em] text-foreground text-right">
+                                  {lineCost > 0 ? formatAud(lineCost) : "—"}
+                                </p>
+                              </div>
+                              <div className="flex items-start justify-between gap-3">
+                                <p className="metric-label">Share</p>
+                                <p className="text-sm font-semibold tracking-[-0.02em] text-foreground text-right">
+                                  {lineCost > 0 ? `${lineSharePct.toFixed(1)}%` : "—"}
+                                </p>
+                              </div>
+                              <div className="flex items-start justify-between gap-3">
+                                <p className="metric-label">Status</p>
+                                <p className="text-sm font-semibold tracking-[-0.02em] text-foreground text-right">
+                                  {selectedIngredient?.isActive === false
+                                    ? "Ingredient inactive"
+                                    : selectedIngredient
+                                      ? "Live input"
+                                      : "Awaiting selection"}
+                                </p>
+                              </div>
+                            </div>
                           </div>
                         </div>
                       </div>
@@ -1447,7 +1698,7 @@ export default function RecipeDetailPage() {
 
             <AdminEditorSection
               title="Sub-recipe lines"
-              description="Add a sub-recipe only when another prepared batch is consumed here. Capture how many servings this batch uses."
+              description="Keep linked prep batches tight. Completed rows can stay collapsed until they need attention."
               action={
                 <Button
                   variant="outline"
@@ -1473,28 +1724,24 @@ export default function RecipeDetailPage() {
                 />
               ) : (
                 <div className="flex flex-col gap-4">
-                  <div className="metric-strip lg:grid-cols-3">
-                    <div className="rounded-[1.25rem] border border-border/45 bg-background/28 px-4 py-4">
+                <div className="metric-strip lg:grid-cols-3">
+                    <div className="metric-tile">
                       <p className="metric-label">Ready sub-recipes</p>
-                      <p className="mt-2 text-[1.35rem] font-semibold tracking-[-0.04em] text-foreground">
-                        {completeSubRecipeLines}
-                      </p>
+                      <p className="metric-value">{completeSubRecipeLines}</p>
                       <p className="metric-meta">
                         linked prepared batches ready to cost
                       </p>
                     </div>
-                    <div className="rounded-[1.25rem] border border-border/45 bg-background/28 px-4 py-4">
+                    <div className="metric-tile metric-tile-secondary">
                       <p className="metric-label">Needs attention</p>
-                      <p className="mt-2 text-[1.35rem] font-semibold tracking-[-0.04em] text-foreground">
-                        {invalidSubRecipeLines}
-                      </p>
+                      <p className="metric-value">{invalidSubRecipeLines}</p>
                       <p className="metric-meta">
                         rows still missing reference or servings
                       </p>
                     </div>
-                    <div className="rounded-[1.25rem] border border-border/45 bg-background/28 px-4 py-4">
+                    <div className="metric-tile metric-tile-primary">
                       <p className="metric-label">Linked value</p>
-                      <p className="mt-2 text-[1.35rem] font-semibold tracking-[-0.04em] text-foreground">
+                      <p className="metric-value">
                         {formatAud(subRecipeDriverTotal)}
                       </p>
                       <p className="metric-meta">
@@ -1509,17 +1756,71 @@ export default function RecipeDetailPage() {
                     const isInvalid = diagnostic
                       ? !diagnostic.isComplete
                       : false;
+                    const servingsUsed = Number(srLine.quantity);
+                    const lineSharePct =
+                      editCosts.batchTotal > 0
+                        ? (srCost / editCosts.batchTotal) * 100
+                        : 0;
+                    const selectedSubRecipe = diagnostic?.selectedSubRecipe;
+                    const selectedSubRecipeCostPerServing =
+                      selectedSubRecipe && Number(selectedSubRecipe.theoreticalCostAud) > 0
+                        ? Number(selectedSubRecipe.theoreticalCostAud)
+                        : 0;
 
                     return (
                       <AdminBuilderCard
                         key={`sr-${srLine.subRecipeId}-${index}`}
                         eyebrow={`Sub-recipe line ${index + 1}`}
                         title={
-                          diagnostic?.selectedSubRecipe?.name ??
+                          selectedSubRecipe?.name ??
                           "Select the supporting sub-recipe"
                         }
-                        description="Reference a prepared batch only when this recipe consumes it as a real input."
+                        description={
+                          selectedSubRecipe
+                            ? `${servingsUsed || 0} serving${servingsUsed === 1 ? "" : "s"} used · ${formatAud(selectedSubRecipeCostPerServing)} per serving benchmark`
+                            : "Reference a prepared batch only when this recipe consumes it as a real input."
+                        }
+                        meta={
+                          <>
+                            {servingsUsed > 0 ? (
+                              <Badge variant="outline" className="rounded-full px-2.5 py-1 text-[0.68rem]">
+                                {servingsUsed} srv
+                              </Badge>
+                            ) : null}
+                            {selectedSubRecipe ? (
+                              <Badge variant="outline" className="rounded-full px-2.5 py-1 text-[0.68rem]">
+                                Yield {Number(selectedSubRecipe.yieldServings)}
+                              </Badge>
+                            ) : null}
+                            {srCost > 0 ? (
+                              <Badge variant="secondary" className="rounded-full px-2.5 py-1 text-[0.68rem]">
+                                Cost {formatAud(srCost)}
+                              </Badge>
+                            ) : null}
+                            {srCost > 0 ? (
+                              <Badge variant="outline" className="rounded-full px-2.5 py-1 text-[0.68rem]">
+                                {lineSharePct.toFixed(1)}% of batch
+                              </Badge>
+                            ) : null}
+                            {diagnostic?.issues.length
+                              ? diagnostic.issues.map((issue) => (
+                                  <Badge
+                                    key={`${index}-${issue}`}
+                                    variant="outline"
+                                    className="rounded-full px-2.5 py-1 text-[0.68rem] whitespace-normal break-words"
+                                  >
+                                    {issue}
+                                  </Badge>
+                                ))
+                              : null}
+                          </>
+                        }
                         status={isInvalid ? "attention" : "ready"}
+                        collapsible
+                        defaultOpen={isInvalid || !selectedSubRecipe || index === 0}
+                        expandLabel="Edit"
+                        collapseLabel="Collapse"
+                        density="compact"
                         action={
                           <Button
                             variant="ghost"
@@ -1535,98 +1836,163 @@ export default function RecipeDetailPage() {
                             <Trash2 />
                           </Button>
                         }
-                        footer={
-                          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                            <div className="flex min-w-0 flex-col gap-1">
-                              <p className="text-sm font-medium tracking-[-0.01em] text-foreground">
-                                {isInvalid
-                                  ? "Still missing"
-                                  : "Sub-recipe line status"}
-                              </p>
-                              <p className="text-sm leading-6 text-muted-foreground">
-                                {isInvalid
-                                  ? `Finish ${formatIssueList(diagnostic?.issues ?? [])} before this sub-recipe can feed the batch benchmark.`
-                                  : "This sub-recipe line is complete and will flow into the batch benchmark on save."}
-                              </p>
-                            </div>
-                            <div className="flex flex-wrap gap-2">
-                              {diagnostic?.issues.length ? (
-                                diagnostic.issues.map((issue) => (
-                                  <Badge
-                                    key={`${index}-${issue}`}
-                                    variant="outline"
-                                    className="rounded-full px-2.5 py-1 text-[0.68rem] whitespace-normal break-words"
-                                  >
-                                    {issue}
-                                  </Badge>
-                                ))
-                              ) : (
-                                <Badge
-                                  variant="secondary"
-                                  className="rounded-full px-2.5 py-1 text-[0.68rem]"
-                                >
-                                  Ready to save
-                                </Badge>
-                              )}
-                            </div>
-                          </div>
-                        }
                       >
-                        <div className="grid gap-4 2xl:grid-cols-[minmax(0,1.08fr)_minmax(0,0.92fr)]">
-                          <div className="flex min-w-0 flex-col gap-2">
-                            <Label>Sub-recipe</Label>
-                            <SearchableSelect
-                              value={srLine.subRecipeId || undefined}
-                              onValueChange={(v) =>
-                                updateEditSubRecipeLine(index, "subRecipeId", v)
-                              }
-                              options={subRecipeOptions}
-                              placeholder="Select sub-recipe"
-                              searchPlaceholder="Type a sub-recipe name..."
-                              emptyText="No sub-recipes match your search."
-                              ariaLabel={`Sub-recipe line ${index + 1}`}
-                              className="min-w-0"
-                            />
-                          </div>
-
-                          <div className="grid gap-4 sm:grid-cols-2">
+                        <div className="grid gap-4 xl:grid-cols-[minmax(0,1.1fr)_minmax(17rem,0.9fr)]">
+                          <div className="grid gap-4">
                             <div className="flex min-w-0 flex-col gap-2">
-                              <Label>Servings used</Label>
-                              <div className="flex items-center gap-2">
-                                <Input
-                                  type="number"
-                                  step="0.01"
-                                  min={0.01}
-                                  placeholder="Servings"
-                                  value={srLine.quantity}
-                                  onChange={(e) =>
-                                    updateEditSubRecipeLine(
-                                      index,
-                                      "quantity",
-                                      Number(e.target.value),
-                                    )
-                                  }
-                                />
-                                <span className="shrink-0 text-sm text-muted-foreground">
-                                  srv
-                                </span>
+                              <Label>Sub-recipe</Label>
+                              <SearchableSelect
+                                value={srLine.subRecipeId || undefined}
+                                onValueChange={(v) =>
+                                  updateEditSubRecipeLine(index, "subRecipeId", v)
+                                }
+                                options={subRecipeOptions}
+                                placeholder="Select sub-recipe"
+                                searchPlaceholder="Type a sub-recipe name..."
+                                emptyText="No sub-recipes match your search."
+                                ariaLabel={`Sub-recipe line ${index + 1}`}
+                                className="min-w-0"
+                              />
+                            </div>
+
+                            <div className="grid gap-4 sm:grid-cols-[minmax(0,1fr)_12rem]">
+                              <div className="flex min-w-0 flex-col gap-2">
+                                <Label>Servings used</Label>
+                                <div className="flex items-center gap-2">
+                                  <Input
+                                    type="number"
+                                    step="0.01"
+                                    min={0.01}
+                                    placeholder="Servings"
+                                    value={srLine.quantity}
+                                    onChange={(e) =>
+                                      updateEditSubRecipeLine(
+                                        index,
+                                        "quantity",
+                                        Number(e.target.value),
+                                      )
+                                    }
+                                  />
+                                  <span className="shrink-0 text-sm text-muted-foreground">
+                                    srv
+                                  </span>
+                                </div>
+                              </div>
+                              <div className="flex min-w-0 flex-col gap-2">
+                                <Label>Cost / serving</Label>
+                                <div className="rounded-[1rem] border border-border/45 bg-background/28 px-3 py-2.5 text-sm font-semibold tracking-[-0.02em] text-foreground">
+                                  {selectedSubRecipe
+                                    ? formatAud(selectedSubRecipeCostPerServing)
+                                    : "—"}
+                                </div>
                               </div>
                             </div>
+                          </div>
 
-                            <div className="rounded-[1.15rem] border border-border/45 bg-background/28 px-4 py-4">
-                              <p className="metric-label">Line cost</p>
-                              <p className="mt-2 text-base font-semibold tracking-[-0.03em] text-foreground">
-                                {srCost > 0 ? formatAud(srCost) : "—"}
-                              </p>
-                              <p className="metric-meta">
-                                cost pulled from the linked batch
-                              </p>
+                          <div className="shell-card-muted px-4 py-4">
+                            <div className="flex flex-col gap-3">
+                              <div>
+                                <p className="eyebrow">Linked batch view</p>
+                                <p className="mt-2 text-[1.02rem] font-semibold tracking-[-0.03em] text-foreground">
+                                  {selectedSubRecipe
+                                    ? `${servingsUsed || 0} serving${servingsUsed === 1 ? "" : "s"} pulled from ${selectedSubRecipe.name}`
+                                    : "Select a sub-recipe to preview its impact"}
+                                </p>
+                                <p className="mt-1 text-sm leading-6 text-muted-foreground">
+                                  Prepared value pulled into the parent batch.
+                                </p>
+                              </div>
+
+                              <Separator className="bg-border/55" />
+
+                              <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-1">
+                                <div className="flex items-start justify-between gap-3">
+                                  <p className="metric-label">Batch yield</p>
+                                  <p className="text-sm font-semibold tracking-[-0.02em] text-foreground text-right">
+                                    {selectedSubRecipe
+                                      ? `${Number(selectedSubRecipe.yieldServings)} serve${Number(selectedSubRecipe.yieldServings) === 1 ? "" : "s"}`
+                                      : "—"}
+                                  </p>
+                                </div>
+                                <div className="flex items-start justify-between gap-3">
+                                  <p className="metric-label">Cost / serving</p>
+                                  <p className="text-sm font-semibold tracking-[-0.02em] text-foreground text-right">
+                                    {selectedSubRecipe
+                                      ? formatAud(selectedSubRecipeCostPerServing)
+                                      : "—"}
+                                  </p>
+                                </div>
+                                <div className="flex items-start justify-between gap-3">
+                                  <p className="metric-label">Line cost</p>
+                                  <p className="text-sm font-semibold tracking-[-0.02em] text-foreground text-right">
+                                    {srCost > 0 ? formatAud(srCost) : "—"}
+                                  </p>
+                                </div>
+                                <div className="flex items-start justify-between gap-3">
+                                  <p className="metric-label">Share</p>
+                                  <p className="text-sm font-semibold tracking-[-0.02em] text-foreground text-right">
+                                    {srCost > 0 ? `${lineSharePct.toFixed(1)}%` : "—"}
+                                  </p>
+                                </div>
+                              </div>
                             </div>
                           </div>
                         </div>
                       </AdminBuilderCard>
                     );
                   })}
+                </div>
+              )}
+            </AdminEditorSection>
+
+            <AdminEditorSection
+              title="POS item mappings"
+              description="Link this recipe to POS codes so the engine knows which sales drive this recipe's food cost."
+              action={
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setEditPosItemIds((prev) => [...prev, ""])}
+                >
+                  <Plus className="size-4" />
+                  Add POS link
+                </Button>
+              }
+            >
+              {editPosItemIds.length === 0 ? (
+                <p className="text-sm text-muted-foreground py-2">
+                  No POS items linked. Add a mapping so this recipe contributes to food cost calculations.
+                </p>
+              ) : (
+                <div className="flex flex-col gap-3">
+                  {editPosItemIds.map((posItemId, i) => (
+                    <div key={i} className="flex items-center gap-3">
+                      <div className="flex-1">
+                        <SearchableSelect
+                          options={allPosItems.map(toPosItemOption)}
+                          value={posItemId}
+                          onValueChange={(val) => {
+                            setEditPosItemIds((prev) =>
+                              prev.map((v, j) => (j === i ? val : v)),
+                            );
+                          }}
+                          placeholder="Select POS item..."
+                          searchPlaceholder="Search POS codes..."
+                          emptyText="No POS items found"
+                        />
+                      </div>
+                      <Button
+                        variant="ghost"
+                        size="icon-sm"
+                        className="text-muted-foreground hover:text-destructive"
+                        onClick={() =>
+                          setEditPosItemIds((prev) => prev.filter((_, j) => j !== i))
+                        }
+                      >
+                        <Trash2 className="size-4" />
+                      </Button>
+                    </div>
+                  ))}
                 </div>
               )}
             </AdminEditorSection>
@@ -1654,6 +2020,16 @@ export default function RecipeDetailPage() {
                 {
                   label: "Per serving",
                   value: formatAud(editCosts.perServing),
+                },
+                {
+                  label: "POS mappings",
+                  value: editPosItemIds.filter(Boolean).length,
+                  emphasis: "secondary",
+                },
+                {
+                  label: "Recipe reuse",
+                  value: isNew ? "—" : recipe!._count.usedAsSubRecipeIn,
+                  emphasis: "secondary",
                 },
               ]}
               checks={recipeChecks}

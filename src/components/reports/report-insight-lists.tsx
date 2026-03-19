@@ -2,6 +2,7 @@ import { AlertTriangle, CheckCircle2, Sprout, TrendingUp } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { formatAud, formatKg, formatPct } from "@/lib/format";
 import type { WeeklyMetricsJSON } from "@/domain/types";
+import { RULES } from "@/domain/config/rules";
 import { clampPercent } from "./utils";
 import { ReportPanel } from "./report-panel";
 
@@ -16,6 +17,7 @@ type Props = {
     | "dciSalesCoverage"
     | "dciPurchaseCoverage"
     | "recipeCoveragePct"
+    | "ingredientBreakdown"
   >;
 };
 
@@ -46,34 +48,54 @@ function HealthyState({
 }
 
 export function ReportInsightLists({ metrics }: Props) {
-  const topMarginDrop = metrics.topMarginDrops[0];
+  // Filter out coverage gap ingredients (no recipe = data issue, not operational leak)
+  const coverageGapIds = new Set(
+    metrics.ingredientBreakdown
+      .filter((i) => i.theoreticalConsumptionAP < RULES.COVERAGE_GAP_THEORETICAL_EPSILON)
+      .map((i) => i.ingredientId),
+  );
+  const realMarginDrops = metrics.topMarginDrops.filter(
+    (d) => !coverageGapIds.has(d.ingredientId),
+  );
+  const topMarginDrop = realMarginDrops[0];
+  const hasUnfilteredDrops = metrics.topMarginDrops.length > 0 && !topMarginDrop;
   const primaryWaste = metrics.wasteFlags[0];
   const wins = metrics.wins.slice(0, 3);
+
+  // Positive selection: only keep actions about ingredients with real recipe data
+  const operationalNames = new Set(
+    metrics.ingredientBreakdown
+      .filter((i) => !coverageGapIds.has(i.ingredientId))
+      .map((i) => i.ingredientName.toLowerCase()),
+  );
+  const filteredChefActions = metrics.suggestedChefActions.filter((action) => {
+    const lower = action.toLowerCase();
+    return [...operationalNames].some((name) => lower.includes(name));
+  });
+
   const actions =
-    metrics.suggestedChefActions.length > 0
-      ? metrics.suggestedChefActions.slice(0, 3)
-      : ([
-          topMarginDrop
-            ? `Review ${topMarginDrop.ingredientName} pricing. ${formatAud(topMarginDrop.weeklyImpactAud)} is currently at stake.`
-            : null,
-          primaryWaste
-            ? `Tighten prep and portioning on ${primaryWaste.ingredientName}.`
-            : null,
-          "Protect the current profit drivers in next week's prep plan.",
-        ].filter(Boolean) as string[]);
+    filteredChefActions.length > 0
+      ? filteredChefActions.slice(0, 3)
+      : realMarginDrops.length > 0
+        ? realMarginDrops.slice(0, 3).map(
+            (d) => `Review ${d.ingredientName} pricing — ${formatAud(d.weeklyImpactAud)} weekly impact.`,
+          )
+        : ["No reliable operational actions this week — add missing recipes to unlock actionable signals."];
 
   return (
     <section className="flex flex-col gap-5">
       <div className="grid gap-5 xl:grid-cols-[minmax(0,1.12fr)_minmax(19rem,0.88fr)]">
         <ReportPanel
-          title={topMarginDrop ? "Biggest margin leak" : "Margin stability"}
+          title={topMarginDrop ? "Biggest margin leak" : hasUnfilteredDrops ? "Margin leak pending" : "Margin stability"}
           description={
             topMarginDrop
               ? "The single price movement with the clearest commercial drag this week."
-              : "Pricing and contribution stayed stable across the reporting week."
+              : hasUnfilteredDrops
+                ? "Cost signals exist but cannot be evaluated without recipe data."
+                : "Pricing and contribution stayed stable across the reporting week."
           }
-          icon={topMarginDrop ? AlertTriangle : CheckCircle2}
-          tone={topMarginDrop ? "warning" : "success"}
+          icon={topMarginDrop ? AlertTriangle : hasUnfilteredDrops ? AlertTriangle : CheckCircle2}
+          tone={topMarginDrop ? "warning" : hasUnfilteredDrops ? "muted" : "success"}
         >
           {topMarginDrop ? (
             <div className="flex flex-col gap-5">
@@ -128,6 +150,12 @@ export function ReportInsightLists({ metrics }: Props) {
                 </div>
               </div>
             </div>
+          ) : hasUnfilteredDrops ? (
+            <HealthyState
+              icon={AlertTriangle}
+              title="No operational margin leak identified"
+              description="Cost signals exist but lack recipe data — coverage is insufficient to evaluate margin impact."
+            />
           ) : (
             <HealthyState
               icon={CheckCircle2}

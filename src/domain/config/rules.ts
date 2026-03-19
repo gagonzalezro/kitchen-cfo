@@ -41,4 +41,11 @@ export const RULES = {
 
   // Savings recovery rate (legacy, used when no decomposition)
   POTENTIAL_SAVINGS_RECOVERY_RATE: 0.70,
+
+  // Insight guardrails
+  WOW_MIN_PRIOR_SALES_DAYS: 3,            // suppress WoW insights if prior week had fewer sales days
+  COVERAGE_GAP_THEORETICAL_EPSILON: 0.01,  // AP qty below this = no meaningful recipe (unit-agnostic heuristic: 10g/10ml/0.01 EACH)
+
+  // Degraded mode (recipe coverage < ABORT threshold)
+  DCI_SCORE_CAP_DEGRADED: 40,             // max DCI score when running without recipe baseline
 } as const;

@@ -15,26 +15,58 @@ export async function GET(
   try {
     const { restaurantId } = await requireTenantRestaurantId();
     const { id } = await params;
-    const ingredient = await prisma.ingredient.findFirst({
-      where: { id, restaurantId },
-      include: {
-        packs: {
-          include: {
-            supplier: {
-              select: { id: true, name: true, leadTimeDays: true },
+    const [ingredient, latestPurchaseBatch] = await Promise.all([
+      prisma.ingredient.findFirst({
+        where: { id, restaurantId },
+        include: {
+          packs: {
+            include: {
+              supplier: {
+                select: { id: true, name: true, leadTimeDays: true },
+              },
             },
+            orderBy: { packName: "asc" },
           },
-          orderBy: { packName: "asc" },
+          _count: {
+            select: { packs: true, recipeLines: true, purchaseLines: true },
+          },
         },
-      },
-    });
+      }),
+      prisma.purchaseBatch.findFirst({
+        where: {
+          restaurantId,
+          lines: { some: { ingredientId: id } },
+        },
+        orderBy: { invoiceDate: "desc" },
+        select: {
+          invoiceDate: true,
+          supplier: { select: { name: true } },
+          lines: {
+            where: { ingredientId: id },
+            select: { baseUnitCost: true },
+            take: 1,
+          },
+        },
+      }),
+    ]);
     if (!ingredient) {
       return NextResponse.json(
         { error: "Ingredient not found" },
         { status: 404 },
       );
     }
-    return NextResponse.json(ingredient);
+
+    return NextResponse.json({
+      ...ingredient,
+      latestPurchase:
+        latestPurchaseBatch && latestPurchaseBatch.lines[0]
+          ? {
+              invoiceDate: latestPurchaseBatch.invoiceDate,
+              supplierName: latestPurchaseBatch.supplier.name,
+              baseUnitCost: latestPurchaseBatch.lines[0].baseUnitCost,
+            }
+          : null,
+    });
   } catch (error) {
     return handleTenantError(error);
   }
@@ -69,11 +101,17 @@ export async function PUT(
     }
 
     const { packs, ...ingredientData } = parsed.data;
+    const currentPriceChanged =
+      ingredientData.currentPriceAP !== undefined &&
+      existing.currentPriceAP.toString() !== String(ingredientData.currentPriceAP);
 
     const updated = await prisma.$transaction(async (tx) => {
       const ing = await tx.ingredient.update({
         where: { id },
-        data: ingredientData,
+        data: {
+          ...ingredientData,
+          ...(currentPriceChanged ? { priceUpdatedAt: new Date() } : {}),
+        },
       });
 
       if (packs !== undefined) {

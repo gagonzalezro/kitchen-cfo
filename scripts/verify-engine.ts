@@ -157,7 +157,6 @@ async function fetchData(): Promise<EngineInput> {
     }),
   ]);
 
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const recipeMap = new Map<string, RecipeForExpansion>(
     allRecipes.map((r) => [r.id, r as unknown as RecipeForExpansion])
   );

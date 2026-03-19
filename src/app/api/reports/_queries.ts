@@ -84,10 +84,9 @@ export async function fetchReportData(
         },
         include: {
           posItem: {
-            // Only need recipeId + recipeFactor; recipe ingredients come from recipeMap
+            // Live PosItemRecipe mappings — always current, independent of upload order
             include: { recipes: { select: { recipeId: true, recipeFactor: true } } },
           },
-          recipes: true, // SalesLineRecipe[] — which recipes contributed to this line
         },
       }),
 
@@ -121,8 +120,7 @@ export async function fetchReportData(
       }),
     ]);
 
-  // Build lookup map for recursive sub-recipe expansion
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  // Build lookup map for recursive sub-recipe expansion.
   const recipeMap = new Map<string, RecipeForExpansion>(
     allRecipes.map((r) => [r.id, r as unknown as RecipeForExpansion]),
   );
@@ -136,17 +134,13 @@ export async function fetchReportData(
 
     const recipeIngredients: SalesLineData["recipeIngredients"] = [];
 
-    for (const slr of line.recipes) {
-      const posItemRecipe = line.posItem.recipes.find(
-        (pir) => pir.recipeId === slr.recipeId,
-      );
-      if (!posItemRecipe) continue;
-
-      // Expand recipe (and its sub-recipes recursively) into flat ingredient list
+    // Use live PosItemRecipe mappings — not pre-computed SalesLineRecipe.
+    // This makes report generation independent of data upload order.
+    for (const pir of line.posItem.recipes) {
       recipeIngredients.push(
         ...expandRecipeIngredients(
-          slr.recipeId,
-          Number(posItemRecipe.recipeFactor),
+          pir.recipeId,
+          Number(pir.recipeFactor),
           recipeMap,
           new Set(),
         ),
@@ -224,7 +218,7 @@ export async function validateReportData(
   const startDate = new Date(weekStart);
   const endDate = new Date(weekEnd);
 
-  const [salesCount, purchaseCount] = await Promise.all([
+  const [salesCount] = await Promise.all([
     prisma.salesLine.count({
       where: {
         salesBatch: { restaurantId },

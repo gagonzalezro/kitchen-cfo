@@ -36,6 +36,35 @@ function notable(insights: Insight[]): Insight[] {
   return insights.filter((i) => i.severity === "notable");
 }
 
+/** FC% confidence suffix — appended when data is too sparse for reliable FC% */
+function fcLabel(metrics: WeeklyMetricsJSON): string {
+  if (metrics.dciPurchaseCoverage < 70 || metrics.recipeCoveragePct < 60) {
+    return " (LOW confidence — incomplete data)";
+  }
+  return "";
+}
+
+/** Typed action text by insight type — avoids generic "negotiate terms" for everything */
+function actionForInsight(i: Insight, metrics: WeeklyMetricsJSON): string {
+  switch (i.type) {
+    case "price_spike":
+      return `Review ${i.ingredientName} supplier pricing — compare against backup suppliers.`;
+    case "usage_anomaly":
+      return `Audit ${i.ingredientName} prep quantities and portioning against recipe spec.`;
+    case "compound_issue":
+      return `Priority: ${i.ingredientName} needs both supplier review and prep audit — combined ${aud(i.impactAud)} impact.`;
+    case "cost_target_breach": {
+      const gapPct = metrics.foodCostRealPct - metrics.foodCostTargetPct;
+      return `Focus on the top margin-drop items to close the ${pct(gapPct)} gap toward the ${pct(metrics.foodCostTargetPct)} target.`;
+    }
+    default:
+      return i.actionable;
+  }
+}
+
+/** Max operational signals to render when DCI is LOW */
+const MAX_SIGNALS_LOW_DCI = 3;
+
 // ─── Trend summary (shared by both narratives) ──────────────────────────────
 
 function composeTrendSummary(insights: Insight[]): string | null {
@@ -81,12 +110,22 @@ export function generateOwnerNarrative(
 
   // ── Data confidence caveat (always first if present) ──────────────
   const coverageGaps = byType(insights, "coverage_gap");
-  if (coverageGaps.length > 0) {
-    const gap = coverageGaps[0];
+  const dciGap = coverageGaps.find((g) => !g.ingredientId); // system-level DCI gap
+  const ingredientGaps = coverageGaps.filter((g) => g.ingredientId); // per-ingredient gaps
+
+  if (dciGap) {
     parts.push(
-      gap.severity === "critical"
-        ? "WARNING: " + gap.headline + ". " + gap.explanation
-        : "Note: " + gap.explanation
+      dciGap.severity === "critical"
+        ? "WARNING: " + dciGap.headline + ". " + dciGap.explanation
+        : "Note: " + dciGap.explanation
+    );
+  }
+
+  if (ingredientGaps.length > 0) {
+    const names = ingredientGaps.map((g) => g.ingredientName).join(", ");
+    const totalUnattributed = ingredientGaps.reduce((sum, g) => sum + g.impactAud, 0);
+    parts.push(
+      `Data quality: ${ingredientGaps.length} ingredient${ingredientGaps.length > 1 ? "s have" : " has"} purchases but no recipe — ${names} — ${aud(totalUnattributed)} total unattributed cost.`
     );
   }
 
@@ -98,8 +137,9 @@ export function generateOwnerNarrative(
         ? `${aud(Math.abs(metrics.varianceAud))} below theoretical`
         : "on theoretical target";
 
+  const fc = fcLabel(metrics);
   parts.push(
-    `Week ending ${metrics.weekEnd}: revenue ${aud(metrics.salesTotal)}, real food cost ${pct(metrics.foodCostRealPct)} vs theoretical ${pct(metrics.foodCostTheoreticalPct)} — ${varianceDesc}.`
+    `Week ending ${metrics.weekEnd}: revenue ${aud(metrics.salesTotal)}, real food cost ${pct(metrics.foodCostRealPct)} vs theoretical ${pct(metrics.foodCostTheoreticalPct)}${fc} — ${varianceDesc}.`
   );
 
   // ── Trend context (if prior week available) ───────────────────────
@@ -118,10 +158,16 @@ export function generateOwnerNarrative(
   const efficiencyWins = byType(insights, "efficiency_win");
   const positiveInsights = byType(insights, "positive_trend");
 
+  // Signal cap: when DCI is LOW, limit operational signals to avoid false authority
+  const maxSignals = metrics.dci === "LOW" ? MAX_SIGNALS_LOW_DCI : Infinity;
+  let signalCount = 0;
+
   // Compound issues get top billing — they're the most actionable
-  if (compounds.length > 0) {
-    const lines = compounds.slice(0, 2).map((c) => c.headline + ". " + c.actionable);
+  if (compounds.length > 0 && signalCount < maxSignals) {
+    const capped = compounds.slice(0, Math.min(2, maxSignals - signalCount));
+    const lines = capped.map((c) => c.headline + ". " + actionForInsight(c, metrics));
     parts.push("Priority alerts: " + lines.join(" "));
+    signalCount += capped.length;
   }
 
   // Then remaining price/usage that aren't already covered by compounds
@@ -129,13 +175,17 @@ export function generateOwnerNarrative(
   const alertLines: string[] = [];
 
   for (const spike of priceSpikes.slice(0, 2)) {
+    if (signalCount >= maxSignals) break;
     if (spike.ingredientId && compoundIds.has(spike.ingredientId)) continue;
-    alertLines.push(`${spike.headline}. ${spike.actionable}`);
+    alertLines.push(`${spike.headline}. ${actionForInsight(spike, metrics)}`);
+    signalCount++;
   }
 
   for (const anomaly of usageAnomalies.slice(0, 2)) {
+    if (signalCount >= maxSignals) break;
     if (anomaly.ingredientId && compoundIds.has(anomaly.ingredientId)) continue;
-    alertLines.push(`${anomaly.headline}. ${anomaly.actionable}`);
+    alertLines.push(`${anomaly.headline}. ${actionForInsight(anomaly, metrics)}`);
+    signalCount++;
   }
 
   if (alertLines.length > 0) {
@@ -143,8 +193,9 @@ export function generateOwnerNarrative(
   }
 
   // Cost target breach (if not already obvious from above)
-  if (costBreach.length > 0 && compounds.length === 0 && priceSpikes.length === 0) {
-    parts.push(costBreach[0].headline + ". " + costBreach[0].actionable);
+  if (costBreach.length > 0 && signalCount < maxSignals && compounds.length === 0 && priceSpikes.length === 0) {
+    parts.push(costBreach[0].headline + ". " + actionForInsight(costBreach[0], metrics));
+    signalCount++;
   }
 
   // Wins — only if there's room and something positive to say
@@ -158,7 +209,7 @@ export function generateOwnerNarrative(
     parts.push("Positive signals: " + winTexts + ".");
   }
 
-  // Actions summary — derived from top actionable insights
+  // Actions summary — derived from top actionable insights (typed per signal)
   const actionableInsights = [...criticalInsights, ...notableInsights]
     .filter((i) =>
       i.type !== "coverage_gap" &&
@@ -169,7 +220,7 @@ export function generateOwnerNarrative(
     .slice(0, 3);
 
   if (actionableInsights.length > 0) {
-    const actions = actionableInsights.map((i) => i.actionable);
+    const actions = actionableInsights.map((i) => actionForInsight(i, metrics));
     parts.push("Actions: " + actions.join(" "));
   }
 
@@ -195,14 +246,23 @@ export function generateChefNarrative(
   const parts: string[] = [];
 
   // ── DCI note (LOW only — chef doesn't need MEDIUM nuance) ─────────
-  const coverageGaps = byType(insights, "coverage_gap");
-  if (coverageGaps.length > 0 && coverageGaps[0].severity === "critical") {
+  const chefCoverageGaps = byType(insights, "coverage_gap");
+  const chefDciGap = chefCoverageGaps.find((g) => !g.ingredientId);
+  const chefIngredientGaps = chefCoverageGaps.filter((g) => g.ingredientId);
+
+  if (chefDciGap && chefDciGap.severity === "critical") {
     parts.push("Note: purchase data for this week is partial — numbers below are estimates only.");
   }
 
+  if (chefIngredientGaps.length > 0) {
+    const names = chefIngredientGaps.map((g) => g.ingredientName).join(", ");
+    parts.push(`Note: ${chefIngredientGaps.length} ingredient${chefIngredientGaps.length > 1 ? "s need" : " needs"} recipes added (${names}) — see admin for details.`);
+  }
+
   // ── Opening: acknowledge the team ─────────────────────────────────
+  const chefFc = fcLabel(metrics);
   parts.push(
-    `The kitchen put out ${aud(metrics.salesTotal)} this week with food cost at ${pct(metrics.foodCostRealPct)}. Here's what stands out.`
+    `The kitchen put out ${aud(metrics.salesTotal)} this week with food cost at ${pct(metrics.foodCostRealPct)}${chefFc}. Here's what stands out.`
   );
 
   // ── Trend context (collaborative framing) ─────────────────────────
@@ -256,8 +316,13 @@ export function generateChefNarrative(
     );
   }
 
-  if (oppLines.length > 0) {
-    parts.push("Opportunities:\n" + oppLines.map((o) => `- ${o}`).join("\n"));
+  // Signal cap: when DCI is LOW, limit to avoid false authority
+  const cappedOppLines = metrics.dci === "LOW"
+    ? oppLines.slice(0, MAX_SIGNALS_LOW_DCI)
+    : oppLines;
+
+  if (cappedOppLines.length > 0) {
+    parts.push("Opportunities:\n" + cappedOppLines.map((o) => `- ${o}`).join("\n"));
   }
 
   // ── Wins ──────────────────────────────────────────────────────────
@@ -277,8 +342,9 @@ export function generateChefNarrative(
 
   if (actionable.length > 0) {
     const top = actionable[0];
+    const topAction = actionForInsight(top, metrics);
     parts.push(
-      `This week's focus: ${top.ingredientName ?? "top opportunity"} — ${top.actionable.charAt(0).toLowerCase() + top.actionable.slice(1)}`
+      `This week's focus: ${top.ingredientName ?? "top opportunity"} — ${topAction.charAt(0).toLowerCase() + topAction.slice(1)}`
     );
   } else if (metrics.varianceDirection === "UNDER") {
     parts.push(

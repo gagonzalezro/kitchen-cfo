@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   BarChart3,
   ChefHat,
@@ -12,8 +12,9 @@ import {
   ArrowRight,
 } from "lucide-react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useSession } from "@/lib/auth-client";
-import { formatAud, formatPct } from "@/lib/format";
+import { formatAud, formatDateLabel, formatPct } from "@/lib/format";
 import { AdminEmptyState } from "@/components/admin/empty-state";
 import { AdminPageHeader } from "@/components/admin/page-header";
 import {
@@ -23,6 +24,7 @@ import {
 import { AdminRailNote } from "@/components/admin/rail-note";
 import { AdminSavedViews } from "@/components/admin/saved-views";
 import { AdminSummaryCard } from "@/components/admin/summary-card";
+import { AdminTableCellStack } from "@/components/admin/table-cell-stack";
 import { TableToolbar } from "@/components/admin/table-toolbar";
 import {
   TablePagination,
@@ -89,6 +91,14 @@ interface Report {
   dataConfidence: string;
   savingsEstimated: number;
   generatedAt: string;
+  dciScore: number;
+  salesTotal: number;
+  salesDaysCount: number;
+  foodCostRealPct: number;
+  varianceAud: number;
+  recipeCoveragePct: number;
+  feedbackCount: number;
+  feedbackAverage: number | null;
 }
 
 interface GenerateResult {
@@ -141,6 +151,7 @@ type ReportSortKey = "week" | "status" | "dci" | "savings" | "generated";
 
 export default function ReportsPage() {
   const session = useSession();
+  const router = useRouter();
   const [reports, setReports] = useState<Report[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
@@ -164,14 +175,10 @@ export default function ReportsPage() {
   const [comment, setComment] = useState("");
   const [feedbackSaving, setFeedbackSaving] = useState(false);
 
-  async function load() {
-    setLoading(true);
+  const refresh = useCallback(async () => {
     const res = await fetch("/api/reports");
-    if (res.ok) {
-      setReports(await res.json());
-    }
-    setLoading(false);
-  }
+    if (res.ok) setReports(await res.json());
+  }, []);
 
   useEffect(() => {
     if (session.isPending || !session.data) return;
@@ -220,7 +227,7 @@ export default function ReportsPage() {
 
     if (res.ok || res.status === 207 || res.status === 201) {
       setGenResult({ ok: true, ...data });
-      void load();
+      void refresh();
     } else {
       setGenResult({ ok: false, error: data.error, code: data.code });
     }
@@ -552,34 +559,76 @@ export default function ReportsPage() {
                   </TableHeader>
                   <TableBody>
                     {reportsPagination.pageItems.map((report) => (
-                      <TableRow key={report.id}>
-                        <TableCell className="font-medium tabular-nums">
-                          {new Date(report.weekStart).toLocaleDateString()} –{" "}
-                          {new Date(report.weekEnd).toLocaleDateString()}
+                      <TableRow
+                        key={report.id}
+                        className="cursor-pointer"
+                        tabIndex={0}
+                        onClick={() => router.push(`/reports/${report.id}`)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter" || e.key === " ") {
+                            e.preventDefault();
+                            router.push(`/reports/${report.id}`);
+                          }
+                        }}
+                      >
+                        <TableCell>
+                          <AdminTableCellStack
+                            title={`${formatDateLabel(report.weekStart)} – ${formatDateLabel(report.weekEnd)}`}
+                            description={`${report.salesDaysCount}/7 sales days · ${formatPct(report.recipeCoveragePct)} recipe coverage`}
+                            titleClassName="tabular-nums"
+                          />
                         </TableCell>
                         <TableCell>
-                          <Badge
-                            variant={STATUS_VARIANT[report.status] ?? "outline"}
-                          >
-                            {report.status}
-                          </Badge>
-                        </TableCell>
-                        <TableCell>
-                          <Badge
-                            variant={
-                              DCI_VARIANT[report.dataConfidence] ?? "outline"
+                          <AdminTableCellStack
+                            title={
+                              <Badge
+                                variant={STATUS_VARIANT[report.status] ?? "outline"}
+                              >
+                                {report.status}
+                              </Badge>
                             }
-                          >
-                            {report.dataConfidence}
-                          </Badge>
+                            description={
+                              report.feedbackCount > 0
+                                ? `${report.feedbackCount} feedback entr${report.feedbackCount === 1 ? "y" : "ies"}`
+                                : "No feedback captured yet"
+                            }
+                            titleClassName="w-fit"
+                          />
                         </TableCell>
-                        <TableCell className="tabular-nums">
-                          {formatAud(Number(report.savingsEstimated))}
+                        <TableCell>
+                          <AdminTableCellStack
+                            title={
+                              <Badge
+                                variant={
+                                  DCI_VARIANT[report.dataConfidence] ?? "outline"
+                                }
+                              >
+                                {report.dataConfidence}
+                              </Badge>
+                            }
+                            description={`Score ${Math.round(report.dciScore)} · FC ${formatPct(report.foodCostRealPct)}`}
+                            titleClassName="w-fit"
+                          />
                         </TableCell>
-                        <TableCell className="text-muted-foreground">
-                          {new Date(report.generatedAt).toLocaleDateString()}
+                        <TableCell>
+                          <AdminTableCellStack
+                            title={formatAud(Number(report.savingsEstimated))}
+                            description={`Sales ${formatAud(report.salesTotal)} · Variance ${formatAud(report.varianceAud)}`}
+                            titleClassName="tabular-nums"
+                          />
                         </TableCell>
-                        <TableCell className="text-right">
+                        <TableCell>
+                          <AdminTableCellStack
+                            title={formatDateLabel(report.generatedAt)}
+                            description={
+                              report.feedbackCount > 0 && report.feedbackAverage != null
+                                ? `Accuracy ${report.feedbackAverage.toFixed(1)}/5`
+                                : "Awaiting accuracy feedback"
+                            }
+                            titleClassName="text-muted-foreground"
+                          />
+                        </TableCell>
+                        <TableCell className="text-right" onClick={(e) => e.stopPropagation()}>
                           <div className="flex justify-end gap-2">
                             <Button
                               variant="ghost"

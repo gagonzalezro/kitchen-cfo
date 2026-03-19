@@ -3,6 +3,7 @@
 import {
   Suspense,
   startTransition,
+  useCallback,
   useDeferredValue,
   useEffect,
   useMemo,
@@ -24,7 +25,7 @@ import {
   UploadCloud,
 } from "lucide-react";
 import { useSession } from "@/lib/auth-client";
-import { formatAud } from "@/lib/format";
+import { formatAud, formatDateLabel } from "@/lib/format";
 import { AdminEmptyState } from "@/components/admin/empty-state";
 import { AdminHistoryPreviewDialog } from "@/components/admin/history-preview-dialog";
 import { AdminPageHeader } from "@/components/admin/page-header";
@@ -37,6 +38,7 @@ import { AdminRailNote } from "@/components/admin/rail-note";
 import { AdminSavedViews } from "@/components/admin/saved-views";
 import { FileDropzone } from "@/components/admin/file-dropzone";
 import { AdminSummaryCard } from "@/components/admin/summary-card";
+import { AdminTableCellStack } from "@/components/admin/table-cell-stack";
 import {
   SearchableSelect,
   type SearchableSelectOption,
@@ -123,9 +125,14 @@ interface PurchaseBatch {
   invoiceDate: string;
   invoiceRef: string | null;
   importedAt: string;
-  supplier: { name: string };
+  supplier: { name: string; leadTimeDays: number };
   _count: { lines: number };
   totalCost: number;
+  invoiceTotal: number;
+  unmatchedCount: number;
+  unmatchedValue: number;
+  capturedLineCount: number;
+  matchCoveragePct: number;
 }
 
 interface PurchaseLine {
@@ -141,7 +148,13 @@ interface PurchaseBatchDetail {
   invoiceRef: string | null;
   importedAt: string;
   supplier: { name: string };
-  unmatchedLines: Array<{ name: string; reason: string }> | null;
+  unmatchedLines:
+    | Array<{
+        name: string;
+        reason: string;
+        rawItem?: { Total?: number };
+      }>
+    | null;
   lines: Array<{
     id: string;
     quantityAP: number;
@@ -173,7 +186,7 @@ type ManualLineDiagnostic = {
 const RECENT_PURCHASE_WINDOW_MS = 30 * 24 * 60 * 60 * 1000;
 
 function formatPurchaseDate(value: string) {
-  return new Date(value).toLocaleDateString("en-AU", { dateStyle: "medium" });
+  return formatDateLabel(value);
 }
 
 function formatIssueList(issues: string[]) {
@@ -418,28 +431,16 @@ function PurchasesPageContent() {
   const search = searchParams.get("q") ?? "";
   const deferredSearch = useDeferredValue(search);
 
-  async function load() {
-    setLoading(true);
+  const refresh = useCallback(async () => {
     const [batchRes, ingredientRes, supplierRes] = await Promise.all([
       fetch("/api/purchases"),
       fetch("/api/ingredients"),
       fetch("/api/suppliers"),
     ]);
-
-    if (batchRes.ok) {
-      setBatches(await batchRes.json());
-    }
-
-    if (ingredientRes.ok) {
-      setIngredients(await ingredientRes.json());
-    }
-
-    if (supplierRes.ok) {
-      setSuppliers(await supplierRes.json());
-    }
-
-    setLoading(false);
-  }
+    if (batchRes.ok) setBatches(await batchRes.json());
+    if (ingredientRes.ok) setIngredients(await ingredientRes.json());
+    if (supplierRes.ok) setSuppliers(await supplierRes.json());
+  }, []);
 
   useEffect(() => {
     if (session.isPending || !session.data) return;
@@ -546,7 +547,7 @@ function PurchasesPageContent() {
       setInvoiceDate("");
       setInvoiceRef("");
       setLines([{ ingredientId: "", quantityAP: 0, unit: "KG", totalCost: 0 }]);
-      void load();
+      void refresh();
     } else {
       setResult({ ok: false, message: data.error ?? "Save failed" });
     }
@@ -593,7 +594,7 @@ function PurchasesPageContent() {
       } else if (res.ok || res.status === 201) {
         setUploadResult({ ok: true, ...data });
         setInvoiceFile(null);
-        void load();
+        void refresh();
       } else {
         setUploadResult({ ok: false, error: data.error ?? "Upload failed" });
       }
@@ -700,6 +701,16 @@ function PurchasesPageContent() {
   const draftTotal = lines.reduce(
     (sum, line) => sum + Number(line.totalCost || 0),
     0,
+  );
+  const recentSpend = useMemo(() => {
+    const recentCutoff = Date.now() - RECENT_PURCHASE_WINDOW_MS;
+    return batches
+      .filter((batch) => new Date(batch.invoiceDate).getTime() >= recentCutoff)
+      .reduce((sum, batch) => sum + batch.invoiceTotal, 0);
+  }, [batches]);
+  const batchesWithGaps = useMemo(
+    () => batches.filter((batch) => batch.unmatchedCount > 0).length,
+    [batches],
   );
   const ingredientNamesById = useMemo(
     () =>
@@ -854,6 +865,19 @@ function PurchasesPageContent() {
       trackedTotal,
       trackedLines,
       unmatched,
+      unmatchedValue: unmatched.reduce((sum, item) => {
+        const total =
+          typeof item.rawItem?.Total === "number" ? item.rawItem.Total : 0;
+        return sum + total;
+      }, 0),
+      capturedLineCount: trackedLines.length + unmatched.length,
+      matchCoveragePct:
+        trackedLines.length + unmatched.length > 0
+          ? Math.round(
+              (trackedLines.length / (trackedLines.length + unmatched.length)) *
+                100,
+            )
+          : 100,
       topCostLines: [...trackedLines]
         .sort((left, right) => right.totalCost - left.totalCost)
         .slice(0, 5),
@@ -1007,17 +1031,28 @@ function PurchasesPageContent() {
                 label: "Tracked lines",
                 value: previewSummary.trackedLines.length,
               },
-              { label: "Unmatched", value: previewSummary.unmatched.length },
               {
-                label: "Imported",
-                value: formatPurchaseDate(
-                  previewBatch?.importedAt ?? previewMeta.importedAt,
-                ),
+                label: "Coverage",
+                value: `${previewSummary.matchCoveragePct}%`,
+              },
+              {
+                label: "Unmatched value",
+                value:
+                  previewSummary.unmatchedValue > 0
+                    ? formatAud(previewSummary.unmatchedValue)
+                    : "None",
               },
             ]
           : [
-              { label: "Saved lines", value: previewMeta._count.lines },
+              {
+                label: "Saved lines",
+                value: previewMeta.capturedLineCount,
+              },
               { label: "Supplier", value: previewMeta.supplier.name },
+              {
+                label: "Coverage",
+                value: `${previewMeta.matchCoveragePct}%`,
+              },
             ]
       }
       footer={
@@ -1026,7 +1061,10 @@ function PurchasesPageContent() {
               label: "Tracked total",
               value: formatAud(previewSummary.trackedTotal),
             }
-          : { label: "Invoice total", value: formatAud(previewMeta.totalCost) }
+          : {
+              label: "Invoice total",
+              value: formatAud(previewMeta.invoiceTotal),
+            }
       }
       className="max-w-none"
     />
@@ -1055,15 +1093,15 @@ function PurchasesPageContent() {
             emphasis: "secondary",
           },
           {
-            label: "Suppliers",
-            value: suppliers.length,
-            description: "available to allocate",
-            emphasis: "secondary",
+            label: "30d Invoice Value",
+            value: formatAud(recentSpend),
+            description: "tracked plus unmatched recent invoice spend",
           },
           {
-            label: "Draft Lines",
-            value: lines.length,
-            description: "currently in this invoice",
+            label: "Match Gaps",
+            value: batchesWithGaps,
+            description: "invoice batches still carrying unmatched lines",
+            emphasis: "secondary",
           },
           {
             label: "Draft Total",
@@ -1686,7 +1724,6 @@ function PurchasesPageContent() {
                       key={batch.id}
                       className="cursor-pointer"
                       tabIndex={0}
-                      role="link"
                       onClick={() =>
                         router.push(`/admin/purchases/${batch.id}`)
                       }
@@ -1702,7 +1739,10 @@ function PurchasesPageContent() {
                           <span>{formatPurchaseDate(batch.invoiceDate)}</span>
                           <div className="flex flex-col gap-0.5 text-xs text-muted-foreground md:hidden">
                             <span>{batch.supplier.name}</span>
-                            <span>{batch._count.lines} lines</span>
+                            <span>
+                              {batch._count.lines}/{batch.capturedLineCount} tracked ·{" "}
+                              {batch.matchCoveragePct}% matched
+                            </span>
                           </div>
                           <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground md:hidden">
                             {batch.invoiceRef ? (
@@ -1715,6 +1755,8 @@ function PurchasesPageContent() {
                             ) : (
                               <span>Reference not provided</span>
                             )}
+                            <span>{batch.supplier.leadTimeDays}d lead time</span>
+                            <span>{formatAud(batch.invoiceTotal)} invoice</span>
                             <span>
                               Imported {formatPurchaseDate(batch.importedAt)}
                             </span>
@@ -1722,24 +1764,56 @@ function PurchasesPageContent() {
                         </div>
                       </TableCell>
                       <TableCell className="hidden md:table-cell">
-                        {batch.supplier.name}
+                        <AdminTableCellStack
+                          title={batch.supplier.name}
+                          description={`${batch.supplier.leadTimeDays} day${batch.supplier.leadTimeDays === 1 ? "" : "s"} lead time`}
+                          meta={
+                            <span>{batch.matchCoveragePct}% of invoice matched</span>
+                          }
+                        />
                       </TableCell>
                       <TableCell className="hidden md:table-cell">
-                        {batch.invoiceRef ? (
-                          <Badge variant="outline" className="font-mono">
-                            {batch.invoiceRef}
-                          </Badge>
-                        ) : (
-                          <span className="text-muted-foreground">
-                            Not provided
-                          </span>
-                        )}
+                        <AdminTableCellStack
+                          title={
+                            batch.invoiceRef ? (
+                              <Badge variant="outline" className="font-mono">
+                                {batch.invoiceRef}
+                              </Badge>
+                            ) : (
+                              <span className="text-muted-foreground">
+                                Not provided
+                              </span>
+                            )
+                          }
+                          description={
+                            batch.unmatchedCount > 0
+                              ? `${batch.unmatchedCount} unmatched line${batch.unmatchedCount === 1 ? "" : "s"} · ${formatAud(batch.unmatchedValue)} at risk`
+                              : "Fully matched import"
+                          }
+                          titleClassName={batch.invoiceRef ? "w-fit" : ""}
+                        />
                       </TableCell>
                       <TableCell className="hidden tabular-nums md:table-cell">
-                        {batch._count.lines}
+                        <AdminTableCellStack
+                          title={batch.capturedLineCount}
+                          description={
+                            `${batch._count.lines} tracked · ${batch.matchCoveragePct}% matched`
+                          }
+                          titleClassName="tabular-nums"
+                        />
                       </TableCell>
-                      <TableCell className="text-right tabular-nums font-medium">
-                        {formatAud(batch.totalCost)}
+                      <TableCell className="text-right">
+                        <AdminTableCellStack
+                          title={formatAud(batch.invoiceTotal)}
+                          description={
+                            batch.unmatchedValue > 0
+                              ? `Tracked ${formatAud(batch.totalCost)} · ${formatAud(batch.unmatchedValue)} still unmatched`
+                              : "Tracked total equals invoice value"
+                          }
+                          titleClassName="tabular-nums font-semibold text-right"
+                          descriptionClassName="text-right"
+                          className="items-end"
+                        />
                       </TableCell>
                       <TableCell className="hidden text-muted-foreground lg:table-cell">
                         {formatPurchaseDate(batch.importedAt)}

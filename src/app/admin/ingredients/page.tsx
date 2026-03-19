@@ -4,10 +4,11 @@ import { Suspense, startTransition, useDeferredValue, useEffect, useMemo, useSta
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Plus } from "lucide-react";
 import { useSession } from "@/lib/auth-client";
-import { formatAud } from "@/lib/format";
+import { formatAud, formatDateLabel } from "@/lib/format";
 import { AdminEmptyState } from "@/components/admin/empty-state";
 import { AdminPageHeader } from "@/components/admin/page-header";
 import { AdminSavedViews } from "@/components/admin/saved-views";
+import { AdminTableCellStack } from "@/components/admin/table-cell-stack";
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from "@/components/ui/card";
 import { Empty, EmptyHeader, EmptyTitle, EmptyDescription, EmptyMedia, EmptyContent } from "@/components/ui/empty";
 import { TableSkeleton } from "@/components/admin/table-skeleton";
@@ -32,7 +33,13 @@ interface Ingredient {
   baseUnit: string;
   defaultYieldPct: number;
   currentPriceAP: number;
+  priceUpdatedAt: string;
   isActive: boolean;
+  packCount: number;
+  supplierCount: number;
+  pricedPackCount: number;
+  recipeCount: number;
+  purchaseCount: number;
 }
 
 type StatusFilter = "all" | "active" | "inactive";
@@ -212,7 +219,7 @@ function IngredientsPageContent() {
         ]}
       />
 
-      <Card className="rounded-2xl border-border/50 shadow-none">
+      <Card className="rounded-[1.6rem] border-border/55 bg-card/42 shadow-none backdrop-blur-sm">
         <CardHeader>
           <CardTitle>Ingredient Library</CardTitle>
           <CardDescription>Review costing inputs before you touch recipes. Every edit updates the engine baseline immediately.</CardDescription>
@@ -271,7 +278,7 @@ function IngredientsPageContent() {
             />
           </div>
         ) : (
-          <div className="rounded-md border">
+          <div className="table-shell-muted">
             <Table>
                 <TableHeader>
                   <TableRow>
@@ -298,18 +305,54 @@ function IngredientsPageContent() {
                     key={ingredient.id}
                     className="cursor-pointer"
                     tabIndex={0}
-                    role="link"
                     onClick={() => router.push(`/admin/ingredients/${ingredient.id}`)}
                     onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); router.push(`/admin/ingredients/${ingredient.id}`); } }}
                   >
-                    <TableCell className="font-medium text-foreground">{ingredient.name}</TableCell>
-                    <TableCell className="text-muted-foreground">{ingredient.baseUnit}</TableCell>
-                    <TableCell className="tabular-nums">{ingredient.defaultYieldPct}%</TableCell>
-                    <TableCell className="tabular-nums">{formatAud(Number(ingredient.currentPriceAP))}</TableCell>
+                    <TableCell>
+                      <AdminTableCellStack
+                        title={ingredient.name}
+                        description={`${ingredient.recipeCount} recipe line${ingredient.recipeCount === 1 ? "" : "s"} · ${ingredient.purchaseCount} purchase line${ingredient.purchaseCount === 1 ? "" : "s"}`}
+                      />
+                    </TableCell>
+                    <TableCell>
+                      <AdminTableCellStack
+                        title={ingredient.baseUnit}
+                        description={
+                          ingredient.packCount > 0
+                            ? `${ingredient.packCount} pack${ingredient.packCount === 1 ? "" : "s"} · ${ingredient.supplierCount} supplier${ingredient.supplierCount === 1 ? "" : "s"}`
+                            : "No structured pack conversions"
+                        }
+                        titleClassName="uppercase text-muted-foreground"
+                      />
+                    </TableCell>
+                    <TableCell>
+                      <AdminTableCellStack
+                        title={`${Number(ingredient.defaultYieldPct)}%`}
+                        description="Default edible yield"
+                        titleClassName="tabular-nums"
+                      />
+                    </TableCell>
+                    <TableCell>
+                      <AdminTableCellStack
+                        title={formatAud(Number(ingredient.currentPriceAP))}
+                        description={`Updated ${formatDateLabel(ingredient.priceUpdatedAt)}`}
+                        titleClassName="tabular-nums"
+                      />
+                    </TableCell>
                     <TableCell className="py-1">
-                      <Badge variant={ingredient.isActive ? "default" : "outline"}>
-                        {ingredient.isActive ? "Active" : "Inactive"}
-                      </Badge>
+                      <AdminTableCellStack
+                        title={
+                          <Badge variant={ingredient.isActive ? "default" : "outline"}>
+                            {ingredient.isActive ? "Active" : "Inactive"}
+                          </Badge>
+                        }
+                        description={
+                          ingredient.packCount > 0
+                            ? `${ingredient.pricedPackCount}/${ingredient.packCount} pack${ingredient.packCount === 1 ? "" : "s"} priced`
+                            : "Awaiting pack pricing structure"
+                        }
+                        titleClassName="w-fit"
+                      />
                     </TableCell>
                   </TableRow>
                 ))}

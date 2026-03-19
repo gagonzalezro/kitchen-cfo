@@ -16,3 +16,9 @@ export function formatPct(value: number): string {
 export function formatKg(value: number): string {
   return `${Math.abs(value).toFixed(1)} kg`;
 }
+
+export function formatDateLabel(value: string | Date): string {
+  return new Intl.DateTimeFormat("en-AU", {
+    dateStyle: "medium",
+  }).format(value instanceof Date ? value : new Date(value));
+}

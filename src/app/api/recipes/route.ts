@@ -6,16 +6,30 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { requireTenantRestaurantId, handleTenantError } from "@/lib/tenant";
 import { CreateRecipeSchema } from "@/domain/schemas/recipes";
-import { computeRecipeBatchCost, wouldCreateCycle, type RecipeForCost } from "./_cost";
+import { computeRecipeBatchCost, type RecipeForCost } from "./_cost";
 
 const RECIPE_INCLUDE = {
-  ingredients: { include: { ingredient: true } },
+  ingredients: {
+    select: {
+      ingredientId: true,
+      quantityEP: true,
+      yieldPctOverride: true,
+      ingredient: {
+        select: {
+          name: true,
+          baseUnit: true,
+          defaultYieldPct: true,
+          currentPriceAP: true,
+        },
+      },
+    },
+  },
   subRecipes: {
     select: { subRecipeId: true, quantity: true, subRecipe: { select: { id: true, name: true } } },
   },
 } as const;
 
-export async function GET(request: NextRequest) {
+export async function GET() {
   try {
     const { restaurantId } = await requireTenantRestaurantId();
 
@@ -23,21 +37,45 @@ export async function GET(request: NextRequest) {
       where: { restaurantId },
       include: {
         ...RECIPE_INCLUDE,
-        posItems: { include: { posItem: true } },
+        posItems: {
+          select: {
+            recipeFactor: true,
+            posItem: {
+              select: {
+                id: true,
+                name: true,
+                posCode: true,
+              },
+            },
+          },
+        },
+        _count: {
+          select: {
+            usedAsSubRecipeIn: true,
+          },
+        },
       },
       orderBy: { name: "asc" },
     });
 
-    // Build map for recursive cost computation
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const recipeMap = new Map<string, RecipeForCost>(
       recipes.map((r) => [r.id, r as unknown as RecipeForCost]),
     );
 
     const recipesWithCost = recipes.map((recipe) => {
       const batchCost = computeRecipeBatchCost(recipe.id, recipeMap);
+
       return {
-        ...recipe,
+        id: recipe.id,
+        name: recipe.name,
+        yieldServings: recipe.yieldServings,
+        isActive: recipe.isActive,
+        ingredients: recipe.ingredients,
+        subRecipes: recipe.subRecipes,
+        posItems: recipe.posItems,
+        posItemCount: recipe.posItems.length,
+        parentRecipeCount: recipe._count.usedAsSubRecipeIn,
+        batchCostAud: batchCost.toDecimalPlaces(2).toNumber(),
         theoreticalCostAud: batchCost
           .div(recipe.yieldServings.toString())
           .toDecimalPlaces(2)

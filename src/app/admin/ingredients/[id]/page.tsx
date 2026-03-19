@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { FlaskConical, Loader2, Pencil, Plus, Trash2, X } from "lucide-react";
 import { useSession } from "@/lib/auth-client";
-import { formatAud } from "@/lib/format";
+import { formatAud, formatDateLabel } from "@/lib/format";
 import { BackLink } from "@/components/admin/back-link";
 import { AdminBuilderCard } from "@/components/admin/builder-card";
 import { AdminDetailHeader } from "@/components/admin/detail-header";
@@ -86,7 +86,18 @@ interface IngredientDetail {
   baseUnit: string;
   defaultYieldPct: number;
   currentPriceAP: number;
+  priceUpdatedAt: string;
   isActive: boolean;
+  _count: {
+    packs: number;
+    recipeLines: number;
+    purchaseLines: number;
+  };
+  latestPurchase: {
+    invoiceDate: string;
+    supplierName: string;
+    baseUnitCost: number | string;
+  } | null;
   packs: IngredientPack[];
 }
 
@@ -130,10 +141,13 @@ const INITIAL_INGREDIENT_FORM: IngredientFormState = {
   isActive: true,
 };
 
-function formatIssueList(issues: string[]) {
-  if (issues.length <= 1) return issues[0] ?? "";
-  if (issues.length === 2) return `${issues[0]} and ${issues[1]}`;
-  return `${issues.slice(0, -1).join(", ")}, and ${issues.at(-1)}`;
+function formatRelativeDayLabel(value: string) {
+  const diffMs = Date.now() - new Date(value).getTime();
+  const diffDays = Math.max(0, Math.floor(diffMs / (24 * 60 * 60 * 1000)));
+
+  if (diffDays === 0) return "Today";
+  if (diffDays === 1) return "1 day ago";
+  return `${diffDays} days ago`;
 }
 
 function createIngredientSnapshot(
@@ -182,7 +196,7 @@ export default function IngredientDetailPage() {
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState("");
   const [suppliers, setSuppliers] = useState<
-    Array<{ id: string; name: string }>
+    Array<{ id: string; name: string; leadTimeDays: number }>
   >([]);
   const { sort, toggleSort } = useTableSort<PackSortKey>({
     key: "packName",
@@ -466,6 +480,20 @@ export default function IngredientDetailPage() {
   const packAttentionCount = packDiagnostics.filter(
     (row) => row.issues.length > 0,
   ).length;
+  const supplierCount = useMemo(
+    () =>
+      ingredient
+        ? new Set(
+            ingredient.packs
+              .map((pack) => pack.supplier?.id)
+              .filter((supplierId): supplierId is string => Boolean(supplierId)),
+          ).size
+        : 0,
+    [ingredient],
+  );
+  const priceFreshnessLabel = ingredient
+    ? formatRelativeDayLabel(ingredient.priceUpdatedAt)
+    : "—";
   const ingredientChecks = useMemo<ReadinessCheck[]>(
     () => [
       {
@@ -661,165 +689,254 @@ export default function IngredientDetailPage() {
       />
 
       {!isNew && mode === "view" ? (
-        ingredient!.packs.length > 0 ? (
-          <Card className="rounded-2xl border-border/50 shadow-none">
+        <>
+          <div className="metric-strip lg:grid-cols-4">
+            <div className="metric-tile metric-tile-primary">
+              <p className="metric-label">Current AP</p>
+              <p className="metric-value">
+                {formatAud(Number(ingredient!.currentPriceAP))}
+              </p>
+              <p className="metric-meta">
+                updated {priceFreshnessLabel.toLowerCase()}
+              </p>
+            </div>
+            <div className="metric-tile">
+              <p className="metric-label">Buying formats</p>
+              <p className="metric-value">{ingredient!._count.packs}</p>
+              <p className="metric-meta">
+                pack definitions available for purchase matching
+              </p>
+            </div>
+            <div className="metric-tile">
+              <p className="metric-label">Recipes using this</p>
+              <p className="metric-value">{ingredient!._count.recipeLines}</p>
+              <p className="metric-meta">
+                recipe line{ingredient!._count.recipeLines === 1 ? "" : "s"} currently depending on this ingredient
+              </p>
+            </div>
+            <div className="metric-tile metric-tile-secondary">
+              <p className="metric-label">Latest purchase</p>
+              <p className="metric-value text-[1.4rem]">
+                {ingredient!.latestPurchase
+                  ? formatDateLabel(ingredient!.latestPurchase.invoiceDate)
+                  : "Never"}
+              </p>
+              <p className="metric-meta">
+                {ingredient!.latestPurchase
+                  ? `${ingredient!.latestPurchase.supplierName} · ${formatAud(Number(ingredient!.latestPurchase.baseUnitCost))}/${ingredient!.baseUnit.toLowerCase()}`
+                  : "no purchase evidence recorded yet"}
+              </p>
+            </div>
+          </div>
+
+          <Card className="rounded-[1.6rem] border-border/55 bg-card/42 shadow-none backdrop-blur-sm">
             <CardHeader>
-              <CardTitle>Packs &amp; Vendors</CardTitle>
+              <CardTitle>Buying context</CardTitle>
               <CardDescription>
-                Pack sizes, vendor sources, and their base-unit factor for this
-                ingredient.
+                Review pricing freshness, supplier coverage and purchase history
+                before changing the live AP benchmark used by recipes.
               </CardDescription>
             </CardHeader>
-            <CardContent>
-              <div className="rounded-md border">
-                <Table>
-                  <TableHeader>
-                    <TableRow>
-                      <SortableTableHead
-                        column="packName"
-                        label="Pack name"
-                        sort={sort}
-                        onSort={toggleSort}
-                      >
-                        Pack name
-                      </SortableTableHead>
-                      <SortableTableHead
-                        column="vendor"
-                        label="Vendor"
-                        sort={sort}
-                        onSort={toggleSort}
-                        className="hidden md:table-cell"
-                      >
-                        Vendor
-                      </SortableTableHead>
-                      <SortableTableHead
-                        column="factor"
-                        label={`Factor (${ingredient!.baseUnit.toLowerCase()})`}
-                        sort={sort}
-                        onSort={toggleSort}
-                        align="right"
-                        className="hidden md:table-cell"
-                      >
-                        Factor ({ingredient!.baseUnit.toLowerCase()})
-                      </SortableTableHead>
-                      <SortableTableHead
-                        column="price"
-                        label="Cost per pack"
-                        sort={sort}
-                        onSort={toggleSort}
-                        align="right"
-                      >
-                        Cost per pack
-                      </SortableTableHead>
-                      <SortableTableHead
-                        column="apUnit"
-                        label={`AP / ${ingredient!.baseUnit.toLowerCase()}`}
-                        sort={sort}
-                        onSort={toggleSort}
-                        align="right"
-                        className="hidden lg:table-cell"
-                      >
-                        AP / {ingredient!.baseUnit.toLowerCase()}
-                      </SortableTableHead>
-                      <TableHead className="hidden text-right text-[0.7rem] font-medium uppercase tracking-[0.12em] text-muted-foreground lg:table-cell">
-                        Yield
-                      </TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {packRowsSorted.map((row) => (
-                      <TableRow key={row.packName}>
-                        <TableCell className="font-medium">
-                          <div className="flex flex-col gap-1">
-                            <span>{row.packName}</span>
-                            <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground md:hidden">
-                              <span>{row.vendor || "No vendor"}</span>
-                              <span>
-                                {row.factor}{" "}
-                                {ingredient!.baseUnit.toLowerCase()}
-                              </span>
-                              {row.impliedUnitCost != null ? (
-                                <span>
-                                  {formatAud(row.impliedUnitCost)}/
-                                  {ingredient!.baseUnit.toLowerCase()}
-                                </span>
-                              ) : null}
-                            </div>
-                          </div>
-                        </TableCell>
-                        <TableCell className="hidden text-muted-foreground md:table-cell">
-                          {row.vendor ? (
-                            <div className="flex flex-col gap-0.5">
-                              <span>{row.vendor}</span>
-                              {row.leadTimeDays != null ? (
-                                <span className="text-xs text-muted-foreground/70">
-                                  {row.leadTimeDays}d lead time
-                                </span>
-                              ) : null}
-                            </div>
-                          ) : (
-                            <span className="text-border">—</span>
-                          )}
-                        </TableCell>
-                        <TableCell className="hidden text-right tabular-nums text-muted-foreground md:table-cell">
-                          {row.factor}
-                        </TableCell>
-                        <TableCell className="text-right tabular-nums font-semibold">
-                          {row.price > 0 ? (
-                            formatAud(row.price)
-                          ) : (
-                            <span className="text-border">—</span>
-                          )}
-                        </TableCell>
-                        <TableCell className="hidden text-right tabular-nums text-muted-foreground lg:table-cell">
-                          {row.impliedUnitCost != null ? (
-                            `${formatAud(row.impliedUnitCost)}/${ingredient!.baseUnit.toLowerCase()}`
-                          ) : (
-                            <span className="text-border">—</span>
-                          )}
-                        </TableCell>
-                        <TableCell className="hidden text-right tabular-nums text-muted-foreground lg:table-cell">
-                          {row.yieldPct != null ? (
-                            <div className="flex flex-col gap-0.5">
-                              <span>{row.yieldPct}%</span>
-                              <span className="text-[0.68rem] uppercase tracking-[0.14em] text-muted-foreground/70">
-                                override
-                              </span>
-                            </div>
-                          ) : (
-                            <div className="flex flex-col gap-0.5">
-                              <span>{ingredient!.defaultYieldPct}%</span>
-                              <span className="text-[0.68rem] uppercase tracking-[0.14em] text-muted-foreground/70">
-                                default
-                              </span>
-                            </div>
-                          )}
-                        </TableCell>
-                      </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
+            <CardContent className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
+              <div className="shell-card-muted px-4 py-4">
+                <p className="metric-label">Supplier coverage</p>
+                <p className="mt-2 text-base font-semibold tracking-[-0.03em] text-foreground">
+                  {supplierCount}
+                </p>
+                <p className="metric-meta">
+                  distinct supplier{supplierCount === 1 ? "" : "s"} across saved packs
+                </p>
+              </div>
+              <div className="shell-card-muted px-4 py-4">
+                <p className="metric-label">Priced packs</p>
+                <p className="mt-2 text-base font-semibold tracking-[-0.03em] text-foreground">
+                  {packRowsSorted.filter((row) => row.price > 0).length}
+                </p>
+                <p className="metric-meta">
+                  buying formats already carrying supplier price evidence
+                </p>
+              </div>
+              <div className="shell-card-muted px-4 py-4">
+                <p className="metric-label">Purchase history</p>
+                <p className="mt-2 text-base font-semibold tracking-[-0.03em] text-foreground">
+                  {ingredient!._count.purchaseLines}
+                </p>
+                <p className="metric-meta">
+                  normalized purchase line{ingredient!._count.purchaseLines === 1 ? "" : "s"} recorded for this ingredient
+                </p>
+              </div>
+              <div className="shell-card-muted px-4 py-4">
+                <p className="metric-label">Default yield</p>
+                <p className="mt-2 text-base font-semibold tracking-[-0.03em] text-foreground">
+                  {ingredient!.defaultYieldPct}%
+                </p>
+                <p className="metric-meta">
+                  fallback edible yield when a pack override is not defined
+                </p>
               </div>
             </CardContent>
           </Card>
-        ) : (
-          <Card className="rounded-2xl border-border/50 shadow-none">
-            <CardContent className="py-6">
-              <AdminEmptyState
-                icon={<FlaskConical />}
-                title="No packs defined"
-                description="Add at least one pack to capture vendor-specific buying formats and improve purchase matching."
-                action={
-                  <Button variant="outline" size="sm" onClick={openEdit}>
-                    <Plus data-icon="inline-start" />
-                    Add Pack
-                  </Button>
-                }
-                className="border-0 bg-transparent px-0 py-2"
-              />
-            </CardContent>
-          </Card>
-        )
+
+          {ingredient!.packs.length > 0 ? (
+            <Card className="rounded-[1.6rem] border-border/55 bg-card/42 shadow-none backdrop-blur-sm">
+              <CardHeader>
+                <CardTitle>Packs &amp; Vendors</CardTitle>
+                <CardDescription>
+                  Pack sizes, vendor sources, and their base-unit factor for this
+                  ingredient.
+                </CardDescription>
+              </CardHeader>
+              <CardContent>
+                <div className="table-shell-muted">
+                  <Table>
+                    <TableHeader>
+                      <TableRow>
+                        <SortableTableHead
+                          column="packName"
+                          label="Pack name"
+                          sort={sort}
+                          onSort={toggleSort}
+                        >
+                          Pack name
+                        </SortableTableHead>
+                        <SortableTableHead
+                          column="vendor"
+                          label="Vendor"
+                          sort={sort}
+                          onSort={toggleSort}
+                          className="hidden md:table-cell"
+                        >
+                          Vendor
+                        </SortableTableHead>
+                        <SortableTableHead
+                          column="factor"
+                          label={`Factor (${ingredient!.baseUnit.toLowerCase()})`}
+                          sort={sort}
+                          onSort={toggleSort}
+                          align="right"
+                          className="hidden md:table-cell"
+                        >
+                          Factor ({ingredient!.baseUnit.toLowerCase()})
+                        </SortableTableHead>
+                        <SortableTableHead
+                          column="price"
+                          label="Cost per pack"
+                          sort={sort}
+                          onSort={toggleSort}
+                          align="right"
+                        >
+                          Cost per pack
+                        </SortableTableHead>
+                        <SortableTableHead
+                          column="apUnit"
+                          label={`AP / ${ingredient!.baseUnit.toLowerCase()}`}
+                          sort={sort}
+                          onSort={toggleSort}
+                          align="right"
+                          className="hidden lg:table-cell"
+                        >
+                          AP / {ingredient!.baseUnit.toLowerCase()}
+                        </SortableTableHead>
+                        <TableHead className="hidden text-right text-[0.7rem] font-medium uppercase tracking-[0.12em] text-muted-foreground lg:table-cell">
+                          Yield
+                        </TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {packRowsSorted.map((row) => (
+                        <TableRow key={row.packName}>
+                          <TableCell className="font-medium">
+                            <div className="flex flex-col gap-1">
+                              <span>{row.packName}</span>
+                              <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground md:hidden">
+                                <span>{row.vendor || "No vendor"}</span>
+                                <span>
+                                  {row.factor}{" "}
+                                  {ingredient!.baseUnit.toLowerCase()}
+                                </span>
+                                {row.impliedUnitCost != null ? (
+                                  <span>
+                                    {formatAud(row.impliedUnitCost)}/
+                                    {ingredient!.baseUnit.toLowerCase()}
+                                  </span>
+                                ) : null}
+                              </div>
+                            </div>
+                          </TableCell>
+                          <TableCell className="hidden text-muted-foreground md:table-cell">
+                            {row.vendor ? (
+                              <div className="flex flex-col gap-0.5">
+                                <span>{row.vendor}</span>
+                                {row.leadTimeDays != null ? (
+                                  <span className="text-xs text-muted-foreground/70">
+                                    {row.leadTimeDays}d lead time
+                                  </span>
+                                ) : null}
+                              </div>
+                            ) : (
+                              <span className="text-border">—</span>
+                            )}
+                          </TableCell>
+                          <TableCell className="hidden text-right tabular-nums text-muted-foreground md:table-cell">
+                            {row.factor}
+                          </TableCell>
+                          <TableCell className="text-right tabular-nums font-semibold">
+                            {row.price > 0 ? (
+                              formatAud(row.price)
+                            ) : (
+                              <span className="text-border">—</span>
+                            )}
+                          </TableCell>
+                          <TableCell className="hidden text-right tabular-nums text-muted-foreground lg:table-cell">
+                            {row.impliedUnitCost != null ? (
+                              `${formatAud(row.impliedUnitCost)}/${ingredient!.baseUnit.toLowerCase()}`
+                            ) : (
+                              <span className="text-border">—</span>
+                            )}
+                          </TableCell>
+                          <TableCell className="hidden text-right tabular-nums text-muted-foreground lg:table-cell">
+                            {row.yieldPct != null ? (
+                              <div className="flex flex-col gap-0.5">
+                                <span>{row.yieldPct}%</span>
+                                <span className="text-[0.68rem] uppercase tracking-[0.14em] text-muted-foreground/70">
+                                  override
+                                </span>
+                              </div>
+                            ) : (
+                              <div className="flex flex-col gap-0.5">
+                                <span>{ingredient!.defaultYieldPct}%</span>
+                                <span className="text-[0.68rem] uppercase tracking-[0.14em] text-muted-foreground/70">
+                                  default
+                                </span>
+                              </div>
+                            )}
+                          </TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                </div>
+              </CardContent>
+            </Card>
+          ) : (
+            <Card className="rounded-[1.6rem] border-border/55 bg-card/42 shadow-none backdrop-blur-sm">
+              <CardContent className="py-6">
+                <AdminEmptyState
+                  icon={<FlaskConical />}
+                  title="No packs defined"
+                  description="Add at least one pack to capture vendor-specific buying formats and improve purchase matching."
+                  action={
+                    <Button variant="outline" size="sm" onClick={openEdit}>
+                      <Plus data-icon="inline-start" />
+                      Add Pack
+                    </Button>
+                  }
+                  className="border-0 bg-transparent px-0 py-2"
+                />
+              </CardContent>
+            </Card>
+          )}
+        </>
       ) : (
         <div className="grid gap-8 xl:grid-cols-[minmax(0,1.32fr)_minmax(18rem,0.68fr)] 2xl:grid-cols-[minmax(0,1.36fr)_minmax(18rem,0.64fr)]">
           <div className="flex flex-col gap-6">
@@ -847,6 +964,7 @@ export default function IngredientDetailPage() {
                     </span>{" "}
                     / {form.baseUnit.toLowerCase()}
                   </span>
+                  {!isNew ? <span>priced {priceFreshnessLabel.toLowerCase()}</span> : null}
                 </div>
               }
             >
@@ -872,7 +990,7 @@ export default function IngredientDetailPage() {
 
             <AdminEditorSection
               title="Core setup"
-              description="Define the base unit, live AP price and default yield assumptions the costing engine should trust."
+              description="Set the pricing baseline first. Packs below should only refine how the market buys this ingredient."
             >
               <div className="grid gap-6 xl:grid-cols-[minmax(0,1.15fr)_minmax(16rem,0.85fr)]">
                 <div className="grid gap-5 sm:grid-cols-2">
@@ -976,6 +1094,10 @@ export default function IngredientDetailPage() {
                       value: `${form.defaultYieldPct || 0}%`,
                     },
                     { label: "Structured packs", value: structuredPackCount },
+                    {
+                      label: "Recipes using",
+                      value: isNew ? "—" : ingredient!._count.recipeLines,
+                    },
                   ]}
                   footer={{
                     label: "Current AP",
@@ -988,7 +1110,7 @@ export default function IngredientDetailPage() {
 
             <AdminEditorSection
               title="Packs & vendors"
-              description="Describe each buying format once. Supplier, conversion and pack cost are what keep invoice matching and live AP updates reliable."
+              description="Scan the buying formats fast, then open only the packs that need editing."
               action={
                 <Button
                   variant="outline"
@@ -1004,29 +1126,23 @@ export default function IngredientDetailPage() {
               {packRows.length > 0 ? (
                 <div className="flex flex-col gap-5">
                   <div className="metric-strip lg:grid-cols-3">
-                    <div className="rounded-[1.25rem] border border-border/45 bg-background/28 px-4 py-4">
+                    <div className="metric-tile">
                       <p className="metric-label">Structured packs</p>
-                      <p className="mt-2 text-[1.35rem] font-semibold tracking-[-0.04em] text-foreground">
-                        {structuredPackCount}
-                      </p>
+                      <p className="metric-value">{structuredPackCount}</p>
                       <p className="metric-meta">
                         buying formats mapped for invoice matching
                       </p>
                     </div>
-                    <div className="rounded-[1.25rem] border border-border/45 bg-background/28 px-4 py-4">
+                    <div className="metric-tile metric-tile-primary">
                       <p className="metric-label">Priced packs</p>
-                      <p className="mt-2 text-[1.35rem] font-semibold tracking-[-0.04em] text-foreground">
-                        {pricedPackCount}
-                      </p>
+                      <p className="metric-value">{pricedPackCount}</p>
                       <p className="metric-meta">
                         supplier price already on record
                       </p>
                     </div>
-                    <div className="rounded-[1.25rem] border border-border/45 bg-background/28 px-4 py-4">
+                    <div className="metric-tile metric-tile-secondary">
                       <p className="metric-label">Needs attention</p>
-                      <p className="mt-2 text-[1.35rem] font-semibold tracking-[-0.04em] text-foreground">
-                        {packAttentionCount}
-                      </p>
+                      <p className="metric-value">{packAttentionCount}</p>
                       <p className="metric-meta">
                         rows still missing conversion or yield hygiene
                       </p>
@@ -1038,11 +1154,16 @@ export default function IngredientDetailPage() {
                     const isInvalid = diagnostic
                       ? diagnostic.issues.length > 0
                       : false;
+                    const selectedSupplier = row.supplierId
+                      ? suppliers.find((supplier) => supplier.id === row.supplierId)
+                      : null;
                     const supplierLabel = row.supplierId
-                      ? (suppliers.find(
-                          (supplier) => supplier.id === row.supplierId,
-                        )?.name ?? "Vendor linked")
+                      ? (selectedSupplier?.name ?? "Vendor linked")
                       : "No vendor selected";
+                    const unitCostDelta =
+                      diagnostic?.unitCost != null
+                        ? diagnostic.unitCost - Number(form.currentPriceAP)
+                        : null;
 
                     return (
                       <AdminBuilderCard
@@ -1052,10 +1173,64 @@ export default function IngredientDetailPage() {
                         title={row.packName.trim() || "Name this buying format"}
                         description={
                           row.supplierId
-                            ? `${supplierLabel} · mapped as a buying format for ${form.baseUnit.toLowerCase()} normalization.`
+                            ? `${supplierLabel} · ${row.factor || "—"} ${form.baseUnit.toLowerCase()} per pack`
                             : "Choose the vendor and define how this pack converts into the ingredient base unit."
                         }
+                        meta={
+                          <>
+                            {row.factor ? (
+                              <Badge
+                                variant="outline"
+                                className="rounded-full px-2.5 py-1 text-[0.68rem]"
+                              >
+                                1 pack = {row.factor} {form.baseUnit.toLowerCase()}
+                              </Badge>
+                            ) : null}
+                            {selectedSupplier ? (
+                              <Badge
+                                variant="outline"
+                                className="rounded-full px-2.5 py-1 text-[0.68rem]"
+                              >
+                                {selectedSupplier.leadTimeDays}d lead time
+                              </Badge>
+                            ) : null}
+                            {diagnostic?.unitCost != null ? (
+                              <Badge
+                                variant="secondary"
+                                className="rounded-full px-2.5 py-1 text-[0.68rem]"
+                              >
+                                {formatAud(diagnostic.unitCost)} /{" "}
+                                {form.baseUnit.toLowerCase()}
+                              </Badge>
+                            ) : null}
+                            {unitCostDelta !== null ? (
+                              <Badge
+                                variant="outline"
+                                className="rounded-full px-2.5 py-1 text-[0.68rem]"
+                              >
+                                {unitCostDelta > 0 ? "+" : ""}
+                                {formatAud(unitCostDelta)} vs live
+                              </Badge>
+                            ) : null}
+                            {diagnostic?.issues.length
+                              ? diagnostic.issues.map((issue) => (
+                                  <Badge
+                                    key={`${i}-${issue}`}
+                                    variant="outline"
+                                    className="rounded-full px-2.5 py-1 text-[0.68rem] whitespace-normal break-words"
+                                  >
+                                    {issue}
+                                  </Badge>
+                                ))
+                              : null}
+                          </>
+                        }
                         status={isInvalid ? "attention" : "ready"}
+                        collapsible
+                        defaultOpen={isInvalid || !row.packName.trim() || i === 0}
+                        expandLabel="Edit"
+                        collapseLabel="Collapse"
+                        density="compact"
                         action={
                           <Button
                             variant="ghost"
@@ -1068,42 +1243,8 @@ export default function IngredientDetailPage() {
                             <X />
                           </Button>
                         }
-                        footer={
-                          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                            <div className="flex min-w-0 flex-col gap-1">
-                              <p className="text-sm font-medium tracking-[-0.01em] text-foreground">
-                                {isInvalid ? "Still missing" : "Pack status"}
-                              </p>
-                              <p className="text-sm leading-6 text-muted-foreground">
-                                {isInvalid
-                                  ? `Finish ${formatIssueList(diagnostic?.issues ?? [])} before this format can safely drive AP matching.`
-                                  : "This buying format is complete and ready to support invoice matching and AP refresh."}
-                              </p>
-                            </div>
-                            <div className="flex flex-wrap gap-2">
-                              {diagnostic?.issues.length ? (
-                                diagnostic.issues.map((issue) => (
-                                  <Badge
-                                    key={`${i}-${issue}`}
-                                    variant="outline"
-                                    className="rounded-full px-2.5 py-1 text-[0.68rem] whitespace-normal break-words"
-                                  >
-                                    {issue}
-                                  </Badge>
-                                ))
-                              ) : (
-                                <Badge
-                                  variant="secondary"
-                                  className="rounded-full px-2.5 py-1 text-[0.68rem]"
-                                >
-                                  Ready to save
-                                </Badge>
-                              )}
-                            </div>
-                          </div>
-                        }
                       >
-                        <div className="grid gap-5 2xl:grid-cols-[minmax(0,1.12fr)_minmax(0,0.88fr)]">
+                        <div className="grid gap-4 xl:grid-cols-[minmax(0,1.12fr)_minmax(17rem,0.88fr)]">
                           <div className="flex min-w-0 flex-col gap-4">
                             <div
                               className={`grid gap-4 ${PACK_DETAIL_COLUMNS}`}
@@ -1215,6 +1356,14 @@ export default function IngredientDetailPage() {
                                   </p>
                                 </div>
                                 <div className="flex items-start justify-between gap-3">
+                                  <p className="metric-label">Lead time</p>
+                                  <p className="text-sm font-semibold tracking-[-0.02em] text-foreground text-right">
+                                    {selectedSupplier
+                                      ? `${selectedSupplier.leadTimeDays} day${selectedSupplier.leadTimeDays === 1 ? "" : "s"}`
+                                      : "Not assigned"}
+                                  </p>
+                                </div>
+                                <div className="flex items-start justify-between gap-3">
                                   <p className="metric-label">AP / unit</p>
                                   <p className="text-sm font-semibold tracking-[-0.02em] text-foreground text-right">
                                     {diagnostic?.unitCost != null
@@ -1231,22 +1380,27 @@ export default function IngredientDetailPage() {
                                   </p>
                                 </div>
                                 <div className="flex items-start justify-between gap-3">
-                                  <p className="metric-label">Pricing</p>
+                                  <p className="metric-label">Vs live AP</p>
                                   <p className="text-sm font-semibold tracking-[-0.02em] text-foreground text-right">
-                                    {diagnostic?.hasPrice
-                                      ? "Captured"
-                                      : "Optional"}
+                                    {unitCostDelta === null
+                                      ? "Needs factor + cost"
+                                      : `${unitCostDelta > 0 ? "+" : ""}${formatAud(unitCostDelta)} / ${form.baseUnit.toLowerCase()}`}
                                   </p>
                                 </div>
                               </div>
 
                               {!diagnostic?.hasPrice ? (
                                 <p className="text-sm leading-6 text-muted-foreground">
-                                  Add supplier price when available so invoice
-                                  matching can refresh AP with stronger
-                                  evidence.
+                                  Add supplier price so invoice matching can
+                                  update live AP with stronger evidence.
                                 </p>
-                              ) : null}
+                              ) : (
+                                <p className="text-sm leading-6 text-muted-foreground">
+                                  {unitCostDelta !== null && Math.abs(unitCostDelta) > 0.001
+                                    ? "This pack would move the current live AP benchmark."
+                                    : "This pack already aligns with the current live AP benchmark."}
+                                </p>
+                              )}
                             </div>
                           </div>
                         </div>
@@ -1287,6 +1441,16 @@ export default function IngredientDetailPage() {
                 {
                   label: "Current AP",
                   value: formatAud(Number(form.currentPriceAP)),
+                },
+                {
+                  label: "Recipes using",
+                  value: isNew ? "—" : ingredient!._count.recipeLines,
+                  emphasis: "secondary",
+                },
+                {
+                  label: "Purchase history",
+                  value: isNew ? "—" : ingredient!._count.purchaseLines,
+                  emphasis: "secondary",
                 },
               ]}
               checks={ingredientChecks}

@@ -238,16 +238,19 @@ describe("calculateWeeklyMetrics — guardrails", () => {
     expect((caught as EngineGuardrailError).code).toBe("ABORT_SALES");
   });
 
-  it("G2: throws ABORT_RECIPE_COVERAGE when no sales lines have recipe mappings", () => {
+  it("G2: runs in degraded mode (DCI LOW) when no sales lines have recipe mappings", () => {
     // 0% coverage: all sales lines have empty recipeIngredients
+    // Was ABORT — now runs in degraded mode with DCI LOW.
     const input: EngineInput = {
       ...BASE_INPUT,
       salesLines: [{ ...BASE_INPUT.salesLines[0], recipeIngredients: [] }],
     };
-    let caught: unknown;
-    try { calculateWeeklyMetrics(input); } catch (e) { caught = e; }
-    expect(caught).toBeInstanceOf(EngineGuardrailError);
-    expect((caught as EngineGuardrailError).code).toBe("ABORT_RECIPE_COVERAGE");
+    const result = calculateWeeklyMetrics(input);
+    expect(result.dci).toBe("LOW");
+    expect(result.dciScore).toBeLessThanOrEqual(40);
+    expect(result.varianceAud).toBe(0);
+    expect(result.topMarginDrops).toHaveLength(0);
+    expect(result.dciReasons[0]).toContain("degraded mode");
   });
 
   it("G3: forces DCI to LOW and caps score ≤ 59 when recipe coverage is 30–59%", () => {

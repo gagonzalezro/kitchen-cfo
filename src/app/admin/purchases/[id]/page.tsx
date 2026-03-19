@@ -5,7 +5,7 @@ import { useParams } from "next/navigation";
 import { RefreshCw, Search } from "lucide-react";
 import { toast } from "sonner";
 import { useSession } from "@/lib/auth-client";
-import { formatAud } from "@/lib/format";
+import { formatAud, formatDateLabel } from "@/lib/format";
 import { BackLink } from "@/components/admin/back-link";
 import { AdminDetailHeader } from "@/components/admin/detail-header";
 import { AdminEmptyState } from "@/components/admin/empty-state";
@@ -75,9 +75,15 @@ interface BatchDetail {
   invoiceDate: string;
   invoiceRef: string | null;
   importedAt: string;
-  supplier: { name: string };
+  supplier: { name: string; leadTimeDays: number };
   lines: BatchDetailLine[];
   unmatchedLines: UnmatchedLine[] | null;
+  reportWindow: {
+    id: string;
+    weekStart: string;
+    weekEnd: string;
+    status: string;
+  } | null;
 }
 
 // rerender-memo-with-default-value: hoist non-primitive defaults
@@ -95,6 +101,10 @@ type TrackedLineSortKey =
   | "total";
 
 type UnmatchedLineSortKey = "item" | "reason";
+
+function formatSignedPct(value: number) {
+  return `${value > 0 ? "+" : ""}${value.toFixed(1)}%`;
+}
 
 export default function PurchaseDetailPage() {
   const { id } = useParams<{ id: string }>();
@@ -165,6 +175,8 @@ export default function PurchaseDetailPage() {
     let sum = 0;
     const rows = lines.map((line) => {
       sum += Number(line.totalCost);
+      const liveApNow = Number(line.ingredient.currentPriceAP);
+      const baseUnitCost = Number(line.baseUnitCost);
       return {
         id: line.id,
         name: line.ingredient.name,
@@ -175,13 +187,21 @@ export default function PurchaseDetailPage() {
           line.invoiceUnitCost !== null ? Number(line.invoiceUnitCost) : null,
         baseQty: Number(line.baseQuantity),
         baseUnit: line.ingredient.baseUnit,
-        baseUnitCost: Number(line.baseUnitCost),
-        liveApNow: Number(line.ingredient.currentPriceAP),
+        baseUnitCost,
+        liveApNow,
         ingredientActive: line.ingredient.isActive,
         totalCost: Number(line.totalCost),
+        priceDriftPct:
+          liveApNow > 0 ? ((baseUnitCost - liveApNow) / liveApNow) * 100 : null,
       };
     });
-    return { rows, total: sum };
+    return {
+      rows: rows.map((row) => ({
+        ...row,
+        sharePct: sum > 0 ? (row.totalCost / sum) * 100 : 0,
+      })),
+      total: sum,
+    };
   }, [batch]);
   const sortedRows = useMemo(
     () =>
@@ -206,6 +226,37 @@ export default function PurchaseDetailPage() {
         reason: (item) => item.reason,
       }),
     [unmatched, unmatchedSort.sort],
+  );
+  const capturedLineCount = rows.length + unmatched.length;
+  const matchCoveragePct =
+    capturedLineCount > 0 ? Math.round((rows.length / capturedLineCount) * 100) : 100;
+  const unmatchedValue = useMemo(
+    () =>
+      unmatched.reduce((sum, item) => {
+        const total =
+          typeof item.rawItem?.Total === "number" ? item.rawItem.Total : 0;
+        return sum + total;
+      }, 0),
+    [unmatched],
+  );
+  const topCostLine = useMemo(
+    () =>
+      rows.reduce<(typeof rows)[number] | null>(
+        (top, row) => (top === null || row.totalCost > top.totalCost ? row : top),
+        null,
+      ),
+    [rows],
+  );
+  const pricingWatchCount = useMemo(
+    () =>
+      rows.filter(
+        (row) => row.priceDriftPct !== null && Math.abs(row.priceDriftPct) >= 10,
+      ).length,
+    [rows],
+  );
+  const inactiveTrackedCount = useMemo(
+    () => rows.filter((row) => !row.ingredientActive).length,
+    [rows],
   );
 
   if (loading) {
@@ -238,12 +289,18 @@ export default function PurchaseDetailPage() {
     );
   }
 
-  const invoiceDate = new Date(batch.invoiceDate).toLocaleDateString("en-AU", {
-    dateStyle: "long",
-  });
-  const importedAt = new Date(batch.importedAt).toLocaleDateString("en-AU", {
-    dateStyle: "medium",
-  });
+  const invoiceDate = formatDateLabel(batch.invoiceDate);
+  const importedAt = formatDateLabel(batch.importedAt);
+  const reportWindowLabel = batch.reportWindow
+    ? `${formatDateLabel(batch.reportWindow.weekStart)} – ${formatDateLabel(
+        batch.reportWindow.weekEnd,
+      )}`
+    : "Not yet tied to a weekly report";
+  const reportStatusLabel = batch.reportWindow
+    ? batch.reportWindow.status === "SENT"
+      ? "Locked in sent report"
+      : `${batch.reportWindow.status.toLowerCase()} report window`
+    : "Open invoice period";
 
   return (
     <div className="flex flex-col gap-6">
@@ -265,19 +322,36 @@ export default function PurchaseDetailPage() {
             <span className="mx-2 text-border">·</span>
             <span className="font-medium text-foreground">Imported:</span>{" "}
             {importedAt}
+            <span className="mx-2 text-border">·</span>
+            <span className="font-medium text-foreground">Lead time:</span>{" "}
+            {batch.supplier.leadTimeDays}d
           </p>
         }
         trailing={
           <AdminSummaryCard
-            title="Pricing Summary"
+            title="Batch Snapshot"
             rows={[
-              { label: "Tracked total", value: formatAud(total) },
               { label: "Lines tracked", value: rows.length },
-              ...(unmatched.length > 0
+              {
+                label: "Unmatched lines",
+                value: unmatched.length,
+                valueClassName:
+                  unmatched.length > 0 ? "text-(--tone-warning-foreground)" : undefined,
+              },
+              { label: "Coverage", value: `${matchCoveragePct}%` },
+              {
+                label: "Report period",
+                value: batch.reportWindow ? batch.reportWindow.status : "Open",
+                valueClassName:
+                  batch.reportWindow?.status === "SENT"
+                    ? "text-(--tone-warning-foreground)"
+                    : undefined,
+              },
+              ...(inactiveTrackedCount > 0
                 ? [
                     {
-                      label: "Lines untracked",
-                      value: unmatched.length,
+                      label: "Inactive inputs",
+                      value: inactiveTrackedCount,
                       valueClassName: "text-muted-foreground",
                     },
                   ]
@@ -289,16 +363,102 @@ export default function PurchaseDetailPage() {
         }
       />
 
+      <div className="metric-strip lg:grid-cols-4">
+        <div className="metric-tile metric-tile-primary">
+          <p className="metric-label">Match coverage</p>
+          <p className="metric-value">{matchCoveragePct}%</p>
+          <p className="metric-meta">
+            {rows.length} tracked of {capturedLineCount} captured invoice lines
+          </p>
+        </div>
+        <div className="metric-tile">
+          <p className="metric-label">Unmatched value</p>
+          <p className="metric-value">
+            {unmatchedValue > 0 ? formatAud(unmatchedValue) : "None"}
+          </p>
+          <p className="metric-meta">
+            {unmatched.length > 0
+              ? `${unmatched.length} line${unmatched.length === 1 ? "" : "s"} still sit outside live costing`
+              : "every visible line is already represented in live costing"}
+          </p>
+        </div>
+        <div className="metric-tile">
+          <p className="metric-label">Largest driver</p>
+          <p className="metric-value text-[1.4rem]">
+            {topCostLine ? formatAud(topCostLine.totalCost) : "—"}
+          </p>
+          <p className="metric-meta">
+            {topCostLine
+              ? `${topCostLine.name} · ${topCostLine.sharePct.toFixed(1)}% of tracked value`
+              : "waiting for tracked invoice lines"}
+          </p>
+        </div>
+        <div className="metric-tile metric-tile-secondary">
+          <p className="metric-label">Pricing watch</p>
+          <p className="metric-value">{pricingWatchCount}</p>
+          <p className="metric-meta">
+            tracked line{pricingWatchCount === 1 ? "" : "s"} drifting more than
+            10% from live AP now
+          </p>
+        </div>
+      </div>
+
+      <Card className="rounded-[1.6rem] border-border/55 bg-card/42 shadow-none backdrop-blur-sm">
+        <CardHeader>
+          <CardTitle>Invoice Context</CardTitle>
+          <CardDescription>
+            Use the supplier cadence and report-period status to understand whether
+            this batch is still open for correction or already locked into weekly
+            reporting.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
+          <div className="shell-card-muted px-4 py-4">
+            <p className="metric-label">Supplier cadence</p>
+            <p className="mt-2 text-base font-semibold tracking-[-0.03em] text-foreground">
+              {batch.supplier.leadTimeDays} day{batch.supplier.leadTimeDays === 1 ? "" : "s"}
+            </p>
+            <p className="metric-meta">
+              expected supplier lead time for this invoice source
+            </p>
+          </div>
+          <div className="shell-card-muted px-4 py-4">
+            <p className="metric-label">Report window</p>
+            <p className="mt-2 text-base font-semibold tracking-[-0.03em] text-foreground">
+              {reportWindowLabel}
+            </p>
+            <p className="metric-meta">{reportStatusLabel}</p>
+          </div>
+          <div className="shell-card-muted px-4 py-4">
+            <p className="metric-label">Tracked average</p>
+            <p className="mt-2 text-base font-semibold tracking-[-0.03em] text-foreground">
+              {rows.length > 0 ? formatAud(total / rows.length) : "—"}
+            </p>
+            <p className="metric-meta">average value per tracked invoice line</p>
+          </div>
+          <div className="shell-card-muted px-4 py-4">
+            <p className="metric-label">Reference</p>
+            <p className="mt-2 text-base font-semibold tracking-[-0.03em] text-foreground">
+              {batch.invoiceRef ?? "Not provided"}
+            </p>
+            <p className="metric-meta">
+              supplier invoice handle used later for lookup and audit
+            </p>
+          </div>
+        </CardContent>
+      </Card>
+
       {/* Tracked lines table */}
-      <Card className="rounded-2xl border-border/50 shadow-none">
+      <Card className="rounded-[1.6rem] border-border/55 bg-card/42 shadow-none backdrop-blur-sm">
         <CardHeader>
           <CardTitle>Tracked Line Items</CardTitle>
           <CardDescription>
-            Invoice quantities and costs as normalized by the purchase engine.
+            Invoice quantities, normalized base-unit cost and current live AP
+            comparison for every matched ingredient.
           </CardDescription>
         </CardHeader>
         <CardContent>
-          <div className="rounded-md border">
+          <div className="table-shell-muted">
             <Table>
               <TableHeader>
                 <TableRow>
@@ -425,6 +585,7 @@ export default function PurchaseDetailPage() {
                           <span>
                             Cost / {row.baseUnit}: {formatAud(row.baseUnitCost)}
                           </span>
+                          <span>Share: {row.sharePct.toFixed(1)}% of tracked</span>
                         </div>
                       </div>
                     </TableCell>
@@ -464,10 +625,26 @@ export default function PurchaseDetailPage() {
                       {formatAud(row.baseUnitCost)}/{row.baseUnit}
                     </TableCell>
                     <TableCell className="hidden text-right tabular-nums text-muted-foreground xl:table-cell">
-                      {formatAud(row.liveApNow)}/{row.baseUnit}
+                      <div className="flex flex-col gap-0.5">
+                        <span>
+                          {formatAud(row.liveApNow)}/{row.baseUnit}
+                        </span>
+                        <span className="text-[0.72rem] text-muted-foreground/70">
+                          {row.priceDriftPct === null
+                            ? "No live baseline"
+                            : Math.abs(row.priceDriftPct) < 2
+                              ? "Aligned with live AP"
+                              : `${formatSignedPct(row.priceDriftPct)} vs live`}
+                        </span>
+                      </div>
                     </TableCell>
                     <TableCell className="text-right tabular-nums font-semibold">
-                      {formatAud(row.totalCost)}
+                      <div className="flex flex-col gap-0.5">
+                        <span>{formatAud(row.totalCost)}</span>
+                        <span className="text-[0.72rem] font-normal text-muted-foreground">
+                          {row.sharePct.toFixed(1)}% of tracked
+                        </span>
+                      </div>
                     </TableCell>
                   </TableRow>
                 ))}
@@ -479,7 +656,7 @@ export default function PurchaseDetailPage() {
 
       {/* Untracked items */}
       {unmatched.length > 0 ? (
-        <Card className="rounded-2xl border-border/50 shadow-none">
+        <Card className="rounded-[1.6rem] border-border/55 bg-card/42 shadow-none backdrop-blur-sm">
           <CardHeader>
             <div className="flex items-start justify-between gap-4">
               <div className="flex flex-col gap-1.5">
@@ -487,8 +664,9 @@ export default function PurchaseDetailPage() {
                   Untracked Items
                 </CardTitle>
                 <CardDescription>
-                  Items that could not be matched. Add ingredients or
-                  conversions, then reprocess.
+                  Items that could not be matched. Resolve them to protect{" "}
+                  {formatAud(unmatchedValue)} of invoice value from staying outside
+                  live AP costing.
                 </CardDescription>
               </div>
               <Button

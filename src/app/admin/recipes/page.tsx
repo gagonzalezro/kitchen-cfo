@@ -8,6 +8,7 @@ import { formatAud } from "@/lib/format";
 import { AdminEmptyState } from "@/components/admin/empty-state";
 import { AdminPageHeader } from "@/components/admin/page-header";
 import { AdminSavedViews } from "@/components/admin/saved-views";
+import { AdminTableCellStack } from "@/components/admin/table-cell-stack";
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from "@/components/ui/card";
 import { Empty, EmptyHeader, EmptyTitle, EmptyDescription, EmptyMedia, EmptyContent } from "@/components/ui/empty";
 import { TableSkeleton } from "@/components/admin/table-skeleton";
@@ -30,7 +31,10 @@ interface Recipe {
   name: string;
   yieldServings: number;
   isActive: boolean;
+  batchCostAud: number;
   theoreticalCostAud: number;
+  posItemCount: number;
+  parentRecipeCount: number;
   ingredients: Array<{
     ingredientId: string;
     quantityEP: number | string;
@@ -41,6 +45,10 @@ interface Recipe {
     subRecipeId: string;
     quantity: number | string;
     subRecipe: { id: string; name: string };
+  }>;
+  posItems: Array<{
+    recipeFactor: number | string;
+    posItem: { id: string; name: string; posCode: string };
   }>;
 }
 
@@ -103,7 +111,15 @@ function RecipesPageContent() {
     }
     if (deferredSearch.trim()) {
       const q = deferredSearch.toLowerCase();
-      result = result.filter((recipe) => recipe.name.toLowerCase().includes(q));
+      result = result.filter(
+        (recipe) =>
+          recipe.name.toLowerCase().includes(q) ||
+          recipe.posItems.some((mapping) =>
+            `${mapping.posItem.name} ${mapping.posItem.posCode}`
+              .toLowerCase()
+              .includes(q),
+          ),
+      );
     }
     return result;
   }, [recipes, filter, deferredSearch]);
@@ -220,7 +236,7 @@ function RecipesPageContent() {
         ]}
       />
 
-      <Card className="rounded-2xl border-border/50 shadow-none">
+      <Card className="rounded-[1.6rem] border-border/55 bg-card/42 shadow-none backdrop-blur-sm">
         <CardHeader>
           <CardTitle>Recipe Matrix</CardTitle>
           <CardDescription>Use this table as the clean reference point for kitchen production, POS mapping and theoretical cost integrity.</CardDescription>
@@ -279,7 +295,7 @@ function RecipesPageContent() {
             />
           </div>
         ) : (
-          <div className="rounded-md border">
+          <div className="table-shell-muted">
             <Table>
               <TableHeader>
                 <TableRow>
@@ -303,40 +319,88 @@ function RecipesPageContent() {
               <TableBody>
                 {recipesPagination.pageItems.map((recipe) => {
                   const totalLines = recipe.ingredients.length + recipe.subRecipes.length;
+                  const mappedPosItems = recipe.posItems.slice(0, 2);
                   return (
                     <TableRow
                       key={recipe.id}
                       className="cursor-pointer"
                       tabIndex={0}
-                      role="link"
                       onClick={() => router.push(`/admin/recipes/${recipe.id}`)}
                       onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); router.push(`/admin/recipes/${recipe.id}`); } }}
                     >
-                      <TableCell className="font-medium text-foreground">{recipe.name}</TableCell>
-                      <TableCell className="tabular-nums text-muted-foreground">{Number(recipe.yieldServings)}</TableCell>
-                      <TableCell className="tabular-nums">{formatAud(Number(recipe.theoreticalCostAud))}</TableCell>
                       <TableCell>
-                        <div className="flex flex-col gap-0.5">
-                          <Badge variant="outline" className="w-fit">{totalLines} {totalLines === 1 ? "line" : "lines"}</Badge>
-                          <div className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 text-xs text-muted-foreground">
-                            {recipe.ingredients.slice(0, 3).map((ri) => (
-                              <span key={ri.ingredientId}>
-                                {ri.ingredient.name} {Number(ri.quantityEP)}{ri.ingredient.baseUnit ? ` ${ri.ingredient.baseUnit}` : ""}
-                              </span>
-                            ))}
-                            {recipe.subRecipes.slice(0, 2).map((sr) => (
-                              <span key={sr.subRecipeId} className="italic">
-                                {sr.subRecipe.name}
-                              </span>
-                            ))}
-                            {totalLines > 5 ? <span>+{totalLines - 5} more</span> : null}
-                          </div>
-                        </div>
+                        <AdminTableCellStack
+                          title={recipe.name}
+                          description={`${recipe.posItemCount} POS mapping${recipe.posItemCount === 1 ? "" : "s"} · ${recipe.parentRecipeCount} parent recipe${recipe.parentRecipeCount === 1 ? "" : "s"}`}
+                          meta={
+                            mappedPosItems.length > 0 ? (
+                              <>
+                                {mappedPosItems.map((mapping) => (
+                                  <span key={mapping.posItem.id}>
+                                    {mapping.posItem.posCode} · {mapping.posItem.name}
+                                  </span>
+                                ))}
+                                {recipe.posItemCount > mappedPosItems.length ? (
+                                  <span>+{recipe.posItemCount - mappedPosItems.length} more</span>
+                                ) : null}
+                              </>
+                            ) : (
+                              <span>No POS items linked yet</span>
+                            )
+                          }
+                        />
                       </TableCell>
                       <TableCell>
-                        <Badge variant={recipe.isActive ? "default" : "outline"}>
-                          {recipe.isActive ? "Active" : "Inactive"}
-                        </Badge>
+                        <AdminTableCellStack
+                          title={Number(recipe.yieldServings)}
+                          description="Servings per batch"
+                          titleClassName="tabular-nums text-muted-foreground"
+                        />
+                      </TableCell>
+                      <TableCell>
+                        <AdminTableCellStack
+                          title={formatAud(Number(recipe.theoreticalCostAud))}
+                          description={`Batch ${formatAud(Number(recipe.batchCostAud))}`}
+                          titleClassName="tabular-nums"
+                        />
+                      </TableCell>
+                      <TableCell>
+                        <AdminTableCellStack
+                          title={<Badge variant="outline" className="w-fit">{totalLines} {totalLines === 1 ? "line" : "lines"}</Badge>}
+                          description={`${recipe.ingredients.length} ingredient line${recipe.ingredients.length === 1 ? "" : "s"} · ${recipe.subRecipes.length} sub-recipe${recipe.subRecipes.length === 1 ? "" : "s"}`}
+                          meta={
+                            <>
+                              {recipe.ingredients.slice(0, 3).map((ri) => (
+                                <span key={ri.ingredientId}>
+                                  {ri.ingredient.name} {Number(ri.quantityEP)}{ri.ingredient.baseUnit ? ` ${ri.ingredient.baseUnit}` : ""}
+                                </span>
+                              ))}
+                              {recipe.subRecipes.slice(0, 2).map((sr) => (
+                                <span key={sr.subRecipeId} className="italic">
+                                  {sr.subRecipe.name}
+                                </span>
+                              ))}
+                              {totalLines > 5 ? <span>+{totalLines - 5} more</span> : null}
+                            </>
+                          }
+                          titleClassName="w-fit"
+                          metaClassName="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 text-xs text-muted-foreground"
+                        />
+                      </TableCell>
+                      <TableCell>
+                        <AdminTableCellStack
+                          title={
+                            <Badge variant={recipe.isActive ? "default" : "outline"}>
+                              {recipe.isActive ? "Active" : "Inactive"}
+                            </Badge>
+                          }
+                          description={
+                            recipe.posItemCount > 0
+                              ? `${recipe.posItemCount} live POS mapping${recipe.posItemCount === 1 ? "" : "s"}`
+                              : "No POS mappings yet"
+                          }
+                          titleClassName="w-fit"
+                        />
                       </TableCell>
                     </TableRow>
                   );
