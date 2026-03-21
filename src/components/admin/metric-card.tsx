@@ -1,7 +1,3 @@
-// src/components/admin/metric-card.tsx
-// Reusable metric card for admin page header strips.
-// Replaces 15+ inline Card patterns across ingredients, recipes, sales, purchases, suppliers, reports pages.
-
 import {
   Card,
   CardContent,
@@ -26,33 +22,30 @@ export function MetricCard({
   return (
     <Card
       className={cn(
-        "rounded-[1.55rem] border-border/45 bg-card/56 shadow-none backdrop-blur-sm transition-[transform,border-color,background-color] duration-200 motion-safe:hover:-translate-y-px",
-        emphasis === "primary" && "border-border/60 bg-card/72",
-        emphasis === "secondary" && "border-border/34 bg-card/34",
+        "rounded-xl border-border/40 bg-card/50 shadow-none backdrop-blur-sm",
+        emphasis === "primary" && "border-border/55 bg-card/65",
+        emphasis === "secondary" && "border-border/30 bg-card/30",
       )}
     >
-      <CardHeader className="gap-3 pb-0">
-        <CardDescription className="metric-label">{label}</CardDescription>
+      <CardHeader className="gap-0 px-4 pb-0 pt-3.5">
+        <CardDescription className="text-[0.65rem] font-medium uppercase tracking-[0.14em] text-muted-foreground/80">
+          {label}
+        </CardDescription>
       </CardHeader>
-      <CardContent className="pt-3">
+      <CardContent className="px-4 pb-3.5 pt-2">
         <div
           className={cn(
-            "leading-none tracking-[-0.055em] text-foreground",
+            "leading-none tracking-[-0.04em] text-foreground",
             emphasis === "primary"
-              ? "text-[2.35rem] font-semibold"
+              ? "text-2xl font-semibold"
               : emphasis === "secondary"
-                ? "text-[1.55rem] font-medium"
-                : "text-[1.95rem] font-semibold",
+                ? "text-lg font-medium"
+                : "text-xl font-semibold",
           )}
         >
           {value}
         </div>
-        <p
-          className={cn(
-            "mt-2 leading-6 text-muted-foreground",
-            emphasis === "secondary" ? "text-[0.82rem]" : "text-sm",
-          )}
-        >
+        <p className="mt-1 text-xs leading-5 text-muted-foreground">
           {description}
         </p>
       </CardContent>

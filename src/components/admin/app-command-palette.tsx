@@ -197,16 +197,16 @@ export function AdminCommandPalette({ navItems }: AdminCommandPaletteProps) {
     <>
       <Button
         type="button"
-        variant="outline"
-        className="h-10 rounded-2xl border-white/14 bg-black/10 px-3.5 text-white shadow-none transition-[background-color,border-color,color,transform] duration-200 hover:-translate-y-px hover:border-white/22 hover:bg-white/10 hover:text-white"
+        variant="ghost"
+        size="sm"
+        className="h-8 gap-1.5 rounded-md border-none bg-transparent px-2.5 text-white/60 shadow-none hover:bg-white/8 hover:text-white/90"
         onClick={() => setOpen(true)}
         aria-label="Open quick switch"
       >
-        <Search data-icon="inline-start" />
-        <span className="hidden sm:inline">Quick switch</span>
-        <span className="rounded-lg border border-white/14 bg-black/16 px-1.5 py-0.5 text-[0.65rem] font-medium tracking-[0.08em] text-white/72">
+        <Search className="size-3.5" />
+        <kbd className="rounded border border-white/12 bg-white/6 px-1.5 py-0.5 text-[0.6rem] font-medium text-white/50">
           ⌘K
-        </span>
+        </kbd>
       </Button>
 
       <Dialog open={open} onOpenChange={setOpen}>

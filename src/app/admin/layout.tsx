@@ -25,8 +25,8 @@ export default function AdminLayout({
         trailingAction={<LogoutButton />}
       />
 
-      <main className="container mx-auto max-w-7xl px-4 py-6 md:px-8 md:py-8">
-        <div className="flex flex-col gap-8">{children}</div>
+      <main className="container mx-auto max-w-7xl px-4 py-5 md:px-8 md:py-6">
+        <div className="flex flex-col gap-6">{children}</div>
       </main>
 
       <Toaster />

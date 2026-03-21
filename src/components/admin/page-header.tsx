@@ -30,12 +30,12 @@ export function AdminPageHeader({
   metricsClassName,
 }: AdminPageHeaderProps) {
   return (
-    <section className={cn("flex flex-col gap-9", className)}>
-      <div className="flex flex-col gap-5 lg:flex-row lg:items-start lg:justify-between">
-        <div className="flex max-w-3xl flex-col gap-2.5">
+    <section className={cn("flex flex-col gap-6", className)}>
+      <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
+        <div className="flex max-w-3xl flex-col gap-1.5">
           {eyebrow ? <p className="eyebrow">{eyebrow}</p> : null}
-          <h1 className="page-title text-balance">{title}</h1>
-          <p className="body-muted max-w-2xl">{description}</p>
+          <h1 className="text-xl font-semibold tracking-[-0.02em] text-foreground">{title}</h1>
+          <p className="text-sm leading-6 text-muted-foreground max-w-2xl">{description}</p>
         </div>
         {action ? (
           <div className="w-full shrink-0 lg:w-auto lg:pt-1">{action}</div>
