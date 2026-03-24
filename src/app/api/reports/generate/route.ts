@@ -48,6 +48,10 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    // Guard: if a DRAFT/GENERATED/FAILED report was just created by a concurrent
+    // request (race from double-click), reuse it instead of hitting a unique constraint.
+    // The upsert in Step 6 handles the actual write safely.
+
     // ── Step 3: Validate data exists ──
     const validationErrors = await validateReportData(
       restaurantId,
@@ -98,28 +102,31 @@ export async function POST(request: NextRequest) {
     }
 
     // ── Step 6: Persist as DRAFT (metrics are immutable from here) ──
-    const report = existing
-      ? await prisma.weeklyReport.update({
-          where: { id: existing.id },
-          data: {
-            metricsJson: metricsJson as object,
-            dataConfidence: metricsJson.dci,
-            savingsEstimated: metricsJson.potentialSavingsAud,
-            status: "DRAFT",
-            generatedAt: new Date(),
-          },
-        })
-      : await prisma.weeklyReport.create({
-          data: {
-            restaurantId,
-            weekStart: new Date(weekStart),
-            weekEnd: new Date(weekEnd),
-            metricsJson: metricsJson as object,
-            dataConfidence: metricsJson.dci,
-            savingsEstimated: metricsJson.potentialSavingsAud,
-            status: "DRAFT",
-          },
-        });
+    // Use upsert to prevent race condition from concurrent requests (double-click).
+    const report = await prisma.weeklyReport.upsert({
+      where: {
+        restaurantId_weekStart: {
+          restaurantId,
+          weekStart: new Date(weekStart),
+        },
+      },
+      update: {
+        metricsJson: metricsJson as object,
+        dataConfidence: metricsJson.dci,
+        savingsEstimated: metricsJson.potentialSavingsAud,
+        status: "DRAFT",
+        generatedAt: new Date(),
+      },
+      create: {
+        restaurantId,
+        weekStart: new Date(weekStart),
+        weekEnd: new Date(weekEnd),
+        metricsJson: metricsJson as object,
+        dataConfidence: metricsJson.dci,
+        savingsEstimated: metricsJson.potentialSavingsAud,
+        status: "DRAFT",
+      },
+    });
 
     // ── Step 7: Generate narratives (Claude API — non-fatal) ──
     const priorWeeks = priorReports.slice(1).map(

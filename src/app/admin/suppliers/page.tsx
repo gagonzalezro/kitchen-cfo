@@ -310,7 +310,7 @@ export default function SuppliersPage() {
 
       {open ? (
         <div className="grid gap-8 xl:grid-cols-[minmax(0,1fr)_minmax(19rem,0.74fr)]">
-          <Card className="rounded-[1.6rem] border-border/55 bg-card/42 shadow-none backdrop-blur-sm">
+          <Card className="gap-0 py-0 rounded-xl border-border/45 bg-card/40 shadow-none backdrop-blur-sm">
             <CardHeader className="gap-3 px-6 py-6">
               <CardTitle className="text-lg">{editing ? "Edit Supplier" : "Add Supplier"}</CardTitle>
               <CardDescription className="max-w-2xl text-sm leading-6">
@@ -411,7 +411,7 @@ export default function SuppliersPage() {
         </div>
       ) : null}
 
-      <Card className="rounded-[1.6rem] border-border/55 bg-card/42 shadow-none backdrop-blur-sm">
+      <Card className="gap-0 py-0 rounded-xl border-border/45 bg-card/40 shadow-none backdrop-blur-sm">
         <CardHeader className="gap-3 px-6 py-6">
           <CardTitle className="text-lg">Supplier Directory</CardTitle>
           <CardDescription className="max-w-3xl text-sm leading-6">

@@ -202,7 +202,7 @@ function PasteImportCard() {
   }
 
   return (
-    <Card className="rounded-[1.6rem] border-border/55 bg-card/42 shadow-none backdrop-blur-sm">
+    <Card className="gap-0 py-0 rounded-xl border-border/45 bg-card/40 shadow-none backdrop-blur-sm">
       <CardHeader>
         <div className="flex items-center gap-3">
           <div className="flex size-9 items-center justify-center rounded-xl bg-primary/10 text-primary">
@@ -348,7 +348,7 @@ function ImportCard({ config }: { config: ImportConfig }) {
   }
 
   return (
-    <Card className="flex flex-col rounded-[1.6rem] border-border/55 bg-card/42 shadow-none backdrop-blur-sm">
+    <Card className="flex flex-col gap-0 py-0 rounded-xl border-border/45 bg-card/40 shadow-none backdrop-blur-sm">
       <CardHeader>
         <div className="flex items-center gap-3">
           <div className="flex size-9 items-center justify-center rounded-xl bg-primary/10 text-primary">

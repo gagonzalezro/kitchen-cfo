@@ -1,10 +1,4 @@
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
+import { Card, CardContent } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
 
 type AdminEditorSectionProps = {
@@ -27,22 +21,22 @@ export function AdminEditorSection({
   return (
     <Card
       className={cn(
-        "rounded-[1.6rem] border-border/55 bg-card/42 shadow-none backdrop-blur-sm",
+        "gap-0 py-0 rounded-xl border-border/45 bg-card/40 shadow-none backdrop-blur-sm",
         className
       )}
     >
-      <CardHeader className="flex flex-col gap-4 px-6 py-6 pb-0 sm:flex-row sm:items-start sm:justify-between">
-        <div className="flex max-w-2xl flex-col gap-2">
-          <CardTitle className="text-base font-semibold tracking-[-0.02em] text-foreground">
+      <div className="flex flex-col gap-3 px-5 py-5 pb-0 sm:flex-row sm:items-start sm:justify-between">
+        <div className="flex max-w-2xl flex-col gap-1">
+          <h3 className="text-[0.9375rem] font-semibold tracking-[-0.02em] text-foreground">
             {title}
-          </CardTitle>
-          <CardDescription className="text-sm leading-6 text-muted-foreground">
+          </h3>
+          <p className="text-sm leading-6 text-muted-foreground">
             {description}
-          </CardDescription>
+          </p>
         </div>
         {action ? <div className="shrink-0 pt-0.5">{action}</div> : null}
-      </CardHeader>
-      <CardContent className={cn("flex flex-col gap-5 px-6 py-6", contentClassName)}>
+      </div>
+      <CardContent className={cn("flex flex-col gap-4 px-5 py-5", contentClassName)}>
         {children}
       </CardContent>
     </Card>

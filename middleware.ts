@@ -11,5 +11,5 @@ export default auth.middleware({
 });
 
 export const config = {
-  matcher: ["/admin/:path*"],
+  matcher: ["/admin/:path*", "/reports/:path*", "/chef/:path*"],
 };

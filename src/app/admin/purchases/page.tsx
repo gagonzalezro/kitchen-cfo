@@ -223,7 +223,7 @@ function ManualPurchaseLineEditor({
   return (
     <Card
       className={cn(
-        "rounded-[1.5rem] border shadow-none transition-[border-color,background-color,transform] duration-200 motion-safe:hover:-translate-y-px",
+        "rounded-xl border shadow-none transition-[border-color,background-color,transform] duration-200 motion-safe:hover:-translate-y-px",
         isInvalid
           ? "border-destructive/30 bg-destructive/5"
           : "border-border/50 bg-background/38",
@@ -1113,7 +1113,7 @@ function PurchasesPageContent() {
       />
 
       <div className="grid gap-8 xl:grid-cols-[minmax(0,1.18fr)_minmax(20rem,0.82fr)]">
-        <Card className="rounded-[1.6rem] border-border/55 bg-card/42 shadow-none backdrop-blur-sm">
+        <Card className="gap-0 py-0 rounded-xl border-border/45 bg-card/40 shadow-none backdrop-blur-sm">
           <CardHeader className="gap-3 px-6 py-6">
             <div className="flex items-center gap-3">
               <div className="flex size-10 items-center justify-center rounded-2xl bg-primary/10 text-primary">
@@ -1291,7 +1291,7 @@ function PurchasesPageContent() {
       </div>
 
       <div className="grid gap-8 xl:grid-cols-[minmax(0,1.34fr)_minmax(21rem,0.66fr)]">
-        <Card className="rounded-[1.6rem] border-border/55 bg-card/42 shadow-none backdrop-blur-sm">
+        <Card className="gap-0 py-0 rounded-xl border-border/45 bg-card/40 shadow-none backdrop-blur-sm">
           <CardHeader className="gap-3 px-6 py-6">
             <div className="flex items-center gap-3">
               <div className="flex size-10 items-center justify-center rounded-2xl bg-primary/10 text-primary">
@@ -1596,7 +1596,7 @@ function PurchasesPageContent() {
         </div>
       </div>
 
-      <Card className="rounded-[1.6rem] border-border/55 bg-card/42 shadow-none backdrop-blur-sm">
+      <Card className="gap-0 py-0 rounded-xl border-border/45 bg-card/40 shadow-none backdrop-blur-sm">
         <CardHeader className="gap-3 px-6 py-6">
           <CardTitle className="text-lg">Invoice history</CardTitle>
           <CardDescription className="max-w-3xl text-sm leading-6">
@@ -1675,7 +1675,6 @@ function PurchasesPageContent() {
                       label="Supplier"
                       sort={sort}
                       onSort={toggleSort}
-                      className="hidden md:table-cell"
                     >
                       Supplier
                     </SortableTableHead>
@@ -1684,7 +1683,6 @@ function PurchasesPageContent() {
                       label="Reference"
                       sort={sort}
                       onSort={toggleSort}
-                      className="hidden md:table-cell"
                     >
                       Reference
                     </SortableTableHead>
@@ -1735,35 +1733,9 @@ function PurchasesPageContent() {
                       }}
                     >
                       <TableCell className="font-medium tabular-nums">
-                        <div className="flex flex-col gap-1">
-                          <span>{formatPurchaseDate(batch.invoiceDate)}</span>
-                          <div className="flex flex-col gap-0.5 text-xs text-muted-foreground md:hidden">
-                            <span>{batch.supplier.name}</span>
-                            <span>
-                              {batch._count.lines}/{batch.capturedLineCount} tracked ·{" "}
-                              {batch.matchCoveragePct}% matched
-                            </span>
-                          </div>
-                          <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground md:hidden">
-                            {batch.invoiceRef ? (
-                              <Badge
-                                variant="outline"
-                                className="font-mono text-[0.65rem]"
-                              >
-                                {batch.invoiceRef}
-                              </Badge>
-                            ) : (
-                              <span>Reference not provided</span>
-                            )}
-                            <span>{batch.supplier.leadTimeDays}d lead time</span>
-                            <span>{formatAud(batch.invoiceTotal)} invoice</span>
-                            <span>
-                              Imported {formatPurchaseDate(batch.importedAt)}
-                            </span>
-                          </div>
-                        </div>
+                        {formatPurchaseDate(batch.invoiceDate)}
                       </TableCell>
-                      <TableCell className="hidden md:table-cell">
+                      <TableCell>
                         <AdminTableCellStack
                           title={batch.supplier.name}
                           description={`${batch.supplier.leadTimeDays} day${batch.supplier.leadTimeDays === 1 ? "" : "s"} lead time`}
@@ -1772,7 +1744,7 @@ function PurchasesPageContent() {
                           }
                         />
                       </TableCell>
-                      <TableCell className="hidden md:table-cell">
+                      <TableCell>
                         <AdminTableCellStack
                           title={
                             batch.invoiceRef ? (
@@ -1938,7 +1910,7 @@ function PurchasesPageContent() {
       >
         {previewSummary?.topCostLines.length ? (
           <div className="flex flex-col gap-4">
-            <Card className="rounded-[1.6rem] border-border/55 bg-card/42 shadow-none">
+            <Card className="gap-0 py-0 rounded-xl border-border/45 bg-card/40 shadow-none">
               <CardHeader>
                 <CardTitle className="text-base">Highest-Cost Lines</CardTitle>
                 <CardDescription>
@@ -1977,7 +1949,7 @@ function PurchasesPageContent() {
             </Card>
 
             {previewSummary.unmatched.length > 0 ? (
-              <Card className="rounded-[1.6rem] border-border/55 bg-card/42 shadow-none">
+              <Card className="gap-0 py-0 rounded-xl border-border/45 bg-card/40 shadow-none">
                 <CardHeader>
                   <CardTitle className="text-base">Needs Follow-Up</CardTitle>
                   <CardDescription>

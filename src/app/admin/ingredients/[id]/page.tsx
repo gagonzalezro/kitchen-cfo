@@ -796,7 +796,7 @@ export default function IngredientDetailPage() {
             </div>
           ) : null}
 
-          <Card className="rounded-[1.6rem] border-border/55 bg-card/42 shadow-none backdrop-blur-sm">
+          <Card className="gap-0 py-0 rounded-xl border-border/45 bg-card/40 shadow-none backdrop-blur-sm">
             <CardHeader>
               <CardTitle>Buying context</CardTitle>
               <CardDescription>
@@ -845,7 +845,7 @@ export default function IngredientDetailPage() {
           </Card>
 
           {packRowsSorted.length > 0 ? (
-            <Card className="rounded-[1.6rem] border-border/55 bg-card/42 shadow-none backdrop-blur-sm">
+            <Card className="gap-0 py-0 rounded-xl border-border/45 bg-card/40 shadow-none backdrop-blur-sm">
               <CardHeader>
                 <CardTitle>Packs &amp; Vendors</CardTitle>
                 <CardDescription>
@@ -986,7 +986,7 @@ export default function IngredientDetailPage() {
               </CardContent>
             </Card>
           ) : (
-            <Card className="rounded-[1.6rem] border-border/55 bg-card/42 shadow-none backdrop-blur-sm">
+            <Card className="gap-0 py-0 rounded-xl border-border/45 bg-card/40 shadow-none backdrop-blur-sm">
               <CardContent className="py-6">
                 <AdminEmptyState
                   icon={<FlaskConical />}

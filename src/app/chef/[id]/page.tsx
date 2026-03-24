@@ -1,8 +1,6 @@
 // src/app/chef/[id]/page.tsx
 // ProfitLens — Chef Control Panel (server component)
-// Public share-by-link page, same access model as /reports/[id].
-// Intentionally no authentication — URL possession grants access.
-// No admin actions, no PII beyond what is in the report itself.
+// Auth-protected: user must be logged in and own the restaurant.
 
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -19,6 +17,7 @@ import { deriveInsights } from "@/domain/insights/derive";
 import type { WeeklyMetricsJSON } from "@/domain/types";
 import { prisma } from "@/lib/db";
 import { formatAud, formatPct } from "@/lib/format";
+import { requireTenantRestaurantId } from "@/lib/tenant";
 
 type PageProps = {
   params: Promise<{ id: string }>;
@@ -27,11 +26,20 @@ type PageProps = {
 export default async function ChefPanelPage({ params }: PageProps) {
   const { id } = await params;
 
+  // Auth: verify user owns this report's restaurant
+  let restaurantId: string;
+  try {
+    ({ restaurantId } = await requireTenantRestaurantId());
+  } catch {
+    notFound();
+    return;
+  }
+
   const report = await prisma.weeklyReport.findUnique({
     where: { id },
   });
 
-  if (!report) notFound();
+  if (!report || report.restaurantId !== restaurantId) notFound();
 
   const metrics = report.metricsJson as unknown as WeeklyMetricsJSON;
 
@@ -110,7 +118,7 @@ export default async function ChefPanelPage({ params }: PageProps) {
               { label: "Variance", value: formatAud(metrics.varianceAud) },
               {
                 label: "Waste",
-                value: formatAud(metrics.totalWasteAud),
+                value: metrics.dciPurchaseCoverage < 70 ? "N/A" : formatAud(metrics.totalWasteAud),
                 emphasis: "secondary",
               },
             ]}
@@ -126,7 +134,7 @@ export default async function ChefPanelPage({ params }: PageProps) {
             rows={[
               {
                 label: "Waste Kg",
-                value: `${metrics.totalWaste_kg.toFixed(1)} kg`,
+                value: metrics.dciPurchaseCoverage < 70 ? "N/A" : `${metrics.totalWaste_kg.toFixed(1)} kg`,
                 emphasis: "secondary",
               },
               {

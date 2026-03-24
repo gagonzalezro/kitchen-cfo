@@ -28,21 +28,21 @@ export function TableToolbar({
   return (
     <div
       className={cn(
-        "-mx-6 mb-6 flex flex-col gap-4 px-6 pt-1 pb-0",
+        "-mx-5 mb-4 flex flex-col gap-3 px-5 pt-1 pb-0",
         className
       )}
     >
-      <div className="flex flex-col gap-4 xl:flex-row xl:items-center xl:justify-between">
-        <div className="flex flex-col gap-3 md:flex-row md:items-center md:gap-4">
+      <div className="flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between">
+        <div className="flex min-w-0 flex-col gap-2.5 md:flex-row md:items-center md:gap-3">
           {(title || count !== undefined) && (
-            <div className="flex items-center gap-2.5">
+            <div className="flex shrink-0 items-center gap-2">
               {title && (
-                <h2 className="text-base font-semibold tracking-[-0.03em] text-foreground">
+                <h2 className="text-sm font-semibold tracking-[-0.02em] text-foreground">
                   {title}
                 </h2>
               )}
               {count !== undefined && (
-                <span className="flex min-h-6 items-center justify-center rounded-full border border-border/55 bg-background/36 px-2.5 py-1 text-[0.68rem] font-semibold text-muted-foreground">
+                <span className="flex min-h-5 items-center justify-center rounded-full border border-border/50 bg-background/30 px-2 py-0.5 text-[0.625rem] font-semibold tabular-nums text-muted-foreground">
                   {count}
                 </span>
               )}
@@ -50,12 +50,12 @@ export function TableToolbar({
           )}
 
           {onSearch && (
-            <div className="relative w-full md:max-w-80">
-              <Search className="absolute left-3 top-3 size-4 text-muted-foreground" />
+            <div className="relative w-full md:max-w-72">
+              <Search className="absolute left-2.5 top-2.5 size-3.5 text-muted-foreground" />
               <Input
                 value={searchValue}
                 placeholder={searchPlaceholder}
-                className="h-10 w-full rounded-2xl border-border/55 bg-background/36 pl-10 pr-3 text-sm transition-[background-color,border-color] focus-visible:bg-background/64"
+                className="h-8 w-full rounded-lg border-border/50 bg-background/30 pl-8 pr-3 text-[0.8125rem]"
                 onChange={(e) => onSearch(e.target.value)}
               />
             </div>
@@ -63,13 +63,13 @@ export function TableToolbar({
         </div>
 
         {(filters || actions) && (
-          <div className="flex flex-wrap items-center gap-2 md:justify-end">
+          <div className="flex min-w-0 flex-wrap items-center gap-1.5 md:justify-end">
             {filters}
             {actions}
           </div>
         )}
       </div>
-      <Separator className="bg-border/45" />
+      <Separator className="bg-border/40" />
     </div>
   );
 }

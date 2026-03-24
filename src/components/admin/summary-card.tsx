@@ -25,35 +25,35 @@ export function AdminSummaryCard({
   return (
     <Card
       className={cn(
-        "w-full max-w-xs rounded-[1.45rem] border-border/45 bg-card/40 shadow-none backdrop-blur-sm transition-[border-color,background-color,transform] duration-200 motion-safe:animate-in motion-safe:fade-in-0 motion-safe:slide-in-from-bottom-1 motion-safe:duration-300 motion-safe:hover:-translate-y-px",
+        "w-full max-w-xs rounded-xl border-border/40 bg-card/38 shadow-none backdrop-blur-sm",
         className,
       )}
     >
-      <CardContent className="px-5 py-5 sm:px-6">
-        <p className="mb-4 text-[0.68rem] font-medium uppercase tracking-[0.18em] text-muted-foreground/82">
+      <CardContent className="px-4 py-4">
+        <p className="mb-3 text-[0.62rem] font-medium uppercase tracking-[0.14em] text-muted-foreground/80">
           {title}
         </p>
-        <div className="flex flex-col gap-2.5">
+        <div className="flex flex-col gap-2">
           {rows.map((row) => (
             <div
               key={row.label}
-              className="flex items-start justify-between gap-4 text-sm"
+              className="flex items-baseline justify-between gap-3 text-[0.8125rem]"
             >
               <span
                 className={cn(
-                  "min-w-0 flex-1 text-muted-foreground",
-                  row.emphasis === "primary" && "text-foreground/88",
+                  "shrink-0 text-muted-foreground",
+                  row.emphasis === "primary" && "text-foreground/85",
                 )}
               >
                 {row.label}
               </span>
               <span
                 className={cn(
-                  "max-w-[60%] text-right tabular-nums font-medium",
+                  "truncate text-right tabular-nums font-medium",
                   row.emphasis === "primary" &&
-                    "text-[1.08rem] font-semibold tracking-[-0.03em] text-foreground",
+                    "text-sm font-semibold tracking-[-0.02em] text-foreground",
                   row.emphasis === "secondary" &&
-                    "text-[0.88rem] font-normal text-muted-foreground",
+                    "text-xs font-normal text-muted-foreground",
                   row.valueClassName,
                 )}
               >
@@ -63,14 +63,14 @@ export function AdminSummaryCard({
           ))}
           {footer ? (
             <>
-              <Separator className="my-1 bg-border/55" />
-              <div className="flex items-start justify-between gap-4 text-sm font-semibold">
-                <span className="min-w-0 flex-1">{footer.label}</span>
+              <Separator className="my-0.5 bg-border/50" />
+              <div className="flex items-baseline justify-between gap-3 text-sm font-semibold">
+                <span className="shrink-0">{footer.label}</span>
                 <span
                   className={cn(
-                    "max-w-[60%] text-right tabular-nums text-[1.18rem] tracking-[-0.035em]",
+                    "truncate text-right tabular-nums text-base tracking-[-0.02em]",
                     footer.emphasis === "secondary" &&
-                      "text-base font-medium tracking-[-0.02em]",
+                      "text-sm font-medium",
                     footer.valueClassName,
                   )}
                 >

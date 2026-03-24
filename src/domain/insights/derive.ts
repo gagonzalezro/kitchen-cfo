@@ -224,7 +224,7 @@ export function deriveInsights(
     const ptChange = metrics.wowFoodCostPtChange;
     const direction = ptChange > 0 ? "up" : ptChange < 0 ? "down" : "flat";
     const severity: InsightSeverity =
-      ptChange > 2 ? "notable" : "informational";
+      Math.abs(ptChange) > 2 ? "notable" : "informational";
 
     if (Math.abs(ptChange) >= 0.5) {
       insights.push({

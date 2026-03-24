@@ -130,21 +130,21 @@ describe("generateOwnerNarrative", () => {
     expect(result).toContain("WARNING");
   });
 
-  it("includes Week-over-week section when wow fields are present", () => {
+  it("includes Trends section when wow fields are present", () => {
     const result = generateOwnerNarrative(METRICS_WITH_WOW);
-    expect(result).toContain("Week-over-week");
+    expect(result).toContain("Trends:");
     expect(result).toContain("down");
     expect(result).toContain("18.0%");
   });
 
-  it("does NOT include Week-over-week section when no wow fields", () => {
+  it("does NOT include Trends section when no wow fields", () => {
     const result = generateOwnerNarrative(BASE_METRICS);
-    expect(result).not.toContain("Week-over-week");
+    expect(result).not.toContain("Trends:");
   });
 
   it("includes ingredient price drift when priorMetrics provided", () => {
     const result = generateOwnerNarrative(BASE_METRICS, PRIOR_METRICS);
-    expect(result).toContain("Week-over-week");
+    expect(result).toContain("Trends:");
     expect(result).toContain("Chicken");
     // 20 vs 16 = +25% drift
     expect(result).toContain("25.0%");
@@ -153,7 +153,7 @@ describe("generateOwnerNarrative", () => {
   it("does NOT include drift when priorMetrics is null", () => {
     const result = generateOwnerNarrative(BASE_METRICS, null);
     // No wow fields + no prior = no trend section
-    expect(result).not.toContain("Week-over-week");
+    expect(result).not.toContain("Trends:");
   });
 });
 
@@ -219,16 +219,19 @@ describe("generateChefNarrative", () => {
 describe("FC% confidence label", () => {
   const LOW_COVERAGE_METRICS: WeeklyMetricsJSON = {
     ...BASE_METRICS,
+    dci: "LOW",
+    dciScore: 35,
+    dciReasons: ["Sales data covers 1/7 days"],
     dciPurchaseCoverage: 55,
     recipeCoveragePct: 40,
   };
 
-  it("owner narrative includes LOW confidence label when data is sparse", () => {
+  it("owner narrative includes LOW confidence label when DCI is LOW", () => {
     const result = generateOwnerNarrative(LOW_COVERAGE_METRICS);
     expect(result).toContain("LOW confidence");
   });
 
-  it("chef narrative includes LOW confidence label when data is sparse", () => {
+  it("chef narrative includes LOW confidence label when DCI is LOW", () => {
     const result = generateChefNarrative(LOW_COVERAGE_METRICS);
     expect(result).toContain("LOW confidence");
   });

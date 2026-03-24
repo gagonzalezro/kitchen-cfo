@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { toast } from "sonner";
 import {
   BarChart3,
   ChefHat,
@@ -214,6 +215,14 @@ export default function ReportsPage() {
       return;
     }
 
+    if (new Date(weekEnd) < new Date(weekStart)) {
+      setGenResult({
+        ok: false,
+        error: "Week end must be on or after week start.",
+      });
+      return;
+    }
+
     setGenerating(true);
     setGenResult(null);
 
@@ -253,6 +262,10 @@ export default function ReportsPage() {
       setSelectedReport(null);
       setComment("");
       setRating("5");
+      toast.success("Feedback saved");
+      void refresh();
+    } else {
+      toast.error("Failed to save feedback");
     }
 
     setFeedbackSaving(false);
@@ -302,16 +315,19 @@ export default function ReportsPage() {
   );
   const reportsPagination = useTablePagination(sortedReports);
 
-  const { latestReport, totalSavings } = useMemo(
-    () => ({
-      latestReport: reports[0],
+  const { latestReport, totalSavings } = useMemo(() => {
+    const sorted = [...reports].sort(
+      (a, b) =>
+        new Date(b.weekStart).getTime() - new Date(a.weekStart).getTime(),
+    );
+    return {
+      latestReport: sorted[0] ?? null,
       totalSavings: reports.reduce(
         (sum, report) => sum + Number(report.savingsEstimated),
         0,
       ),
-    }),
-    [reports],
-  );
+    };
+  }, [reports]);
   const reportFilterOptions = useMemo(
     () =>
       STATUS_FILTERS.map((option) => ({
@@ -429,7 +445,7 @@ export default function ReportsPage() {
       />
 
       <div className="grid gap-8 xl:grid-cols-[minmax(0,1.18fr)_minmax(20rem,0.82fr)]">
-        <Card className="rounded-[1.6rem] border-border/55 bg-card/42 shadow-none backdrop-blur-sm">
+        <Card className="gap-0 py-0 rounded-xl border-border/45 bg-card/40 shadow-none backdrop-blur-sm">
           <CardHeader className="gap-3 px-6 py-6">
             <p className="eyebrow">History</p>
             <CardTitle className="text-lg">Report History</CardTitle>
@@ -720,7 +736,7 @@ export default function ReportsPage() {
               }
             />
           ) : (
-            <Card className="rounded-[1.6rem] border-border/55 bg-card/42 shadow-none backdrop-blur-sm">
+            <Card className="gap-0 py-0 rounded-xl border-border/45 bg-card/40 shadow-none backdrop-blur-sm">
               <CardHeader className="gap-3 px-6 py-6">
                 <p className="eyebrow">Preview</p>
                 <CardTitle className="text-lg">Latest Result</CardTitle>

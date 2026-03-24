@@ -403,7 +403,7 @@ export default function PurchaseDetailPage() {
         </div>
       </div>
 
-      <Card className="rounded-[1.6rem] border-border/55 bg-card/42 shadow-none backdrop-blur-sm">
+      <Card className="gap-0 py-0 rounded-xl border-border/45 bg-card/40 shadow-none backdrop-blur-sm">
         <CardHeader>
           <CardTitle>Invoice Context</CardTitle>
           <CardDescription>
@@ -449,7 +449,7 @@ export default function PurchaseDetailPage() {
       </Card>
 
       {/* Tracked lines table */}
-      <Card className="rounded-[1.6rem] border-border/55 bg-card/42 shadow-none backdrop-blur-sm">
+      <Card className="gap-0 py-0 rounded-xl border-border/45 bg-card/40 shadow-none backdrop-blur-sm">
         <CardHeader>
           <CardTitle>Tracked Line Items</CardTitle>
           <CardDescription>
@@ -656,7 +656,7 @@ export default function PurchaseDetailPage() {
 
       {/* Untracked items */}
       {unmatched.length > 0 ? (
-        <Card className="rounded-[1.6rem] border-border/55 bg-card/42 shadow-none backdrop-blur-sm">
+        <Card className="gap-0 py-0 rounded-xl border-border/45 bg-card/40 shadow-none backdrop-blur-sm">
           <CardHeader>
             <div className="flex items-start justify-between gap-4">
               <div className="flex flex-col gap-1.5">

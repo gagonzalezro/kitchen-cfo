@@ -1002,7 +1002,7 @@ export default function RecipeDetailPage() {
           </div>
 
           <div className="grid gap-6 xl:grid-cols-[minmax(0,1.2fr)_minmax(18rem,0.8fr)]">
-            <Card className="rounded-[1.6rem] border-border/55 bg-card/42 shadow-none backdrop-blur-sm">
+            <Card className="gap-0 py-0 rounded-xl border-border/45 bg-card/40 shadow-none backdrop-blur-sm">
               <CardHeader>
                 <CardTitle>Operational context</CardTitle>
                 <CardDescription>
@@ -1102,7 +1102,7 @@ export default function RecipeDetailPage() {
           </div>
 
           {/* Ingredient + sub-recipe breakdown table */}
-          <Card className="rounded-[1.6rem] border-border/55 bg-card/42 shadow-none backdrop-blur-sm">
+          <Card className="gap-0 py-0 rounded-xl border-border/45 bg-card/40 shadow-none backdrop-blur-sm">
             <CardHeader>
               <CardTitle>Ingredient Breakdown</CardTitle>
               <CardDescription>

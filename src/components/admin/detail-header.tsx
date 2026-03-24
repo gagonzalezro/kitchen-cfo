@@ -23,13 +23,13 @@ export function AdminDetailHeader({
   className,
 }: AdminDetailHeaderProps) {
   return (
-    <div className={cn("flex flex-col gap-5", className)}>
+    <div className={cn("flex flex-col gap-3", className)}>
       <BackLink href={backHref} label={backLabel} onClick={backOnClick} />
 
-      <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
-        <div className="flex min-w-0 flex-col gap-2">
-          <div className="flex flex-wrap items-center gap-3">
-            <h1 className="text-3xl font-semibold tracking-[-0.04em] text-foreground md:text-[2.5rem]">
+      <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
+        <div className="flex min-w-0 flex-col gap-1.5">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <h1 className="text-xl font-semibold tracking-[-0.02em] text-foreground">
               {title}
             </h1>
             {badge}

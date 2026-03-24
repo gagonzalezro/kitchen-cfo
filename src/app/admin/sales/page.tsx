@@ -676,7 +676,7 @@ export default function SalesPage() {
 
       <div className="grid gap-8 xl:grid-cols-[minmax(0,1.18fr)_minmax(20rem,0.82fr)]">
         {mode === "upload" ? (
-        <Card className="rounded-[1.6rem] border-border/55 bg-card/42 shadow-none backdrop-blur-sm">
+        <Card className="gap-0 py-0 rounded-xl border-border/45 bg-card/40 shadow-none backdrop-blur-sm">
           <CardHeader className="gap-3 px-6 py-6">
             <CardTitle className="text-lg">Upload POS Export</CardTitle>
             <CardDescription className="max-w-2xl text-sm leading-6">
@@ -709,7 +709,7 @@ export default function SalesPage() {
           </CardContent>
         </Card>
         ) : (
-        <Card className="rounded-[1.6rem] border-border/55 bg-card/42 shadow-none backdrop-blur-sm">
+        <Card className="gap-0 py-0 rounded-xl border-border/45 bg-card/40 shadow-none backdrop-blur-sm">
           <CardHeader className="gap-3 px-6 py-6">
             <CardTitle className="text-lg">Enter Daily Totals</CardTitle>
             <CardDescription className="max-w-2xl text-sm leading-6">
@@ -926,7 +926,7 @@ export default function SalesPage() {
         </div>
       </div>
 
-      <Card className="rounded-[1.6rem] border-border/55 bg-card/42 shadow-none backdrop-blur-sm">
+      <Card className="gap-0 py-0 rounded-xl border-border/45 bg-card/40 shadow-none backdrop-blur-sm">
         <CardHeader className="gap-3 px-6 py-6">
           <CardTitle className="text-lg">Upload History</CardTitle>
           <CardDescription className="max-w-3xl text-sm leading-6">
@@ -1266,7 +1266,7 @@ export default function SalesPage() {
         }
       >
         {previewSummary?.topItems.length ? (
-          <Card className="rounded-[1.6rem] border-border/55 bg-card/42 shadow-none">
+          <Card className="gap-0 py-0 rounded-xl border-border/45 bg-card/40 shadow-none">
             <CardHeader>
               <CardTitle className="text-base">Top Revenue Items</CardTitle>
               <CardDescription>

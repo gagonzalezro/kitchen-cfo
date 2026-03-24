@@ -20,6 +20,8 @@ type Props = {
     | "varianceDirection"
     | "potentialSavingsAud"
     | "salesDaysCount"
+    | "wowSalesChangePct"
+    | "wowFoodCostPtChange"
   >;
 };
 
@@ -122,11 +124,27 @@ function KpiCard({
   );
 }
 
+function wowLabel(change: number | undefined | null, unit: "%" | "pp"): string | undefined {
+  if (change == null || Math.abs(change) < 0.5) return undefined;
+  const sign = change > 0 ? "+" : "";
+  // Cap display at ±999 to avoid absurd numbers when prior week had minimal data
+  const capped = Math.min(Math.abs(change), 999);
+  const display = change < 0 ? -capped : capped;
+  const suffix = Math.abs(change) > 999 ? "+" : "";
+  const val = unit === "pp"
+    ? `${sign}${display.toFixed(1)}${suffix}pp`
+    : `${sign}${display.toFixed(1)}${suffix}%`;
+  return `${val} vs prior`;
+}
+
 export function ReportKpiGrid({ metrics }: Props) {
   const isOver = metrics.varianceDirection === "OVER";
   const isUnder = metrics.varianceDirection === "UNDER";
   const isFcOver = metrics.foodCostRealPct > metrics.foodCostTargetPct;
   const fcDelta = Math.abs(metrics.foodCostRealPct - metrics.foodCostTargetPct);
+
+  const salesWow = wowLabel(metrics.wowSalesChangePct, "%");
+  const fcWow = wowLabel(metrics.wowFoodCostPtChange, "pp");
 
   const marginLeakLabel = isOver ? "Margin leak" : "Execution efficiency";
   const marginLeakValue = isOver
@@ -154,7 +172,9 @@ export function ReportKpiGrid({ metrics }: Props) {
       <KpiCard
         label="Sales"
         value={formatRoundedAud(metrics.salesTotal)}
-        description={`${metrics.salesDaysCount} sales days captured in this reporting week.`}
+        description={salesWow
+          ? `${metrics.salesDaysCount} sales days. ${salesWow}.`
+          : `${metrics.salesDaysCount} sales days captured in this reporting week.`}
         icon={CircleDollarSign}
         badge="Weekly revenue"
         emphasis="secondary"
@@ -163,7 +183,9 @@ export function ReportKpiGrid({ metrics }: Props) {
       <KpiCard
         label="Food cost"
         value={formatPct(metrics.foodCostRealPct)}
-        description={`${isFcOver ? "+" : "−"}${formatPct(fcDelta)} versus target ${formatPct(metrics.foodCostTargetPct)}.`}
+        description={fcWow
+          ? `${isFcOver ? "+" : "−"}${formatPct(fcDelta)} vs target ${formatPct(metrics.foodCostTargetPct)}. ${fcWow}.`
+          : `${isFcOver ? "+" : "−"}${formatPct(fcDelta)} versus target ${formatPct(metrics.foodCostTargetPct)}.`}
         icon={isFcOver ? AlertTriangle : ShieldCheck}
         tone={isFcOver ? "warning" : "success"}
         badge={`Target ${formatPct(metrics.foodCostTargetPct)}`}

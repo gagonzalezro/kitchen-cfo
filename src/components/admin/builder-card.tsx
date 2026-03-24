@@ -4,7 +4,7 @@ import { useState, type ReactNode } from "react";
 import { ChevronDown } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader } from "@/components/ui/card";
+import { Card, CardContent } from "@/components/ui/card";
 import {
   Collapsible,
   CollapsibleContent,
@@ -64,41 +64,41 @@ export function AdminBuilderCard({
   const statusMeta = STATUS_META[status];
   const [open, setOpen] = useState(defaultOpen);
   const isCompact = density === "compact";
-  const headerClassName = isCompact ? "gap-3 p-4 pb-3" : "gap-4 p-5 pb-4";
+  const headerClassName = isCompact ? "gap-2.5 p-3.5 pb-2.5" : "gap-3 p-4 pb-3";
   const contentClassNameResolved = cn(
-    isCompact ? "flex flex-col gap-4 p-4 pt-0" : "flex flex-col gap-5 p-5 pt-0",
+    isCompact ? "flex flex-col gap-3.5 p-3.5 pt-0" : "flex flex-col gap-4 p-4 pt-0",
     contentClassName,
   );
   const headerDescriptionClassName = isCompact
-    ? "mt-1 text-sm leading-5 text-muted-foreground"
-    : "mt-1 text-sm leading-6 text-muted-foreground";
+    ? "mt-0.5 text-xs leading-5 text-muted-foreground"
+    : "mt-0.5 text-sm leading-5 text-muted-foreground";
   const headerTitleClassName = isCompact
-    ? "mt-1 text-base font-semibold tracking-[-0.03em] text-foreground"
-    : "mt-2 text-[1.08rem] font-semibold tracking-[-0.03em] text-foreground";
+    ? "mt-0.5 text-sm font-semibold tracking-[-0.02em] text-foreground"
+    : "mt-1 text-[0.9375rem] font-semibold tracking-[-0.02em] text-foreground";
 
   const frame = (
     <Card
       className={cn(
-        "overflow-hidden rounded-[1.5rem] shadow-none transition-[border-color,background-color,transform] duration-200 motion-safe:animate-in motion-safe:fade-in-0 motion-safe:slide-in-from-bottom-1 motion-safe:duration-300 motion-safe:hover:-translate-y-px",
+        "overflow-hidden rounded-xl shadow-none gap-0 py-0",
         statusMeta.surfaceClassName,
         className,
       )}
     >
-      <CardHeader className={headerClassName}>
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+      <div className={headerClassName}>
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
           <div className="min-w-0 flex-1">
             <p className="eyebrow">{eyebrow}</p>
             <p className={headerTitleClassName}>{title}</p>
             <p className={headerDescriptionClassName}>{description}</p>
             {meta ? (
-              <div className="mt-3 flex flex-wrap gap-2">{meta}</div>
+              <div className="mt-2 flex flex-wrap gap-1.5">{meta}</div>
             ) : null}
           </div>
 
-          <div className="flex w-full items-center justify-between gap-2 sm:w-auto sm:justify-end">
+          <div className="flex shrink-0 items-center gap-2">
             <Badge
               variant={statusMeta.badgeVariant}
-              className="h-auto rounded-full px-2.5 py-0.5 text-[0.68rem]"
+              className="h-auto rounded-full px-2 py-0.5 text-[0.625rem]"
             >
               {statusMeta.label}
             </Badge>
@@ -107,13 +107,13 @@ export function AdminBuilderCard({
                 <Button
                   variant="ghost"
                   size="sm"
-                  className="h-auto rounded-full px-2.5 py-1 text-[0.72rem] text-muted-foreground hover:text-foreground"
+                  className="h-auto rounded-full px-2 py-1 text-[0.68rem] text-muted-foreground hover:text-foreground"
                 >
                   {open ? collapseLabel : expandLabel}
                   <ChevronDown
                     data-icon="inline-end"
                     className={cn(
-                      "transition-transform duration-200",
+                      "size-3 transition-transform duration-200",
                       open ? "rotate-180" : undefined,
                     )}
                   />
@@ -123,7 +123,7 @@ export function AdminBuilderCard({
             {action}
           </div>
         </div>
-      </CardHeader>
+      </div>
 
       {collapsible ? (
         <CollapsibleContent>

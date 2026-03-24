@@ -272,6 +272,9 @@ export function calculateWeeklyMetrics(input: EngineInput): WeeklyMetricsJSON {
     }
 
     // Margin drop alerts
+    // NOTE: priceAPPrevious = ing.currentPriceAP (last stored AP before this batch).
+    // priceAPCurrent = invoice-derived unit cost. This ordering depends on purchase
+    // normalization updating currentPriceAP AFTER the engine runs for the same week.
     if (varianceIngAud.greaterThan(RULES.VARIANCE_OVER_THRESHOLD_AUD)) {
       topMarginDrops.push({
         ingredientName: ing.name,
@@ -281,9 +284,16 @@ export function calculateWeeklyMetrics(input: EngineInput): WeeklyMetricsJSON {
           purchasedAP.greaterThan(0)
             ? purchasedCost.div(purchasedAP).toDecimalPlaces(2).toNumber()
             : ing.currentPriceAP,
-        priceChangePct: 0,
-        marginPrevPct: 0,
-        marginCurrPct: 0,
+        priceChangePct: purchasedAP.greaterThan(0) && ing.currentPriceAP > 0
+          ? purchasedCost.div(purchasedAP).minus(ing.currentPriceAP)
+              .div(ing.currentPriceAP).mul(100).toDecimalPlaces(1).toNumber()
+          : 0,
+        marginPrevPct: costTheoretical.greaterThan(0)
+          ? costTheoretical.div(salesTotal).mul(100).toDecimalPlaces(2).toNumber()
+          : 0,
+        marginCurrPct: purchasedCost.greaterThan(0)
+          ? purchasedCost.div(salesTotal).mul(100).toDecimalPlaces(2).toNumber()
+          : 0,
         weeklyImpactAud: varianceIngAud.toDecimalPlaces(2).toNumber(),
       });
     }
@@ -317,7 +327,7 @@ export function calculateWeeklyMetrics(input: EngineInput): WeeklyMetricsJSON {
   // In degraded mode: no baseline → no waste can be computed.
   const totalWaste_kg = degradedMode
     ? new Decimal(0)
-    : totalPurchasesAP_kg.minus(totalTheoreticalAP_kg);
+    : Decimal.max(0, totalPurchasesAP_kg.minus(totalTheoreticalAP_kg));
   const totalWastePct = degradedMode || totalPurchasesAP_kg.isZero()
     ? new Decimal(0)
     : totalWaste_kg.div(totalPurchasesAP_kg).mul(100);

@@ -36,11 +36,10 @@ function notable(insights: Insight[]): Insight[] {
   return insights.filter((i) => i.severity === "notable");
 }
 
-/** FC% confidence suffix — appended when data is too sparse for reliable FC% */
+/** FC% confidence suffix — delegates to the engine's canonical DCI classification */
 function fcLabel(metrics: WeeklyMetricsJSON): string {
-  if (metrics.dciPurchaseCoverage < 70 || metrics.recipeCoveragePct < 60) {
-    return " (LOW confidence — incomplete data)";
-  }
+  if (metrics.dci === "LOW") return " (LOW confidence — incomplete data)";
+  if (metrics.dci === "MEDIUM") return " (MEDIUM confidence — some data gaps)";
   return "";
 }
 
@@ -74,11 +73,20 @@ function composeTrendSummary(insights: Insight[]): string | null {
     "wow_fc_trend",
     "wow_variance_trend",
     "ingredient_price_drift",
+    "multi_week_fc_trend",
+    "multi_week_price_drift",
   );
 
   if (trendInsights.length === 0) return null;
 
   const lines: string[] = [];
+
+  // Multi-week patterns first (most significant)
+  const multiWeek = byType(insights, "multi_week_fc_trend", "multi_week_price_drift")
+    .filter((m) => m.severity !== "informational");
+  for (const m of multiWeek.slice(0, 2)) {
+    lines.push(m.headline + ".");
+  }
 
   // WoW headlines (max 3)
   const wowInsights = byType(insights, "wow_revenue", "wow_fc_trend", "wow_variance_trend");
@@ -94,7 +102,7 @@ function composeTrendSummary(insights: Insight[]): string | null {
   }
 
   if (lines.length === 0) return null;
-  return "Week-over-week: " + lines.join(" ");
+  return "Trends: " + lines.join(" ");
 }
 
 // ─── Owner Narrative ─────────────────────────────────────────────────────────
@@ -245,13 +253,15 @@ export function generateChefNarrative(
   const insights = deriveInsights(metrics, priorMetrics, priorWeeks);
   const parts: string[] = [];
 
-  // ── DCI note (LOW only — chef doesn't need MEDIUM nuance) ─────────
+  // ── DCI note (LOW + MEDIUM — chef needs data confidence context) ──
   const chefCoverageGaps = byType(insights, "coverage_gap");
   const chefDciGap = chefCoverageGaps.find((g) => !g.ingredientId);
   const chefIngredientGaps = chefCoverageGaps.filter((g) => g.ingredientId);
 
   if (chefDciGap && chefDciGap.severity === "critical") {
     parts.push("Note: purchase data for this week is partial — numbers below are estimates only.");
+  } else if (chefDciGap && chefDciGap.severity === "informational") {
+    parts.push("Note: some purchase data gaps may affect accuracy — treat figures as directional.");
   }
 
   if (chefIngredientGaps.length > 0) {

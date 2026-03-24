@@ -23,9 +23,10 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { Badge } from "@/components/ui/badge";
+import { Switch } from "@/components/ui/switch";
 import { FlaskConical } from "lucide-react";
 import { sortItems } from "@/lib/table-sort";
+import { useToggleActive } from "@/lib/use-toggle-active";
 
 interface Ingredient {
   id: string;
@@ -61,6 +62,7 @@ function IngredientsPageContent() {
     key: "name",
     direction: "asc",
   });
+  const { toggle: toggleActive, togglingId } = useToggleActive<Ingredient>("/api/ingredients", setIngredients);
   const rawFilter = searchParams.get("view");
   const filter: StatusFilter =
     rawFilter === "active" || rawFilter === "inactive" ? rawFilter : "all";
@@ -219,7 +221,7 @@ function IngredientsPageContent() {
         ]}
       />
 
-      <Card className="rounded-[1.6rem] border-border/55 bg-card/42 shadow-none backdrop-blur-sm">
+      <Card className="gap-0 py-0 rounded-xl border-border/45 bg-card/40 shadow-none backdrop-blur-sm">
         <CardHeader>
           <CardTitle>Ingredient Library</CardTitle>
           <CardDescription>Review costing inputs before you touch recipes. Every edit updates the engine baseline immediately.</CardDescription>
@@ -339,20 +341,23 @@ function IngredientsPageContent() {
                         titleClassName="tabular-nums"
                       />
                     </TableCell>
-                    <TableCell className="py-1">
-                      <AdminTableCellStack
-                        title={
-                          <Badge variant={ingredient.isActive ? "default" : "outline"}>
-                            {ingredient.isActive ? "Active" : "Inactive"}
-                          </Badge>
-                        }
-                        description={
-                          ingredient.packCount > 0
-                            ? `${ingredient.pricedPackCount}/${ingredient.packCount} pack${ingredient.packCount === 1 ? "" : "s"} priced`
-                            : "Awaiting pack pricing structure"
-                        }
-                        titleClassName="w-fit"
-                      />
+                    <TableCell
+                      className="py-1"
+                      onClick={(e) => e.stopPropagation()}
+                      onKeyDown={(e) => e.stopPropagation()}
+                    >
+                      <div className="flex items-center gap-2">
+                        <Switch
+                          size="sm"
+                          checked={ingredient.isActive}
+                          disabled={togglingId === ingredient.id}
+                          onCheckedChange={() => toggleActive(ingredient)}
+                          aria-label={`${ingredient.isActive ? "Deactivate" : "Activate"} ${ingredient.name}`}
+                        />
+                        <span className="text-xs text-muted-foreground">
+                          {ingredient.isActive ? "Active" : "Inactive"}
+                        </span>
+                      </div>
                     </TableCell>
                   </TableRow>
                 ))}

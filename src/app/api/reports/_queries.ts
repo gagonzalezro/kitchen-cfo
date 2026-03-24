@@ -2,6 +2,7 @@
 // Kitchen CFO AI-v2 — Report Pipeline DB Queries
 // Fetches all data needed by calculateWeeklyMetrics.
 
+import { Decimal } from "decimal.js";
 import { prisma } from "@/lib/db";
 import type {
   EngineInput,
@@ -161,12 +162,14 @@ export async function fetchReportData(
     batch.lines.map((line) => ({
       ingredientId: line.ingredientId,
       baseQuantity: Number(line.baseQuantity ?? line.quantityAP),
-      baseUnitCost: Number(
-        line.baseUnitCost ??
-          (Number(line.quantityAP) > 0
-            ? Number(line.totalCost) / Number(line.quantityAP)
-            : 0),
-      ),
+      baseUnitCost: line.baseUnitCost != null
+        ? Number(line.baseUnitCost)
+        : Number(line.quantityAP) > 0
+          ? new Decimal(line.totalCost.toString())
+              .div(new Decimal(line.quantityAP.toString()))
+              .toDecimalPlaces(6)
+              .toNumber()
+          : 0,
       totalCost: Number(line.totalCost),
     })),
   );
@@ -218,20 +221,12 @@ export async function validateReportData(
   const startDate = new Date(weekStart);
   const endDate = new Date(weekEnd);
 
-  const [salesCount] = await Promise.all([
-    prisma.salesLine.count({
-      where: {
-        salesBatch: { restaurantId },
-        date: { gte: startDate, lte: endDate },
-      },
-    }),
-    prisma.purchaseBatch.count({
-      where: {
-        restaurantId,
-        invoiceDate: { gte: startDate, lte: endDate },
-      },
-    }),
-  ]);
+  const salesCount = await prisma.salesLine.count({
+    where: {
+      salesBatch: { restaurantId },
+      date: { gte: startDate, lte: endDate },
+    },
+  });
 
   if (salesCount === 0) {
     errors.push(`No sales data found for ${weekStart} to ${weekEnd}`);

@@ -24,7 +24,9 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
+import { Switch } from "@/components/ui/switch";
 import { sortItems } from "@/lib/table-sort";
+import { useToggleActive } from "@/lib/use-toggle-active";
 
 interface Recipe {
   id: string;
@@ -71,6 +73,7 @@ function RecipesPageContent() {
     key: "name",
     direction: "asc",
   });
+  const { toggle: toggleActive, togglingId } = useToggleActive<Recipe>("/api/recipes", setRecipes);
   const rawFilter = searchParams.get("view");
   const filter: StatusFilter =
     rawFilter === "active" || rawFilter === "inactive" ? rawFilter : "all";
@@ -236,7 +239,7 @@ function RecipesPageContent() {
         ]}
       />
 
-      <Card className="rounded-[1.6rem] border-border/55 bg-card/42 shadow-none backdrop-blur-sm">
+      <Card className="gap-0 py-0 rounded-xl border-border/45 bg-card/40 shadow-none backdrop-blur-sm">
         <CardHeader>
           <CardTitle>Recipe Matrix</CardTitle>
           <CardDescription>Use this table as the clean reference point for kitchen production, POS mapping and theoretical cost integrity.</CardDescription>
@@ -387,20 +390,22 @@ function RecipesPageContent() {
                           metaClassName="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 text-xs text-muted-foreground"
                         />
                       </TableCell>
-                      <TableCell>
-                        <AdminTableCellStack
-                          title={
-                            <Badge variant={recipe.isActive ? "default" : "outline"}>
-                              {recipe.isActive ? "Active" : "Inactive"}
-                            </Badge>
-                          }
-                          description={
-                            recipe.posItemCount > 0
-                              ? `${recipe.posItemCount} live POS mapping${recipe.posItemCount === 1 ? "" : "s"}`
-                              : "No POS mappings yet"
-                          }
-                          titleClassName="w-fit"
-                        />
+                      <TableCell
+                        onClick={(e) => e.stopPropagation()}
+                        onKeyDown={(e) => e.stopPropagation()}
+                      >
+                        <div className="flex items-center gap-2">
+                          <Switch
+                            size="sm"
+                            checked={recipe.isActive}
+                            disabled={togglingId === recipe.id}
+                            onCheckedChange={() => toggleActive(recipe)}
+                            aria-label={`${recipe.isActive ? "Deactivate" : "Activate"} ${recipe.name}`}
+                          />
+                          <span className="text-xs text-muted-foreground">
+                            {recipe.isActive ? "Active" : "Inactive"}
+                          </span>
+                        </div>
                       </TableCell>
                     </TableRow>
                   );

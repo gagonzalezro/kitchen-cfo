@@ -125,7 +125,7 @@ export function ReportSummary({
 
           <div
             className={cn(
-              "flex items-start gap-4 rounded-[1.5rem] border px-5 py-5 transition-[border-color,background-color,transform] duration-200 motion-safe:hover:-translate-y-px",
+              "flex items-start gap-4 rounded-xl border px-5 py-5 transition-[border-color,background-color,transform] duration-200 motion-safe:hover:-translate-y-px",
               config.bannerClass,
             )}
           >

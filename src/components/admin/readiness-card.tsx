@@ -6,10 +6,7 @@ import { Badge } from "@/components/ui/badge";
 import {
   Card,
   CardContent,
-  CardDescription,
   CardFooter,
-  CardHeader,
-  CardTitle,
 } from "@/components/ui/card";
 import { Separator } from "@/components/ui/separator";
 import { cn } from "@/lib/utils";
@@ -72,44 +69,44 @@ export function AdminReadinessCard({
   return (
     <Card
       className={cn(
-        "rounded-[1.65rem] border-border/45 bg-card/38 shadow-none backdrop-blur-sm transition-[border-color,background-color,transform] duration-200 motion-safe:animate-in motion-safe:fade-in-0 motion-safe:slide-in-from-bottom-1 motion-safe:duration-300",
+        "rounded-xl border-border/40 bg-card/35 shadow-none backdrop-blur-sm gap-0 py-0",
         className,
       )}
     >
-      <CardHeader className="gap-2.5 px-6 py-6 pb-0">
-        <CardTitle className="text-[1.08rem] font-semibold tracking-[-0.03em]">
+      <div className="px-5 pt-5">
+        <h3 className="text-base font-semibold tracking-[-0.02em]">
           {title}
-        </CardTitle>
-        <CardDescription className="text-sm leading-6">
+        </h3>
+        <p className="mt-1 text-sm leading-6 text-muted-foreground">
           {description}
-        </CardDescription>
-      </CardHeader>
+        </p>
+      </div>
 
-      <CardContent className="flex flex-col gap-6 px-5 py-5 sm:px-6 sm:py-6">
-        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-1">
+      <CardContent className="flex flex-col gap-5 px-5 py-5">
+        <div className="grid gap-2.5 sm:grid-cols-2 xl:grid-cols-1">
           {rows.map((row) => (
             <div
               key={row.label}
               className={cn(
-                "rounded-[1.35rem] px-4 py-4",
+                "rounded-lg px-3.5 py-3",
                 row.emphasis === "primary"
-                  ? "border border-border/55 bg-background/56 sm:col-span-2 xl:col-span-1"
+                  ? "border border-border/50 bg-background/50 sm:col-span-2 xl:col-span-1"
                   : row.emphasis === "secondary"
-                    ? "bg-background/24"
-                    : "bg-background/42",
+                    ? "bg-background/20"
+                    : "bg-background/36",
               )}
             >
-              <p className="text-[0.68rem] font-medium uppercase tracking-[0.18em] text-muted-foreground/82">
+              <p className="text-[0.62rem] font-medium uppercase tracking-[0.14em] text-muted-foreground/80">
                 {row.label}
               </p>
               <p
                 className={cn(
-                  "mt-2 tracking-[-0.055em]",
+                  "mt-1.5 tracking-[-0.03em]",
                   row.emphasis === "primary"
-                    ? "text-[2.35rem] font-semibold text-foreground"
+                    ? "text-2xl font-semibold text-foreground"
                     : row.emphasis === "secondary"
-                      ? "text-[1.35rem] font-medium text-muted-foreground"
-                      : "text-[1.95rem] font-semibold",
+                      ? "text-base font-medium text-muted-foreground"
+                      : "text-xl font-semibold",
                   row.valueClassName,
                 )}
               >
@@ -119,9 +116,9 @@ export function AdminReadinessCard({
           ))}
         </div>
 
-        <Separator className="bg-border/55" />
+        <Separator className="bg-border/50" />
 
-        <div className="flex flex-col gap-1.5">
+        <div className="flex flex-col gap-1">
           {checks.map((check) => {
             const meta = CHECK_STATUS_META[check.status];
             const Icon = meta.icon;
@@ -129,24 +126,24 @@ export function AdminReadinessCard({
             return (
               <div
                 key={check.label}
-                className="flex items-start gap-3 rounded-[1.25rem] px-4 py-3.5 transition-[background-color,transform] duration-200 motion-safe:hover:-translate-y-px hover:bg-background/28"
+                className="flex items-start gap-2.5 rounded-lg px-3 py-2.5"
               >
-                <div className="mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-full bg-background/44">
-                  <Icon className="size-4 text-muted-foreground" />
+                <div className="mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-full bg-background/40">
+                  <Icon className="size-3.5 text-muted-foreground" />
                 </div>
-                <div className="flex min-w-0 flex-1 flex-col gap-1.5">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <p className="text-sm font-medium tracking-[-0.01em] text-foreground">
+                <div className="flex min-w-0 flex-1 flex-col gap-1">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <p className="text-[0.8125rem] font-medium text-foreground">
                       {check.label}
                     </p>
                     <Badge
                       variant={meta.badgeVariant}
-                      className="h-auto min-h-5 px-2 py-0.5 text-[0.65rem]"
+                      className="h-auto min-h-4 px-1.5 py-0 text-[0.6rem]"
                     >
                       {meta.label}
                     </Badge>
                   </div>
-                  <p className="text-sm leading-6 text-muted-foreground">
+                  <p className="text-xs leading-5 text-muted-foreground">
                     {check.detail}
                   </p>
                 </div>
@@ -157,7 +154,7 @@ export function AdminReadinessCard({
       </CardContent>
 
       {action ? (
-        <CardFooter className="px-6 pb-6 pt-0">{action}</CardFooter>
+        <CardFooter className="px-5 pb-5 pt-0">{action}</CardFooter>
       ) : null}
     </Card>
   );

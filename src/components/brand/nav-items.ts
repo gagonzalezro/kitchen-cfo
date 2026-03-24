@@ -5,6 +5,7 @@ export type AppNavItem = {
 };
 
 export const APP_NAV_ITEMS: AppNavItem[] = [
+  { href: "/admin", label: "Dashboard" },
   { href: "/admin/ingredients", label: "Ingredients", matchPrefixes: ["/admin/ingredients"] },
   { href: "/admin/recipes", label: "Recipes" },
   { href: "/admin/sales", label: "Sales" },

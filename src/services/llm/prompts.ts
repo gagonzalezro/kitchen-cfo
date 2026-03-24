@@ -27,7 +27,7 @@ ABSOLUTE RULES:
 8. Never use emojis. Never say "I".
 `;
 
-export const OWNER_USER_PROMPT = (json: string, priorJson?: string) => {
+export const OWNER_USER_PROMPT = (json: string, priorJson?: string, priorWeeksJson?: string) => {
   let prompt = `Generate the weekly Owner Report based strictly on this data.
 Do not add any information not present in the JSON.
 
@@ -39,6 +39,13 @@ ${json}`;
 
 PRIOR WEEK (for trend comparison only — do not report on the prior week directly):
 ${priorJson}`;
+  }
+
+  if (priorWeeksJson) {
+    prompt += `
+
+OLDER WEEKS (summary only — use for multi-week trend detection):
+${priorWeeksJson}`;
   }
 
   return prompt;
@@ -67,7 +74,7 @@ ABSOLUTE RULES:
 8. No emojis. Address as "the kitchen" or "the team".
 `;
 
-export const CHEF_USER_PROMPT = (json: string, priorJson?: string) => {
+export const CHEF_USER_PROMPT = (json: string, priorJson?: string, priorWeeksJson?: string) => {
   let prompt = `Generate the weekly Chef Briefing based strictly on this data.
 Remember: collaborative tone, no blame, focus on opportunities.
 
@@ -79,6 +86,13 @@ ${json}`;
 
 PRIOR WEEK (for trend comparison only):
 ${priorJson}`;
+  }
+
+  if (priorWeeksJson) {
+    prompt += `
+
+OLDER WEEKS (summary only — use for multi-week trend detection):
+${priorWeeksJson}`;
   }
 
   return prompt;

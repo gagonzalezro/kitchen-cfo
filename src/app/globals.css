@@ -203,20 +203,20 @@
 @layer components {
   /* Card surface for report detail page sections */
   .report-card {
-    border-radius: 1.6rem;
-    border: 1px solid rgb(30 41 59 / 0.55);
-    background-color: color-mix(in srgb, var(--card) 42%, transparent);
+    border-radius: 0.75rem;
+    border: 1px solid rgb(30 41 59 / 0.45);
+    background-color: color-mix(in srgb, var(--card) 40%, transparent);
     box-shadow: none;
     backdrop-filter: blur(12px);
   }
 
   /* Typography scale — centralized hierarchy */
   .page-title {
-    @apply text-[clamp(2rem,3vw,3.35rem)] font-semibold tracking-[-0.055em] text-foreground;
+    @apply text-xl font-semibold tracking-[-0.02em] text-foreground;
   }
 
   .body-muted {
-    @apply text-base leading-8 text-muted-foreground;
+    @apply text-sm leading-6 text-muted-foreground;
   }
 
   /* Eyebrow label — small caps section identifier */
@@ -226,20 +226,20 @@
 
   /* Muted inner card / form section container */
   .shell-card-muted {
-    @apply rounded-[1.55rem] border border-border/45 bg-card/52 backdrop-blur-sm;
+    @apply rounded-xl border border-border/40 bg-card/45 backdrop-blur-sm;
   }
 
   /* Metric tile text components */
   .metric-label {
-    @apply text-[0.68rem] font-medium uppercase tracking-[0.16em] text-muted-foreground/82;
+    @apply text-[0.62rem] font-medium uppercase tracking-[0.14em] text-muted-foreground/80;
   }
 
   .metric-value {
-    @apply mt-1.5 text-[1.9rem] font-semibold tracking-[-0.055em] text-foreground;
+    @apply mt-1 text-xl font-semibold tracking-[-0.03em] text-foreground;
   }
 
   .metric-meta {
-    @apply text-[0.8rem] leading-5 text-muted-foreground;
+    @apply text-xs leading-5 text-muted-foreground;
   }
 
   /* Metric strip — stat grid in page headers */
@@ -248,19 +248,19 @@
   }
 
   .metric-tile {
-    @apply rounded-[1.45rem] border border-border/45 bg-card/56 px-5 py-4 backdrop-blur-sm;
+    @apply rounded-xl border border-border/40 bg-card/50 px-4 py-3.5 backdrop-blur-sm;
   }
 
   .metric-tile-primary {
-    @apply border-border/60 bg-card/74;
+    @apply border-border/55 bg-card/65;
   }
 
   .metric-tile-secondary {
-    @apply border-border/30 bg-card/28;
+    @apply border-border/30 bg-card/25;
   }
 
   .table-shell-muted {
-    @apply overflow-hidden rounded-[1.55rem] border border-border/45 bg-card/24 backdrop-blur-sm;
+    @apply overflow-hidden rounded-xl border border-border/40 bg-card/22 backdrop-blur-sm;
   }
 
   /* Profit bar — used in report insight cards for price movement / waste visualization */
