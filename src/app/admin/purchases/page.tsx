@@ -13,6 +13,7 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import {
   ArrowUpRight,
   AlertCircle,
+  Camera,
   ChevronsUpDown,
   CheckCircle2,
   Eye,
@@ -24,6 +25,7 @@ import {
   Trash2,
   UploadCloud,
 } from "lucide-react";
+import Link from "next/link";
 import { useSession } from "@/lib/auth-client";
 import { formatAud, formatDateLabel } from "@/lib/format";
 import { AdminEmptyState } from "@/components/admin/empty-state";
@@ -1111,6 +1113,18 @@ function PurchasesPageContent() {
           },
         ]}
       />
+
+      {/* Quick action: Scan invoice photo */}
+      <div className="flex items-center gap-3 rounded-xl border border-border/70 bg-secondary/50 px-5 py-3">
+        <Camera className="size-5 text-primary" />
+        <div className="flex-1">
+          <p className="text-sm font-medium">Got a paper invoice?</p>
+          <p className="text-xs text-muted-foreground">Take a photo and let Claude Vision extract it automatically.</p>
+        </div>
+        <Button variant="outline" size="sm" asChild>
+          <Link href="/admin/purchases/scan">Scan Invoice</Link>
+        </Button>
+      </div>
 
       <div className="grid gap-8 xl:grid-cols-[minmax(0,1.18fr)_minmax(20rem,0.82fr)]">
         <Card className="gap-0 py-0 rounded-xl border-border/45 bg-card/40 shadow-none backdrop-blur-sm">

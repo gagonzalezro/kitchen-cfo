@@ -4,6 +4,7 @@ import { AdminCommandPalette } from "@/components/admin/app-command-palette";
 import { AppTopNav } from "@/components/brand/app-top-nav";
 import { APP_NAV_ITEMS } from "@/components/brand/nav-items";
 import { PaletteSelector } from "@/components/brand/palette-selector";
+import { RestaurantSwitcher } from "@/components/brand/restaurant-switcher";
 import { LogoutButton } from "@/components/admin/logout-button";
 import { Toaster } from "@/components/ui/sonner";
 
@@ -18,6 +19,7 @@ export default function AdminLayout({
         navItems={APP_NAV_ITEMS}
         utilityAction={
           <div className="flex items-center gap-2">
+            <RestaurantSwitcher />
             <PaletteSelector />
             <AdminCommandPalette navItems={APP_NAV_ITEMS} />
           </div>

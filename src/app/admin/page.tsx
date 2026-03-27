@@ -15,6 +15,7 @@ import { formatAud, formatPct, formatDateLabel } from "@/lib/format";
 import { AdminPageHeader } from "@/components/admin/page-header";
 import { AdminRailNote } from "@/components/admin/rail-note";
 import { AdminSummaryCard } from "@/components/admin/summary-card";
+import { FcTrendChart, RevenueVarianceChart, type TrendDataPoint } from "@/components/admin/dashboard-charts";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import {
@@ -71,6 +72,19 @@ export default function DashboardPage() {
 
   // Multi-week trend data (most recent 8 weeks)
   const trendWeeks = useMemo(() => sorted.slice(0, 8).reverse(), [sorted]);
+
+  // Chart-ready data points
+  const chartData: TrendDataPoint[] = useMemo(
+    () => trendWeeks.map((w) => ({
+      weekLabel: formatDateLabel(w.weekStart),
+      fcPct: w.foodCostRealPct,
+      revenue: w.salesTotal,
+      variance: Math.abs(w.varianceAud),
+      savings: Number(w.savingsEstimated),
+      id: w.id,
+    })),
+    [trendWeeks],
+  );
 
   const totalSavings = useMemo(
     () => reports.reduce((sum, r) => sum + Number(r.savingsEstimated), 0),
@@ -146,79 +160,19 @@ export default function DashboardPage() {
         </Card>
       ) : (
         <div className="grid gap-8 xl:grid-cols-[minmax(0,1.18fr)_minmax(20rem,0.82fr)]">
-          {/* Main: Multi-week trend */}
+          {/* Main: Multi-week trend charts */}
           <div className="flex flex-col gap-6">
-            {/* FC% Trend */}
-            <Card className="gap-0 py-0 rounded-xl border-border/45 bg-card/40 shadow-none backdrop-blur-sm">
-              <CardHeader className="gap-3 px-6 py-6">
-                <p className="eyebrow">Food Cost Trajectory</p>
-                <CardTitle className="text-lg">Weekly FC% Trend</CardTitle>
-                <CardDescription className="text-sm leading-6">
-                  Real food cost percentage across the last {trendWeeks.length} reporting weeks.
-                </CardDescription>
-              </CardHeader>
-              <CardContent className="px-6 pb-6 pt-0">
-                <div className="flex flex-col gap-3">
-                  {trendWeeks.map((week) => {
-                    const maxFc = Math.max(...trendWeeks.map((w) => w.foodCostRealPct), 1);
-                    const pct = (week.foodCostRealPct / maxFc) * 100;
-                    const isLatest = week.id === latest?.id;
-                    return (
-                      <Link
-                        key={week.id}
-                        href={`/reports/${week.id}`}
-                        className="group flex items-center gap-3"
-                      >
-                        <span className="w-20 shrink-0 text-right text-xs tabular-nums text-muted-foreground">
-                          {formatDateLabel(week.weekStart)}
-                        </span>
-                        <div className="relative flex h-7 flex-1 items-center">
-                          <div
-                            className={`h-full rounded-md transition-all group-hover:opacity-80 ${
-                              week.foodCostRealPct > 35
-                                ? "bg-red-500/70"
-                                : week.foodCostRealPct > 30
-                                  ? "bg-amber-500/60"
-                                  : "bg-emerald-500/60"
-                            }`}
-                            style={{ width: `${Math.max(pct, 4)}%` }}
-                          />
-                          <span
-                            className={`absolute right-2 text-xs font-medium tabular-nums ${
-                              isLatest ? "text-foreground" : "text-muted-foreground"
-                            }`}
-                          >
-                            {formatPct(week.foodCostRealPct)}
-                          </span>
-                        </div>
-                        <Badge
-                          variant={
-                            week.dataConfidence === "HIGH"
-                              ? "default"
-                              : week.dataConfidence === "MEDIUM"
-                                ? "secondary"
-                                : "destructive"
-                          }
-                          className="w-16 justify-center text-[0.65rem]"
-                        >
-                          {week.dataConfidence}
-                        </Badge>
-                      </Link>
-                    );
-                  })}
-                </div>
-              </CardContent>
-            </Card>
+            <FcTrendChart data={chartData} targetPct={latest ? 29 : undefined} />
+            <RevenueVarianceChart data={chartData} />
 
-            {/* Revenue + Variance Trend */}
+            {/* Revenue + Variance Table */}
             <Card className="gap-0 py-0 rounded-xl border-border/45 bg-card/40 shadow-none backdrop-blur-sm">
               <CardHeader className="gap-3 px-6 py-6">
-                <p className="eyebrow">Revenue & Variance</p>
+                <p className="eyebrow">Detail</p>
                 <CardTitle className="text-lg">Weekly Financial Summary</CardTitle>
               </CardHeader>
               <CardContent className="px-6 pb-6 pt-0">
                 <div className="grid gap-px overflow-hidden rounded-lg border border-border/40">
-                  {/* Header */}
                   <div className="grid grid-cols-5 gap-px bg-muted/30 px-4 py-2.5 text-xs font-medium text-muted-foreground">
                     <span>Week</span>
                     <span className="text-right">Revenue</span>

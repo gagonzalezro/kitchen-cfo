@@ -48,4 +48,16 @@ export const RULES = {
 
   // Degraded mode (recipe coverage < ABORT threshold)
   DCI_SCORE_CAP_DEGRADED: 40,             // max DCI score when running without recipe baseline
+
+  // Engine mode selection thresholds
+  MODE_RECIPE_COVERAGE_FULL: 80,     // >= 80% → FULL_VARIANCE
+  MODE_RECIPE_COVERAGE_LIGHT: 40,    // >= 40% → RECIPE_LIGHT, < 40% → INGREDIENT_INTELLIGENCE
+
+  // Price variance detector
+  PRICE_VARIANCE_THRESHOLD_PCT: 5,   // flag if price moved > 5%
+  PRICE_VARIANCE_MIN_PURCHASE_LINES: 1, // need at least 1 previous purchase to compare
+
+  // Purchase anomaly detector
+  PURCHASE_ANOMALY_THRESHOLD_PCT: 30, // flag if qty > 30% above baseline
+  PURCHASE_ANOMALY_MIN_WEEKS: 2,      // need 2+ prior weeks to build baseline
 } as const;

@@ -1,0 +1,85 @@
+// src/app/api/restaurant/route.ts
+// GET + PUT /api/restaurant — Read/update current tenant's restaurant settings
+
+import { NextRequest, NextResponse } from "next/server";
+import { prisma } from "@/lib/db";
+import { requireTenantRestaurantId, handleTenantError } from "@/lib/tenant";
+import { z } from "zod";
+import { createRouteLogger } from "@/lib/logger";
+
+const UpdateSchema = z.object({
+  name: z.string().min(1).max(100).optional(),
+  concept: z.string().max(200).optional().nullable(),
+  ownerEmail: z.string().email().optional().nullable(),
+  chefEmail: z.string().email().optional().nullable(),
+  foodCostTargetPct: z.number().min(1).max(99).optional(),
+});
+
+export async function GET() {
+  const log = createRouteLogger("/api/restaurant");
+  log.info("start");
+  try {
+    const { restaurantId } = await requireTenantRestaurantId();
+    const restaurant = await prisma.restaurant.findUniqueOrThrow({
+      where: { id: restaurantId },
+      select: {
+        id: true,
+        name: true,
+        concept: true,
+        ownerEmail: true,
+        chefEmail: true,
+        foodCostTargetPct: true,
+      },
+    });
+
+    log.done();
+    return NextResponse.json({
+      ...restaurant,
+      foodCostTargetPct: Number(restaurant.foodCostTargetPct),
+    });
+  } catch (error) {
+    log.error("failed", error);
+    try { return handleTenantError(error); }
+    catch { return NextResponse.json({ error: "Internal server error" }, { status: 500 }); }
+  }
+}
+
+export async function PUT(request: NextRequest) {
+  const log = createRouteLogger("/api/restaurant", request);
+  log.info("start");
+  try {
+    const { restaurantId } = await requireTenantRestaurantId();
+    const body = await request.json();
+    const parsed = UpdateSchema.safeParse(body);
+
+    if (!parsed.success) {
+      return NextResponse.json(
+        { error: "Validation failed", details: parsed.error.flatten() },
+        { status: 400 }
+      );
+    }
+
+    const updated = await prisma.restaurant.update({
+      where: { id: restaurantId },
+      data: parsed.data,
+      select: {
+        id: true,
+        name: true,
+        concept: true,
+        ownerEmail: true,
+        chefEmail: true,
+        foodCostTargetPct: true,
+      },
+    });
+
+    log.done();
+    return NextResponse.json({
+      ...updated,
+      foodCostTargetPct: Number(updated.foodCostTargetPct),
+    });
+  } catch (error) {
+    log.error("failed", error);
+    try { return handleTenantError(error); }
+    catch { return NextResponse.json({ error: "Internal server error" }, { status: 500 }); }
+  }
+}

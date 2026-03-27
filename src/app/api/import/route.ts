@@ -27,12 +27,15 @@ import {
   detectImportType,
 } from "@/lib/parse-file";
 import { Unit } from "@prisma/client";
+import { createRouteLogger } from "@/lib/logger";
 
 type ImportType = "inventory" | "menuitems" | "subrecipes" | "suppliers" | "mmitem" | "menuprofit";
 
 const VALID_TYPES = new Set<ImportType>(["inventory", "menuitems", "subrecipes", "suppliers", "mmitem", "menuprofit"]);
 
 export async function POST(request: NextRequest) {
+  const log = createRouteLogger("/api/import", request);
+  log.info("start");
   try {
     const { restaurantId } = await requireTenantRestaurantId();
 
@@ -80,6 +83,7 @@ export async function POST(request: NextRequest) {
             primaryRes = await importSubRecipes("paste.json", buffer, restaurantId);
             break;
           case "suppliers":
+            log.done({ detected: "suppliers", source: "paste" });
             return importSuppliers("paste.json", buffer, restaurantId);
           case "menuprofit":
             primaryRes = await importMenuProfit("paste.json", buffer, restaurantId);
@@ -99,6 +103,7 @@ export async function POST(request: NextRequest) {
             primaryRes.json() as Promise<Record<string, unknown>>,
             supRes.json() as Promise<Record<string, unknown>>,
           ]);
+          log.done({ source: "paste", withSuppliers: true });
           return NextResponse.json(
             {
               ...primaryData,
@@ -108,10 +113,12 @@ export async function POST(request: NextRequest) {
             { status: 201 }
           );
         } catch {
+          log.done({ source: "paste", withSuppliers: false });
           return primaryRes;
         }
       }
 
+      log.done({ source: "paste" });
       return primaryRes;
     }
 
@@ -132,12 +139,14 @@ export async function POST(request: NextRequest) {
       } catch {
         return NextResponse.json({ error: "Invalid JSON file" }, { status: 400 });
       }
+      log.done({ type: "mmitem", source: "file" });
       return importMarketManItem(raw, restaurantId);
     }
 
     // All other types support JSON/CSV/XLSX
     const buffer = await file!.arrayBuffer();
 
+    log.done({ type, source: "file" });
     switch (type as ImportType) {
       case "inventory":
         return importInventory(file!.name, buffer, restaurantId);
@@ -151,6 +160,7 @@ export async function POST(request: NextRequest) {
         return importMenuProfit(file!.name, buffer, restaurantId);
     }
   } catch (error) {
+    log.error("failed", error);
     return handleTenantError(error);
   }
 }

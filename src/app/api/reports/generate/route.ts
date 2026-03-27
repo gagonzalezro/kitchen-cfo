@@ -4,6 +4,7 @@
 
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
+import { createRouteLogger } from "@/lib/logger";
 import { requireTenantRestaurantId, handleTenantError } from "@/lib/tenant";
 import { GenerateReportSchema } from "@/domain/schemas/reports";
 import {
@@ -16,7 +17,9 @@ import { sendOwnerReport, sendChefReport } from "@/services/email/sendReport";
 import type { WeeklyMetricsJSON } from "@/domain/types";
 
 export async function POST(request: NextRequest) {
+  const log = createRouteLogger("/api/reports/generate", request);
   try {
+    log.info("start");
     // ── Step 1: Auth ──
     const { restaurantId } = await requireTenantRestaurantId();
 
@@ -86,6 +89,26 @@ export async function POST(request: NextRequest) {
     const priorMetrics = priorReports[0]?.metricsJson
       ? (priorReports[0].metricsJson as unknown as WeeklyMetricsJSON)
       : null;
+
+    // Build priorWeeksIngredientUsage from prior reports' ingredientBreakdown
+    // for recipe drift detection (needs 3+ weeks of per-ingredient expected vs actual)
+    const priorWeeksIngredientUsage: Map<string, { expectedQty: number; actualQty: number }>[] = [];
+    for (const pr of priorReports) {
+      const m = pr.metricsJson as unknown as WeeklyMetricsJSON;
+      if (m?.ingredientBreakdown) {
+        const weekMap = new Map<string, { expectedQty: number; actualQty: number }>();
+        for (const ib of m.ingredientBreakdown) {
+          weekMap.set(ib.ingredientId, {
+            expectedQty: ib.theoreticalConsumptionAP,
+            actualQty: ib.actualPurchasedAP,
+          });
+        }
+        priorWeeksIngredientUsage.push(weekMap);
+      }
+    }
+    if (priorWeeksIngredientUsage.length > 0) {
+      engineInput.priorWeeksIngredientUsage = priorWeeksIngredientUsage;
+    }
 
     // ── Step 5: Run Domain Engine (DETERMINISTIC, ZERO LLM) ──
     let metricsJson: WeeklyMetricsJSON;
@@ -200,6 +223,8 @@ export async function POST(request: NextRequest) {
       where: { id: report.id },
     });
 
+    log.done({ reportId: finalReport.id, status: finalReport.status, dci: metricsJson.dci, engineMode: metricsJson.engineMode });
+
     return NextResponse.json(
       {
         reportId: finalReport.id,
@@ -215,10 +240,10 @@ export async function POST(request: NextRequest) {
       { status: 201 }
     );
   } catch (error) {
+    log.error("failed", error);
     try {
       return handleTenantError(error);
     } catch {
-      console.error("Report generation failed:", error);
       return NextResponse.json(
         { error: "Internal server error during report generation" },
         { status: 500 }

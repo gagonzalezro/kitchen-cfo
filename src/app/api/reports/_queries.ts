@@ -183,7 +183,7 @@ export async function fetchReportData(
     currentPriceAP: Number(i.currentPriceAP),
   }));
 
-  // ─── Previous report for trend ───
+  // ─── Previous report for trend + Chef Control Loop ───
   let previousReportData: EngineInput["previousReport"] = null;
   if (previousReport?.metricsJson) {
     const prev = previousReport.metricsJson as Record<string, unknown>;
@@ -191,8 +191,77 @@ export async function fetchReportData(
       foodCostRealPct: (prev.foodCostRealPct as number) ?? 0,
       varianceAud: (prev.varianceAud as number) ?? 0,
       salesTotal: (prev.salesTotal as number) ?? 0,
+      suggestedChefActions: (prev.suggestedChefActions as string[]) ?? [],
     };
   }
+
+  // ─── Previous purchase data for detectors ───
+  // Previous week: 7 days before weekStart
+  const prevWeekEnd = new Date(startDate);
+  prevWeekEnd.setDate(prevWeekEnd.getDate() - 1);
+  const prevWeekStart = new Date(prevWeekEnd);
+  prevWeekStart.setDate(prevWeekStart.getDate() - 6);
+
+  // Prior weeks: up to 3 more weeks before that (for anomaly baseline)
+  const priorWeeksRanges: { start: Date; end: Date }[] = [];
+  let rangeEnd = new Date(prevWeekStart);
+  rangeEnd.setDate(rangeEnd.getDate() - 1);
+  for (let i = 0; i < 3; i++) {
+    const rangeStart = new Date(rangeEnd);
+    rangeStart.setDate(rangeStart.getDate() - 6);
+    priorWeeksRanges.push({ start: rangeStart, end: rangeEnd });
+    rangeEnd = new Date(rangeStart);
+    rangeEnd.setDate(rangeEnd.getDate() - 1);
+  }
+
+  // Fetch all historical purchase data in one query (efficient)
+  const oldestDate = priorWeeksRanges.length > 0
+    ? priorWeeksRanges[priorWeeksRanges.length - 1].start
+    : prevWeekStart;
+
+  const historicalPurchaseBatches = await prisma.purchaseBatch.findMany({
+    where: {
+      restaurantId,
+      invoiceDate: { gte: oldestDate, lte: prevWeekEnd },
+    },
+    include: { lines: true },
+    orderBy: { invoiceDate: "desc" },
+  });
+
+  // Split into previous week + prior weeks
+  const previousPurchaseLines: PurchaseLineData[] = [];
+  const priorWeeksPurchaseLines: PurchaseLineData[][] = priorWeeksRanges.map(() => []);
+
+  for (const batch of historicalPurchaseBatches) {
+    const batchDate = batch.invoiceDate;
+    const line: PurchaseLineData[] = batch.lines.map((l) => ({
+      ingredientId: l.ingredientId,
+      baseQuantity: Number(l.baseQuantity ?? l.quantityAP),
+      baseUnitCost: l.baseUnitCost != null
+        ? Number(l.baseUnitCost)
+        : Number(l.quantityAP) > 0
+          ? new Decimal(l.totalCost.toString())
+              .div(new Decimal(l.quantityAP.toString()))
+              .toDecimalPlaces(6)
+              .toNumber()
+          : 0,
+      totalCost: Number(l.totalCost),
+    }));
+
+    if (batchDate >= prevWeekStart && batchDate <= prevWeekEnd) {
+      previousPurchaseLines.push(...line);
+    } else {
+      for (let i = 0; i < priorWeeksRanges.length; i++) {
+        if (batchDate >= priorWeeksRanges[i].start && batchDate <= priorWeeksRanges[i].end) {
+          priorWeeksPurchaseLines[i].push(...line);
+          break;
+        }
+      }
+    }
+  }
+
+  // Filter out empty weeks from prior
+  const nonEmptyPriorWeeks = priorWeeksPurchaseLines.filter((w) => w.length > 0);
 
   return {
     restaurant: {
@@ -209,6 +278,8 @@ export async function fetchReportData(
     purchaseLines,
     ingredients,
     previousReport: previousReportData,
+    previousPurchaseLines: previousPurchaseLines.length > 0 ? previousPurchaseLines : undefined,
+    priorWeeksPurchaseLines: nonEmptyPriorWeeks.length > 0 ? nonEmptyPriorWeeks : undefined,
   };
 }
 

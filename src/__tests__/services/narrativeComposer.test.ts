@@ -38,6 +38,26 @@ const BASE_METRICS: WeeklyMetricsJSON = {
   dciSalesCoverage: 100,
   dciPurchaseCoverage: 100,
   recipeCoveragePct: 100,
+
+  engineMode: "FULL_VARIANCE",
+  confidence: {
+    foodCostTheoretical: "HIGH",
+    foodCostReal: "HIGH",
+    variance: "HIGH",
+    waste: "HIGH",
+    marginKillers: "HIGH",
+    recoverableMargin: "HIGH",
+    trend: "UNAVAILABLE",
+  },
+  estimatedLeakAud: null,
+  priceVarianceDetails: [],
+  purchaseAnomalies: [],
+  usageVarianceDetails: [],
+  recipeDriftFlags: [],
+  varianceBreakdown: null,
+  prepLossSignals: [],
+  narrativeNotes: [],
+
   topMarginDrops: [
     {
       ingredientName: "Chicken",

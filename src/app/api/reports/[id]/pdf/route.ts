@@ -1,0 +1,139 @@
+// src/app/api/reports/[id]/pdf/route.ts
+// GET /api/reports/[id]/pdf — Returns report as printable HTML page
+// The browser can then File → Print → Save as PDF.
+// No heavy PDF library needed — lean on browser's print engine.
+
+import { NextRequest, NextResponse } from "next/server";
+import { prisma } from "@/lib/db";
+import { requireTenantRestaurantId, handleTenantError } from "@/lib/tenant";
+import { createRouteLogger } from "@/lib/logger";
+import type { WeeklyMetricsJSON } from "@/domain/types";
+
+function aud(n: number): string {
+  return `$${Math.abs(n).toFixed(2)}`;
+}
+
+function pct(n: number): string {
+  return `${n.toFixed(1)}%`;
+}
+
+export async function GET(
+  request: NextRequest,
+  { params }: { params: Promise<{ id: string }> }
+) {
+  const log = createRouteLogger("/api/reports/[id]/pdf", request);
+  log.info("start");
+
+  try {
+    const { restaurantId } = await requireTenantRestaurantId();
+    const { id } = await params;
+
+    const report = await prisma.weeklyReport.findUnique({ where: { id } });
+    if (!report || report.restaurantId !== restaurantId) {
+      return NextResponse.json({ error: "Report not found" }, { status: 404 });
+    }
+
+    const m = report.metricsJson as unknown as WeeklyMetricsJSON;
+
+    const html = `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>ProfitLens Report — ${m.restaurant} — ${m.weekEnd}</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; color: #1a1a1a; padding: 40px; max-width: 800px; margin: 0 auto; font-size: 13px; line-height: 1.6; }
+    h1 { font-size: 20px; margin-bottom: 4px; }
+    h2 { font-size: 15px; margin-top: 24px; margin-bottom: 8px; border-bottom: 1px solid #e5e5e5; padding-bottom: 4px; }
+    h3 { font-size: 13px; margin-top: 12px; margin-bottom: 4px; }
+    .meta { color: #666; font-size: 12px; margin-bottom: 16px; }
+    .kpi-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin: 12px 0; }
+    .kpi { border: 1px solid #e5e5e5; border-radius: 8px; padding: 12px; }
+    .kpi-label { font-size: 10px; text-transform: uppercase; color: #666; letter-spacing: 0.5px; }
+    .kpi-value { font-size: 18px; font-weight: 700; margin-top: 2px; }
+    .kpi-desc { font-size: 10px; color: #888; margin-top: 2px; }
+    table { width: 100%; border-collapse: collapse; margin: 8px 0; font-size: 12px; }
+    th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid #eee; }
+    th { font-weight: 600; color: #666; font-size: 10px; text-transform: uppercase; }
+    .narrative { background: #f8f8f8; border-radius: 8px; padding: 16px; margin: 8px 0; white-space: pre-line; }
+    .badge { display: inline-block; font-size: 10px; font-weight: 600; padding: 2px 8px; border-radius: 4px; }
+    .badge-high { background: #dcfce7; color: #166534; }
+    .badge-medium { background: #fef3c7; color: #92400e; }
+    .badge-low { background: #fee2e2; color: #991b1b; }
+    @media print { body { padding: 20px; } .no-print { display: none; } }
+    .print-btn { position: fixed; top: 20px; right: 20px; background: #000; color: #fff; border: none; padding: 10px 20px; border-radius: 8px; cursor: pointer; font-size: 13px; }
+  </style>
+</head>
+<body>
+  <button class="print-btn no-print" onclick="window.print()">Print / Save PDF</button>
+
+  <h1>${m.restaurant} — Weekly Report</h1>
+  <p class="meta">Week ${m.weekStart} to ${m.weekEnd} · Generated ${new Date(m.generatedAt).toLocaleDateString()} · DCI <span class="badge badge-${m.dci.toLowerCase()}">${m.dciScore}% ${m.dci}</span> · Engine: ${m.engineMode?.replace(/_/g, " ") ?? "FULL VARIANCE"}</p>
+
+  <div class="kpi-grid">
+    <div class="kpi">
+      <div class="kpi-label">Revenue</div>
+      <div class="kpi-value">${aud(m.salesTotal)}</div>
+      <div class="kpi-desc">${m.salesDaysCount} sales days</div>
+    </div>
+    <div class="kpi">
+      <div class="kpi-label">Food Cost</div>
+      <div class="kpi-value">${pct(m.foodCostRealPct)}</div>
+      <div class="kpi-desc">Target ${pct(m.foodCostTargetPct)}</div>
+    </div>
+    <div class="kpi">
+      <div class="kpi-label">Variance</div>
+      <div class="kpi-value">${aud(m.varianceAud)}</div>
+      <div class="kpi-desc">${m.varianceDirection}</div>
+    </div>
+    <div class="kpi">
+      <div class="kpi-label">Recoverable</div>
+      <div class="kpi-value">${aud(m.potentialSavingsAud)}</div>
+      <div class="kpi-desc">Potential savings</div>
+    </div>
+  </div>
+
+  ${m.topMarginDrops.length > 0 ? `
+  <h2>Top Margin Pressure</h2>
+  <table>
+    <tr><th>Ingredient</th><th>Price Change</th><th>Weekly Impact</th></tr>
+    ${m.topMarginDrops.slice(0, 5).map((d) => `
+    <tr><td>${d.ingredientName}</td><td>${pct(d.priceChangePct)}</td><td>${aud(d.weeklyImpactAud)}</td></tr>
+    `).join("")}
+  </table>` : ""}
+
+  ${m.priceVarianceDetails?.length > 0 ? `
+  <h2>Supplier Price Changes</h2>
+  <table>
+    <tr><th>Ingredient</th><th>Previous</th><th>Current</th><th>Change</th><th>Impact</th></tr>
+    ${m.priceVarianceDetails.slice(0, 6).map((pv) => `
+    <tr><td>${pv.ingredientName}</td><td>${aud(pv.expectedPrice)}</td><td>${aud(pv.actualPrice)}</td><td>${pv.priceDeltaPct > 0 ? "+" : ""}${pct(pv.priceDeltaPct)}</td><td>${aud(pv.impactAud)}</td></tr>
+    `).join("")}
+  </table>` : ""}
+
+  ${m.suggestedChefActions.length > 0 ? `
+  <h2>Recommended Actions</h2>
+  <ol>${m.suggestedChefActions.map((a) => `<li>${a}</li>`).join("")}</ol>` : ""}
+
+  ${report.narrativeOwner ? `
+  <h2>Owner Brief</h2>
+  <div class="narrative">${report.narrativeOwner}</div>` : ""}
+
+  ${report.narrativeChef ? `
+  <h2>Chef Brief</h2>
+  <div class="narrative">${report.narrativeChef}</div>` : ""}
+
+  <p class="meta" style="margin-top:24px">ProfitLens · ${m.restaurant} · Confidential</p>
+</body>
+</html>`;
+
+    log.done();
+    return new NextResponse(html, {
+      headers: { "Content-Type": "text/html; charset=utf-8" },
+    });
+  } catch (error) {
+    log.error("failed", error);
+    try { return handleTenantError(error); }
+    catch { return NextResponse.json({ error: "Internal server error" }, { status: 500 }); }
+  }
+}

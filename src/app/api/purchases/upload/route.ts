@@ -25,8 +25,11 @@ import {
   type MatchMethod,
 } from "@/domain/purchases/matcher";
 import { Decimal } from "decimal.js";
+import { createRouteLogger } from "@/lib/logger";
 
 export async function POST(request: NextRequest) {
+  const log = createRouteLogger("/api/purchases/upload", request);
+  log.info("start");
   try {
     const { restaurantId } = await requireTenantRestaurantId();
 
@@ -408,6 +411,8 @@ export async function POST(request: NextRequest) {
       secondBestScore: ml.secondBestScore,
     }));
 
+    log.done({ linesCreated: matchedLines.length, linesSkipped: unmatchedItems.length, totalCost });
+
     return NextResponse.json(
       {
         batchId: batch.id,
@@ -424,6 +429,7 @@ export async function POST(request: NextRequest) {
       { status: 201 },
     );
   } catch (error) {
+    log.error("failed", error);
     return handleTenantError(error);
   }
 }

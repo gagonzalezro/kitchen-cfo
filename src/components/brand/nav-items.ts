@@ -13,4 +13,6 @@ export const APP_NAV_ITEMS: AppNavItem[] = [
   { href: "/admin/reports", label: "Reports", matchPrefixes: ["/admin/reports", "/reports", "/chef"] },
   { href: "/admin/import", label: "Import" },
   { href: "/admin/suppliers", label: "Suppliers" },
+  { href: "/admin/settings", label: "Settings" },
+  { href: "/admin/onboarding", label: "Get Started" },
 ];

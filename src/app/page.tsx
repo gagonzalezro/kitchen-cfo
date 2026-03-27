@@ -17,7 +17,6 @@ export default async function Home({ searchParams }: HomePageProps) {
     return <AuthCallbackHandler />;
   }
 
-  // Redirect to admin — middleware handles auth check and bounces
-  // unauthenticated users to /auth/sign-in
-  redirect("/admin/ingredients");
+  // Redirect to admin dashboard — middleware handles auth check
+  redirect("/admin");
 }

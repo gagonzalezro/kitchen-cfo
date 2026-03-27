@@ -43,6 +43,19 @@ function fcLabel(metrics: WeeklyMetricsJSON): string {
   return "";
 }
 
+/** Mode-aware language prefix for hedging */
+function modeLanguage(metrics: WeeklyMetricsJSON): { verb: string; qualifier: string } {
+  switch (metrics.engineMode) {
+    case "INGREDIENT_INTELLIGENCE":
+      return { verb: "signals suggest", qualifier: "estimated" };
+    case "RECIPE_LIGHT":
+      return { verb: "indicates", qualifier: "preliminary" };
+    case "FULL_VARIANCE":
+    default:
+      return { verb: "is", qualifier: "" };
+  }
+}
+
 /** Typed action text by insight type — avoids generic "negotiate terms" for everything */
 function actionForInsight(i: Insight, metrics: WeeklyMetricsJSON): string {
   switch (i.type) {
@@ -137,23 +150,65 @@ export function generateOwnerNarrative(
     );
   }
 
-  // ── Opening: financial result ─────────────────────────────────────
-  const varianceDesc =
-    metrics.varianceDirection === "OVER"
-      ? `${aud(metrics.varianceAud)} above theoretical`
-      : metrics.varianceDirection === "UNDER"
-        ? `${aud(Math.abs(metrics.varianceAud))} below theoretical`
-        : "on theoretical target";
-
+  // ── Opening: financial result (mode-aware) ───────────────────────
+  const lang = modeLanguage(metrics);
   const fc = fcLabel(metrics);
-  parts.push(
-    `Week ending ${metrics.weekEnd}: revenue ${aud(metrics.salesTotal)}, real food cost ${pct(metrics.foodCostRealPct)} vs theoretical ${pct(metrics.foodCostTheoreticalPct)}${fc} — ${varianceDesc}.`
-  );
+
+  if (metrics.engineMode === "INGREDIENT_INTELLIGENCE") {
+    // No theoretical baseline — focus on purchase pressure
+    parts.push(
+      `Week ending ${metrics.weekEnd}: revenue ${aud(metrics.salesTotal)}, purchase spend ${aud(metrics.foodCostRealAud)} (${pct(metrics.foodCostRealPct)} of sales)${fc}. No recipes loaded — operating in purchase analysis mode.`
+    );
+    if (metrics.estimatedLeakAud != null && metrics.estimatedLeakAud > 0) {
+      parts.push(
+        `Estimated leak: ${lang.qualifier} ${aud(metrics.estimatedLeakAud)} above the ${pct(metrics.foodCostTargetPct)} target. This is a directional signal, not a precise variance.`
+      );
+    }
+  } else {
+    const varianceDesc =
+      metrics.varianceDirection === "OVER"
+        ? `${aud(metrics.varianceAud)} above theoretical`
+        : metrics.varianceDirection === "UNDER"
+          ? `${aud(Math.abs(metrics.varianceAud))} below theoretical`
+          : "on theoretical target";
+
+    const qualifier = lang.qualifier ? ` (${lang.qualifier})` : "";
+    parts.push(
+      `Week ending ${metrics.weekEnd}: revenue ${aud(metrics.salesTotal)}, real food cost ${pct(metrics.foodCostRealPct)} vs theoretical ${pct(metrics.foodCostTheoreticalPct)}${fc} — ${varianceDesc}${qualifier}.`
+    );
+  }
 
   // ── Trend context (if prior week available) ───────────────────────
   const trendSummary = composeTrendSummary(insights);
   if (trendSummary) {
     parts.push(trendSummary);
+  }
+
+  // ── Detector signals (price variance + purchase anomalies) ───────
+  if (metrics.priceVarianceDetails.length > 0) {
+    const pvLines = metrics.priceVarianceDetails.slice(0, 3).map((pv) =>
+      `${pv.ingredientName}: price ${pv.priceDeltaPct > 0 ? "up" : "down"} ${pct(Math.abs(pv.priceDeltaPct))} (${aud(Math.abs(pv.impactAud))} impact)`
+    );
+    parts.push("Supplier price changes: " + pvLines.join("; ") + ".");
+  }
+
+  if (metrics.purchaseAnomalies.length > 0) {
+    const paLines = metrics.purchaseAnomalies.slice(0, 2).map((pa) =>
+      `${pa.ingredientName}: ${pct(pa.deltaPct)} above baseline (${aud(pa.estimatedImpactAud)})`
+    );
+    parts.push("Purchase anomalies: " + paLines.join("; ") + ".");
+  }
+
+  // ── Action follow-up from prior week ───────────────────────────
+  if (metrics.actionFollowUp && metrics.actionFollowUp.length > 0) {
+    const improved = metrics.actionFollowUp.filter((f) => f.outcome === "improved");
+    const worsened = metrics.actionFollowUp.filter((f) => f.outcome === "worsened");
+    if (improved.length > 0) {
+      parts.push("Last week's actions: " + improved.map((f) => f.note).join(" "));
+    }
+    if (worsened.length > 0) {
+      parts.push("Needs attention: " + worsened.map((f) => f.note).join(" "));
+    }
   }
 
   // ── Core body: adapt based on what insights found ─────────────────
@@ -269,11 +324,18 @@ export function generateChefNarrative(
     parts.push(`Note: ${chefIngredientGaps.length} ingredient${chefIngredientGaps.length > 1 ? "s need" : " needs"} recipes added (${names}) — see admin for details.`);
   }
 
-  // ── Opening: acknowledge the team ─────────────────────────────────
+  // ── Opening: acknowledge the team (mode-aware) ───────────────────
   const chefFc = fcLabel(metrics);
-  parts.push(
-    `The kitchen put out ${aud(metrics.salesTotal)} this week with food cost at ${pct(metrics.foodCostRealPct)}${chefFc}. Here's what stands out.`
-  );
+
+  if (metrics.engineMode === "INGREDIENT_INTELLIGENCE") {
+    parts.push(
+      `The kitchen put out ${aud(metrics.salesTotal)} this week. Purchase spend was ${aud(metrics.foodCostRealAud)} (${pct(metrics.foodCostRealPct)} of sales)${chefFc}. Recipes aren't loaded yet so these are purchase-level signals only.`
+    );
+  } else {
+    parts.push(
+      `The kitchen put out ${aud(metrics.salesTotal)} this week with food cost at ${pct(metrics.foodCostRealPct)}${chefFc}. Here's what stands out.`
+    );
+  }
 
   // ── Trend context (collaborative framing) ─────────────────────────
   const wowFC = byType(insights, "wow_fc_trend");
@@ -289,6 +351,25 @@ export function generateChefNarrative(
       trendLines.push(`${d.ingredientName} pricing shifted — ${d.explanation.split(",")[0]}`);
     }
     parts.push("Trend context: " + trendLines.join(". ") + ".");
+  }
+
+  // ── Detector signals for chef (price + anomalies) ────────────────
+  if (metrics.priceVarianceDetails.length > 0) {
+    const pvLines = metrics.priceVarianceDetails
+      .filter((pv) => pv.priceDeltaPct > 0)
+      .slice(0, 2)
+      .map((pv) => `${pv.ingredientName} price moved up ${pct(Math.abs(pv.priceDeltaPct))}`);
+    if (pvLines.length > 0) {
+      parts.push("Supplier pricing changes: " + pvLines.join("; ") + " — adjust ordering quantities accordingly.");
+    }
+  }
+
+  // ── Action follow-up for chef ──────────────────────────────────
+  if (metrics.actionFollowUp && metrics.actionFollowUp.length > 0) {
+    const improved = metrics.actionFollowUp.filter((f) => f.outcome === "improved");
+    if (improved.length > 0) {
+      parts.push("Progress from last week: " + improved.map((f) => `${f.ingredientName} — improved, good work.`).join(" "));
+    }
   }
 
   // ── Opportunities: adapt based on findings ────────────────────────

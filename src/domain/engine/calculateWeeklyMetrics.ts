@@ -7,14 +7,24 @@
 import { Decimal } from "decimal.js";
 import type {
   WeeklyMetricsJSON,
+  EngineMode,
   MarginDropAlert,
   WasteAlert,
   WinMetric,
   IngredientMetric,
+  ActionFollowUp,
+  VarianceBreakdown,
 } from "@/domain/types";
 import { RULES } from "@/domain/config/rules";
 import { validateRecipeCoverage } from "@/domain/prep/validateRecipeCoverage";
 import { computeRecoverableMargin } from "@/domain/finance/computeRecoverableMargin";
+import { selectEngineMode } from "@/domain/engine/selectEngineMode";
+import { computeDCI, buildConfidenceMap } from "@/domain/engine/computeDCI";
+import { detectPriceVariance } from "@/domain/engine/detectors/detectPriceVariance";
+import { detectPurchaseAnomalies } from "@/domain/engine/detectors/detectPurchaseAnomalies";
+import { detectUsageDrift } from "@/domain/engine/detectors/detectUsageDrift";
+import { detectRecipeDrift } from "@/domain/engine/detectors/detectRecipeDrift";
+import { detectPrepLoss } from "@/domain/engine/detectors/detectPrepLoss";
 
 // ─── Input Types (pre-queried from DB) ───
 
@@ -40,7 +50,24 @@ export interface EngineInput {
     foodCostRealPct: number;
     varianceAud: number;
     salesTotal: number;
+    suggestedChefActions?: string[];
   } | null;
+
+  /** Previous week's purchase lines — for price variance detection (D-MM-5) */
+  previousPurchaseLines?: PurchaseLineData[];
+
+  /**
+   * Prior weeks' purchase lines for anomaly baseline.
+   * Each entry is an array of PurchaseLineData for that week. Newest first.
+   */
+  priorWeeksPurchaseLines?: PurchaseLineData[][];
+
+  /**
+   * Prior weeks' per-ingredient expected vs actual for recipe drift detection.
+   * Each entry = one week (newest first). Map<ingredientId, { expected, actual }>.
+   * Only needed for RECIPE_LIGHT + FULL_VARIANCE modes.
+   */
+  priorWeeksIngredientUsage?: Map<string, { expectedQty: number; actualQty: number }>[];
 }
 
 export interface SalesLineData {
@@ -83,6 +110,31 @@ export class EngineGuardrailError extends Error {
   }
 }
 
+// ─── Helpers ───
+
+/** Aggregate purchase lines into Map<ingredientId, { qty, cost, name }> */
+function aggregatePurchases(
+  lines: PurchaseLineData[],
+  ingredientMap: Map<string, IngredientData>,
+): Map<string, { qty: Decimal; cost: Decimal; name: string }> {
+  const result = new Map<string, { qty: Decimal; cost: Decimal; name: string }>();
+  for (const pl of lines) {
+    const existing = result.get(pl.ingredientId);
+    const name = ingredientMap.get(pl.ingredientId)?.name ?? pl.ingredientId;
+    if (existing) {
+      existing.qty = existing.qty.plus(pl.baseQuantity);
+      existing.cost = existing.cost.plus(pl.totalCost);
+    } else {
+      result.set(pl.ingredientId, {
+        qty: new Decimal(pl.baseQuantity),
+        cost: new Decimal(pl.totalCost),
+        name,
+      });
+    }
+  }
+  return result;
+}
+
 // ─── Main Engine Function ───
 
 export function calculateWeeklyMetrics(input: EngineInput): WeeklyMetricsJSON {
@@ -112,7 +164,6 @@ export function calculateWeeklyMetrics(input: EngineInput): WeeklyMetricsJSON {
   const salesLineCount = salesLines.length;
 
   // ─── Recipe Coverage Validation (G2-G4) ───
-  // Compute mapped revenue (sales lines that have recipe ingredients)
   const mappedRevenue = salesLines.reduce((sum, sl) => {
     if (sl.recipeIngredients.length > 0) {
       return sum.plus(sl.revenue);
@@ -125,35 +176,54 @@ export function calculateWeeklyMetrics(input: EngineInput): WeeklyMetricsJSON {
     salesTotal.toNumber()
   );
 
-  // G2: Degraded mode if coverage < 30% (was: ABORT)
-  // Engine runs with zeroed theoretical values; DCI capped at DEGRADED threshold.
-  const degradedMode = coverageResult.status === "ABORT";
+  // ─── Engine Mode Selection (auto, D-MM-1) ───
+  const engineMode: EngineMode = selectEngineMode({
+    recipeCoveragePct: coverageResult.recipeCoveragePct,
+  });
+
+  // Degraded mode = INGREDIENT_INTELLIGENCE (no theoretical baseline)
+  const degradedMode = engineMode === "INGREDIENT_INTELLIGENCE";
+
+  // ─── Narrative Notes (guardrails for LLM/composer) ───
+  const narrativeNotes: string[] = [];
+  if (degradedMode) {
+    narrativeNotes.push("No recipes available — operating in anomaly detection mode");
+  } else if (engineMode === "RECIPE_LIGHT") {
+    narrativeNotes.push(`Recipe coverage ${coverageResult.recipeCoveragePct.toFixed(0)}% — variance estimates have moderate confidence`);
+  }
+  if (salesDaysCount < 7) {
+    narrativeNotes.push(`Sales data covers ${salesDaysCount}/7 days`);
+  }
 
   // ─── Theoretical Food Cost ───
   const ingredientConsumption = new Map<string, Decimal>();
 
-  for (const sl of salesLines) {
-    for (const ri of sl.recipeIngredients) {
-      const apConsumption = new Decimal(ri.quantityEP)
-        .mul(ri.recipeFactor)
-        .mul(sl.quantity)
-        .div(new Decimal(ri.yieldPct).div(100));
+  if (!degradedMode) {
+    for (const sl of salesLines) {
+      for (const ri of sl.recipeIngredients) {
+        const apConsumption = new Decimal(ri.quantityEP)
+          .mul(ri.recipeFactor)
+          .mul(sl.quantity)
+          .div(new Decimal(ri.yieldPct).div(100));
 
-      const existing =
-        ingredientConsumption.get(ri.ingredientId) ?? new Decimal(0);
-      ingredientConsumption.set(ri.ingredientId, existing.plus(apConsumption));
+        const existing =
+          ingredientConsumption.get(ri.ingredientId) ?? new Decimal(0);
+        ingredientConsumption.set(ri.ingredientId, existing.plus(apConsumption));
+      }
     }
   }
 
   const ingredientMap = new Map(ingredients.map((i) => [i.id, i]));
 
   let foodCostTheoreticalAud = new Decimal(0);
-  for (const [ingId, apQty] of ingredientConsumption) {
-    const ing = ingredientMap.get(ingId);
-    if (ing) {
-      foodCostTheoreticalAud = foodCostTheoreticalAud.plus(
-        apQty.mul(ing.currentPriceAP)
-      );
+  if (!degradedMode) {
+    for (const [ingId, apQty] of ingredientConsumption) {
+      const ing = ingredientMap.get(ingId);
+      if (ing) {
+        foodCostTheoreticalAud = foodCostTheoreticalAud.plus(
+          apQty.mul(ing.currentPriceAP)
+        );
+      }
     }
   }
 
@@ -164,13 +234,12 @@ export function calculateWeeklyMetrics(input: EngineInput): WeeklyMetricsJSON {
   );
 
   // ─── Percentages ───
-  const foodCostTheoreticalPct = foodCostTheoreticalAud
-    .div(salesTotal)
-    .mul(100);
+  const foodCostTheoreticalPct = degradedMode
+    ? new Decimal(0)
+    : foodCostTheoreticalAud.div(salesTotal).mul(100);
   const foodCostRealPct = foodCostRealAud.div(salesTotal).mul(100);
 
   // ─── Variance ───
-  // In degraded mode: no theoretical baseline → no variance is computable.
   const variancePct = degradedMode
     ? new Decimal(0)
     : foodCostRealPct.minus(foodCostTheoreticalPct);
@@ -187,20 +256,7 @@ export function calculateWeeklyMetrics(input: EngineInput): WeeklyMetricsJSON {
         : "ON_TARGET";
 
   // ─── Purchase aggregation per ingredient ───
-  const purchaseByIngredient = new Map<
-    string,
-    { qty: Decimal; cost: Decimal }
-  >();
-  for (const pl of purchaseLines) {
-    const existing = purchaseByIngredient.get(pl.ingredientId) ?? {
-      qty: new Decimal(0),
-      cost: new Decimal(0),
-    };
-    purchaseByIngredient.set(pl.ingredientId, {
-      qty: existing.qty.plus(pl.baseQuantity),
-      cost: existing.cost.plus(pl.totalCost),
-    });
-  }
+  const purchaseByIngredient = aggregatePurchases(purchaseLines, ingredientMap);
 
   // ─── Waste Estimation + Per-Ingredient Breakdown ───
   let totalPurchasesAP_kg = new Decimal(0);
@@ -252,8 +308,8 @@ export function calculateWeeklyMetrics(input: EngineInput): WeeklyMetricsJSON {
       varianceAud: varianceIngAud.toDecimalPlaces(2).toNumber(),
     });
 
-    // Waste flags (G7: suppress if purchase coverage low)
-    if (!purchaseCoverageIsLow && purchasedAP.greaterThan(0)) {
+    // Waste flags (G7: suppress if purchase coverage low; skip in degraded mode)
+    if (!degradedMode && !purchaseCoverageIsLow && purchasedAP.greaterThan(0)) {
       const wastePct = differenceAP.div(purchasedAP).mul(100);
       const wasteAud = differenceAP.mul(ing.currentPriceAP);
 
@@ -271,11 +327,8 @@ export function calculateWeeklyMetrics(input: EngineInput): WeeklyMetricsJSON {
       }
     }
 
-    // Margin drop alerts
-    // NOTE: priceAPPrevious = ing.currentPriceAP (last stored AP before this batch).
-    // priceAPCurrent = invoice-derived unit cost. This ordering depends on purchase
-    // normalization updating currentPriceAP AFTER the engine runs for the same week.
-    if (varianceIngAud.greaterThan(RULES.VARIANCE_OVER_THRESHOLD_AUD)) {
+    // Margin drop alerts (skip in degraded mode)
+    if (!degradedMode && varianceIngAud.greaterThan(RULES.VARIANCE_OVER_THRESHOLD_AUD)) {
       topMarginDrops.push({
         ingredientName: ing.name,
         ingredientId: ing.id,
@@ -298,8 +351,8 @@ export function calculateWeeklyMetrics(input: EngineInput): WeeklyMetricsJSON {
       });
     }
 
-    // Wins
-    if (varianceIngAud.lessThan(RULES.WIN_THRESHOLD_AUD)) {
+    // Wins (skip in degraded mode)
+    if (!degradedMode && varianceIngAud.lessThan(RULES.WIN_THRESHOLD_AUD)) {
       wins.push({
         metric: `${ing.name}: $${varianceIngAud.abs().toDecimalPlaces(0)} under theoretical`,
         impactAud: varianceIngAud.abs().toDecimalPlaces(2).toNumber(),
@@ -308,23 +361,15 @@ export function calculateWeeklyMetrics(input: EngineInput): WeeklyMetricsJSON {
   }
 
   // Sort by impact, limit to top N
-  // In degraded mode: no theoretical → no margin drops, waste, or wins.
-  if (degradedMode) {
-    topMarginDrops.length = 0;
-    wasteFlags.length = 0;
-    wins.length = 0;
-  } else {
-    topMarginDrops.sort((a, b) => b.weeklyImpactAud - a.weeklyImpactAud);
-    wasteFlags.sort((a, b) => b.estimatedWasteAud - a.estimatedWasteAud);
-    wins.sort((a, b) => (b.impactAud ?? 0) - (a.impactAud ?? 0));
-  }
+  topMarginDrops.sort((a, b) => b.weeklyImpactAud - a.weeklyImpactAud);
+  wasteFlags.sort((a, b) => b.estimatedWasteAud - a.estimatedWasteAud);
+  wins.sort((a, b) => (b.impactAud ?? 0) - (a.impactAud ?? 0));
 
   const topDrops = topMarginDrops.slice(0, RULES.TOP_MARGIN_DROPS);
   const topWaste = wasteFlags.slice(0, RULES.TOP_WASTE_FLAGS);
   const topWins = wins.slice(0, RULES.TOP_WINS);
 
   // ─── Waste totals ───
-  // In degraded mode: no baseline → no waste can be computed.
   const totalWaste_kg = degradedMode
     ? new Decimal(0)
     : Decimal.max(0, totalPurchasesAP_kg.minus(totalTheoreticalAP_kg));
@@ -333,12 +378,12 @@ export function calculateWeeklyMetrics(input: EngineInput): WeeklyMetricsJSON {
     : totalWaste_kg.div(totalPurchasesAP_kg).mul(100);
 
   // ─── DCI ───
-  const dciResult = computeDCI(
-    salesDaysCount,
-    purchaseByIngredient.size,
-    ingredients.length,
-    coverageResult.recipeCoveragePct
-  );
+  const dciResult = computeDCI({
+    salesDays: salesDaysCount,
+    purchasedIngredientCount: purchaseByIngredient.size,
+    totalActiveIngredients: ingredients.length,
+    recipeCoveragePct: coverageResult.recipeCoveragePct,
+  });
 
   // Degraded mode: force DCI LOW + cap score at degraded threshold
   if (degradedMode) {
@@ -362,14 +407,178 @@ export function calculateWeeklyMetrics(input: EngineInput): WeeklyMetricsJSON {
     dciResult.reasons.push(coverageResult.reason);
   }
 
-  // ─── Recoverable Margin (step 11) ───
-  // Simplified: use overall variance for now (full PV/UV decomposition optional)
-  const priceVar = varianceAud.isPositive()
-    ? varianceAud.mul(0.6).toNumber()
-    : 0;
-  const usageVar = varianceAud.isPositive()
-    ? varianceAud.mul(0.4).toNumber()
-    : 0;
+  // ─── Per-Metric Confidence ───
+  const confidence = buildConfidenceMap(
+    engineMode,
+    dciResult.level,
+    dciPurchaseCoverage,
+    !!input.previousReport,
+  );
+
+  // ─── Detectors (all modes — only need purchases) ───
+  const currentPurchaseAgg = aggregatePurchases(purchaseLines, ingredientMap);
+
+  // Price variance: compare with previous week's purchases
+  let priceVarianceDetails = detectPriceVariance({
+    currentPurchases: currentPurchaseAgg,
+    previousPurchases: input.previousPurchaseLines
+      ? aggregatePurchases(input.previousPurchaseLines, ingredientMap)
+      : new Map(),
+  });
+
+  // Purchase anomalies: compare with baseline from prior weeks
+  const priorWeeksPurchaseAggs = (input.priorWeeksPurchaseLines ?? []).map(
+    (lines) => {
+      const agg = new Map<string, { qty: Decimal; cost: Decimal }>();
+      for (const pl of lines) {
+        const existing = agg.get(pl.ingredientId);
+        if (existing) {
+          existing.qty = existing.qty.plus(pl.baseQuantity);
+          existing.cost = existing.cost.plus(pl.totalCost);
+        } else {
+          agg.set(pl.ingredientId, {
+            qty: new Decimal(pl.baseQuantity),
+            cost: new Decimal(pl.totalCost),
+          });
+        }
+      }
+      return agg;
+    }
+  );
+
+  const purchaseAnomalies = detectPurchaseAnomalies({
+    currentPurchases: currentPurchaseAgg,
+    priorWeeksPurchases: priorWeeksPurchaseAggs,
+  });
+
+  // ─── V1.1 Detectors (RECIPE_LIGHT + FULL_VARIANCE only) ───
+  const usageVarianceDetails = !degradedMode
+    ? detectUsageDrift({
+        expectedConsumption: ingredientConsumption,
+        actualPurchases: currentPurchaseAgg,
+      })
+    : [];
+
+  // Recipe drift: needs prior weeks' ingredient-level expected vs actual
+  const recipeDriftFlags = !degradedMode && input.priorWeeksIngredientUsage
+    ? (() => {
+        const history = new Map<string, {
+          name: string;
+          recipeUsagePerServing: number | null;
+          weeks: { expectedQty: number; actualQty: number }[];
+        }>();
+
+        // Current week
+        for (const ing of ingredients) {
+          const expected = ingredientConsumption.get(ing.id);
+          const actual = currentPurchaseAgg.get(ing.id);
+          if (!expected && !actual) continue;
+
+          history.set(ing.id, {
+            name: ing.name,
+            recipeUsagePerServing: null, // per-serving not available at aggregate level
+            weeks: [{
+              expectedQty: expected?.toNumber() ?? 0,
+              actualQty: actual?.qty.toNumber() ?? 0,
+            }],
+          });
+        }
+
+        // Prior weeks
+        for (const weekUsage of input.priorWeeksIngredientUsage) {
+          for (const [ingId, usage] of weekUsage) {
+            const existing = history.get(ingId);
+            if (existing) {
+              existing.weeks.push(usage);
+            }
+          }
+        }
+
+        return detectRecipeDrift({ ingredientHistory: history });
+      })()
+    : [];
+
+  // ─── Prep Loss Signals (FULL_VARIANCE only, V1.2) ───
+  const prepLossSignals = engineMode === "FULL_VARIANCE"
+    ? detectPrepLoss({
+        ingredients: ingredients.map((ing) => ({
+          id: ing.id,
+          name: ing.name,
+          yieldPct: ing.defaultYieldPct,
+          currentPriceAP: ing.currentPriceAP,
+        })),
+        purchasedByIngredient: new Map(
+          [...currentPurchaseAgg].map(([id, v]) => [id, v.qty])
+        ),
+        expectedConsumption: ingredientConsumption,
+      })
+    : [];
+
+  // ─── Variance Breakdown (formal PV/UV/unexplained) ───
+  let varianceBreakdownResult: VarianceBreakdown | null = null;
+  if (!degradedMode && varianceAud.abs().greaterThan(0)) {
+    // Sum price impacts from price variance detector
+    const totalPriceVar = priceVarianceDetails.reduce(
+      (sum, pv) => sum.plus(pv.impactAud), new Decimal(0)
+    );
+    // Sum usage impacts from usage drift detector
+    const totalUsageVar = usageVarianceDetails.reduce(
+      (sum, uv) => sum.plus(uv.impactAud), new Decimal(0)
+    );
+    const unexplained = varianceAud.minus(totalPriceVar).minus(totalUsageVar);
+
+    varianceBreakdownResult = {
+      priceVarianceAud: totalPriceVar.toDecimalPlaces(2).toNumber(),
+      usageVarianceAud: totalUsageVar.toDecimalPlaces(2).toNumber(),
+      unexplainedAud: unexplained.toDecimalPlaces(2).toNumber(),
+    };
+  }
+
+  // Add narrative notes from detectors
+  if (priceVarianceDetails.length > 0) {
+    const topPV = priceVarianceDetails[0];
+    narrativeNotes.push(
+      `${priceVarianceDetails.length} ingredient(s) with price change >5% — top: ${topPV.ingredientName} (${topPV.priceDeltaPct > 0 ? "+" : ""}${topPV.priceDeltaPct.toFixed(1)}%)`
+    );
+  }
+  if (purchaseAnomalies.length > 0) {
+    narrativeNotes.push(
+      `${purchaseAnomalies.length} purchase anomaly(ies) detected vs baseline`
+    );
+  }
+  if (usageVarianceDetails.length > 0) {
+    narrativeNotes.push(
+      `${usageVarianceDetails.length} ingredient(s) with usage drift >15%`
+    );
+  }
+  if (recipeDriftFlags.length > 0) {
+    narrativeNotes.push(
+      `${recipeDriftFlags.length} recipe(s) may need recalibration (3+ weeks drift)`
+    );
+  }
+  if (prepLossSignals.length > 0) {
+    narrativeNotes.push(
+      `${prepLossSignals.length} ingredient(s) with unexplained prep loss`
+    );
+  }
+
+  // ─── Estimated Leak (INGREDIENT_INTELLIGENCE mode) ───
+  let estimatedLeakAud: number | null = null;
+  if (degradedMode && foodCostRealPct.greaterThan(restaurant.foodCostTargetPct)) {
+    estimatedLeakAud = foodCostRealAud
+      .minus(salesTotal.mul(restaurant.foodCostTargetPct).div(100))
+      .toDecimalPlaces(2)
+      .toNumber();
+  }
+
+  // ─── Recoverable Margin ───
+  // Use real PV/UV from detectors when available, else estimate from total variance
+  const priceVar = varianceBreakdownResult
+    ? Math.max(0, varianceBreakdownResult.priceVarianceAud)
+    : varianceAud.isPositive() ? varianceAud.mul(0.6).toNumber() : 0;
+  const usageVar = varianceBreakdownResult
+    ? Math.max(0, varianceBreakdownResult.usageVarianceAud)
+    : varianceAud.isPositive() ? varianceAud.mul(0.4).toNumber() : 0;
 
   const recoverableMargin = computeRecoverableMargin({
     totalPriceVarianceAud: priceVar,
@@ -382,7 +591,7 @@ export function calculateWeeklyMetrics(input: EngineInput): WeeklyMetricsJSON {
     recoverableMargin.totalRecoverableAud
   );
 
-  // ─── WoW Trend (steps 12-13) ───
+  // ─── WoW Trend ───
   let wowSalesChangePct: number | undefined;
   let wowFoodCostPtChange: number | undefined;
   let wowVarianceAudChange: number | undefined;
@@ -402,46 +611,106 @@ export function calculateWeeklyMetrics(input: EngineInput): WeeklyMetricsJSON {
       .minus(prev.foodCostRealPct)
       .toDecimalPlaces(1)
       .toNumber();
-    wowVarianceAudChange = varianceAud
-      .minus(prev.varianceAud)
-      .toDecimalPlaces(2)
-      .toNumber();
+    if (!degradedMode) {
+      wowVarianceAudChange = varianceAud
+        .minus(prev.varianceAud)
+        .toDecimalPlaces(2)
+        .toNumber();
+    }
+  }
+
+  // ─── Chef Control Loop: Action Follow-Up ───
+  const actionFollowUp: ActionFollowUp[] = [];
+  if (prev?.suggestedChefActions && prev.suggestedChefActions.length > 0) {
+    for (const action of prev.suggestedChefActions) {
+      // Extract ingredient name from action text (pattern: "Check X prep" or "Review X supplier")
+      const nameMatch = action.match(/(?:Check |Review |Verify .+ using )([A-Z][A-Za-z\s&'-]+?)(?:\s+(?:prep|supplier|ordering))/i);
+      const ingredientName = nameMatch?.[1]?.trim();
+
+      if (ingredientName) {
+        // Find this ingredient in current breakdown
+        const currIng = ingredientBreakdown.find(
+          (ib) => ib.ingredientName.toLowerCase() === ingredientName.toLowerCase()
+        );
+        // Find in previous metrics (from previousReport's ingredient breakdown if available)
+        // We use variance as a proxy: if variance improved, the action worked
+        if (currIng) {
+          const prevVariance = prev.varianceAud; // total, not per-ingredient
+          const improvementAud = -currIng.varianceAud; // negative variance = saved
+
+          const outcome: ActionFollowUp["outcome"] =
+            currIng.varianceAud < -20 ? "improved"
+            : currIng.varianceAud > 20 ? "worsened"
+            : "unchanged";
+
+          actionFollowUp.push({
+            action,
+            ingredientName,
+            outcome,
+            deltaAud: improvementAud,
+            note: outcome === "improved"
+              ? `${ingredientName} variance improved — ${outcome} action is working.`
+              : outcome === "worsened"
+                ? `${ingredientName} variance continued — repeat action with more attention.`
+                : `${ingredientName} variance stable — monitor next week.`,
+          });
+        }
+      }
+    }
+  }
+
+  // Add follow-up wins
+  for (const fu of actionFollowUp.filter((f) => f.outcome === "improved")) {
+    wins.push({
+      metric: `${fu.ingredientName}: improved after last week's action — ${fu.deltaAud > 0 ? "$" + fu.deltaAud.toFixed(0) + " saved" : "on track"}`,
+      impactAud: Math.abs(fu.deltaAud),
+    });
   }
 
   // ─── suggestedChefActions (max 3, from engine findings) ───
   const suggestedChefActions: string[] = [];
 
   if (degradedMode) {
-    // Generic purchase/supplier/order-control actions — never recipe-based.
+    // INGREDIENT_INTELLIGENCE: focus on purchase patterns + price changes
+    // Price variance-based actions first
+    for (const pv of priceVarianceDetails.slice(0, 2)) {
+      if (pv.priceDeltaPct > 0) {
+        suggestedChefActions.push(
+          `Review ${pv.ingredientName} supplier pricing — price up ${pv.priceDeltaPct.toFixed(1)}%, ${pv.impactAud > 0 ? "$" + pv.impactAud.toFixed(0) + " impact" : ""}.`
+        );
+      }
+    }
+    // Fill remaining with top spend
     const topBySpend = [...ingredientBreakdown]
       .filter((ib) => ib.costActualAud > 0)
       .sort((a, b) => b.costActualAud - a.costActualAud);
 
-    if (topBySpend[0]) {
+    for (const ib of topBySpend) {
+      if (suggestedChefActions.length >= 3) break;
+      if (suggestedChefActions.some((a) => a.includes(ib.ingredientName))) continue;
       suggestedChefActions.push(
-        `Review supplier pricing for ${topBySpend[0].ingredientName} — largest purchase this week.`
-      );
-    }
-    if (topBySpend[1]) {
-      suggestedChefActions.push(
-        `Check ordering levels for ${topBySpend[1].ingredientName}.`
-      );
-    }
-    if (topBySpend[2]) {
-      suggestedChefActions.push(
-        `Verify prep and portion control on dishes using ${topBySpend[2].ingredientName}.`
+        `Check ordering levels for ${ib.ingredientName} — largest purchase this week.`
       );
     }
   } else {
+    // Repeat worsened actions from prior week (escalated)
+    for (const fu of actionFollowUp.filter((f) => f.outcome === "worsened").slice(0, 1)) {
+      suggestedChefActions.push(
+        `REPEAT: ${fu.action.replace(/\.$/, "")} — issue persisted from last week.`
+      );
+    }
+
     const coveredInActions = new Set<string>();
 
     for (const flag of topWaste.slice(0, 2)) {
+      if (suggestedChefActions.length >= 3) break;
       suggestedChefActions.push(
         `Check ${flag.ingredientName} prep quantities — ${flag.wastePct.toFixed(1)}% above recipe target.`
       );
       coveredInActions.add(flag.ingredientId);
     }
     for (const drop of topDrops.slice(0, 1)) {
+      if (suggestedChefActions.length >= 3) break;
       if (!coveredInActions.has(drop.ingredientId)) {
         suggestedChefActions.push(
           `Review ${drop.ingredientName} supplier pricing — AUD $${drop.weeklyImpactAud.toFixed(2)} weekly impact.`
@@ -458,6 +727,8 @@ export function calculateWeeklyMetrics(input: EngineInput): WeeklyMetricsJSON {
     weekEnd,
     currency: "AUD",
     generatedAt: new Date().toISOString(),
+
+    engineMode,
 
     salesTotal: salesTotal.toDecimalPlaces(2).toNumber(),
     salesDaysCount,
@@ -492,80 +763,29 @@ export function calculateWeeklyMetrics(input: EngineInput): WeeklyMetricsJSON {
       .toNumber(),
     dciPurchaseCoverage: dciResult.purchaseCoverage,
 
+    confidence,
+
     recipeCoveragePct: coverageResult.recipeCoveragePct,
+
+    estimatedLeakAud,
+    priceVarianceDetails,
+    purchaseAnomalies,
+    usageVarianceDetails,
+    recipeDriftFlags,
+    varianceBreakdown: varianceBreakdownResult,
+    prepLossSignals,
+    narrativeNotes,
 
     wowSalesChangePct,
     wowFoodCostPtChange,
     wowVarianceAudChange,
 
     suggestedChefActions,
+    actionFollowUp: actionFollowUp.length > 0 ? actionFollowUp : undefined,
 
     topMarginDrops: topDrops,
     wasteFlags: topWaste,
     wins: topWins,
     ingredientBreakdown,
   };
-}
-
-// ─── DCI Calculation (Weighted Score) ───
-
-interface DCIResult {
-  level: "HIGH" | "MEDIUM" | "LOW";
-  score: number;           // 0-100, weighted percentage
-  reasons: string[];
-  purchaseCoverage: number;
-}
-
-function computeDCI(
-  salesDays: number,
-  purchasedIngredientCount: number,
-  totalActiveIngredients: number,
-  recipeCoveragePct: number
-): DCIResult {
-  // Component coverages (each 0-100)
-  const salesCoverage = new Decimal(salesDays).div(7).mul(100)
-    .toDecimalPlaces(1).toNumber();
-
-  const purchaseCoverage =
-    totalActiveIngredients > 0
-      ? new Decimal(purchasedIngredientCount)
-          .div(totalActiveIngredients)
-          .mul(100)
-          .toDecimalPlaces(1)
-          .toNumber()
-      : 0;
-
-  // Weighted score: sales (40%) + purchases (35%) + recipes (25%)
-  const score = new Decimal(salesCoverage).mul(RULES.DCI_WEIGHT_SALES)
-    .plus(new Decimal(purchaseCoverage).mul(RULES.DCI_WEIGHT_PURCHASES))
-    .plus(new Decimal(recipeCoveragePct).mul(RULES.DCI_WEIGHT_RECIPES))
-    .div(100)
-    .toDecimalPlaces(1)
-    .toNumber();
-
-  // Level from score thresholds
-  let level: "HIGH" | "MEDIUM" | "LOW";
-  if (score >= RULES.DCI_SCORE_HIGH) {
-    level = "HIGH";
-  } else if (score >= RULES.DCI_SCORE_MEDIUM) {
-    level = "MEDIUM";
-  } else {
-    level = "LOW";
-  }
-
-  // Reasons: explain coverage gaps
-  const reasons: string[] = [];
-  if (salesCoverage < 100) {
-    reasons.push(`Sales data covers ${salesDays}/7 days`);
-  }
-  if (purchaseCoverage < 100) {
-    reasons.push(
-      `Purchase data covers ${purchasedIngredientCount}/${totalActiveIngredients} ingredients (${purchaseCoverage}%)`
-    );
-  }
-  if (recipeCoveragePct < 100) {
-    reasons.push(`Recipe coverage at ${recipeCoveragePct.toFixed(0)}%`);
-  }
-
-  return { level, score, reasons, purchaseCoverage };
 }

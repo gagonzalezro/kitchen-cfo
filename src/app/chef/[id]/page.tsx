@@ -12,6 +12,11 @@ import { ReportPageShell } from "@/components/reports/report-page-shell";
 import { ReportSectionHeader } from "@/components/reports/report-section-header";
 import { ReportSummary } from "@/components/reports/report-summary";
 import { ReportTrendCards } from "@/components/reports/report-trend-cards";
+import {
+  PriceVariancePanel,
+  ActionFollowUpPanel,
+  UsageDriftPanel,
+} from "@/components/reports/report-detector-panels";
 import { Button } from "@/components/ui/button";
 import { deriveInsights } from "@/domain/insights/derive";
 import type { WeeklyMetricsJSON } from "@/domain/types";
@@ -177,6 +182,26 @@ export default async function ChefPanelPage({ params }: PageProps) {
         />
         <ChefPanel metrics={metrics} narrativeChef={report.narrativeChef} />
       </section>
+
+      {/* Detector signals relevant to chef: action follow-up, price changes, usage drift */}
+      {(metrics.actionFollowUp?.length ||
+        metrics.priceVarianceDetails?.length > 0 ||
+        metrics.usageVarianceDetails?.length > 0) && (
+        <section className="flex flex-col gap-4">
+          <ReportSectionHeader
+            eyebrow="Signals"
+            title="What the engine detected."
+            description="Supplier price changes, usage drift, and follow-up on last week's actions."
+          />
+          <div className="grid gap-4 xl:grid-cols-2">
+            {metrics.actionFollowUp && metrics.actionFollowUp.length > 0 && (
+              <ActionFollowUpPanel items={metrics.actionFollowUp} />
+            )}
+            <PriceVariancePanel items={metrics.priceVarianceDetails ?? []} />
+            <UsageDriftPanel items={metrics.usageVarianceDetails ?? []} />
+          </div>
+        </section>
+      )}
 
       {chefInsights.length > 0 ? (
         <section className="flex flex-col gap-4">

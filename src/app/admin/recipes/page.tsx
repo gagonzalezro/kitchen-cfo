@@ -210,10 +210,16 @@ function RecipesPageContent() {
         title="Recipes"
         description="Build the theoretical model dish by dish. Ingredient composition, yields and current costs combine here into the benchmark your weekly reports compare against."
         action={
-          <Button onClick={() => router.push("/admin/recipes/new")}>
-            <Plus data-icon="inline-start" />
-            Add Recipe
-          </Button>
+          <div className="flex gap-2">
+            <Button variant="outline" onClick={() => router.push("/admin/recipes/interview")}>
+              <ChefHat data-icon="inline-start" />
+              Recipe Builder
+            </Button>
+            <Button onClick={() => router.push("/admin/recipes/new")}>
+              <Plus data-icon="inline-start" />
+              Add Recipe
+            </Button>
+          </div>
         }
         metrics={[
           {

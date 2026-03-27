@@ -4,7 +4,8 @@
 
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ChefHat, FileText } from "lucide-react";
+import { ChefHat, FileText, Printer } from "lucide-react";
+import { Badge } from "@/components/ui/badge";
 import { AdminRailNote } from "@/components/admin/rail-note";
 import { AdminSummaryCard } from "@/components/admin/summary-card";
 import { ReportInsightLists } from "@/components/reports/report-insight-lists";
@@ -14,6 +15,16 @@ import { ReportPageShell } from "@/components/reports/report-page-shell";
 import { ReportSectionHeader } from "@/components/reports/report-section-header";
 import { ReportSummary } from "@/components/reports/report-summary";
 import { ReportTrendCards } from "@/components/reports/report-trend-cards";
+import {
+  PriceVariancePanel,
+  PurchaseAnomalyPanel,
+  UsageDriftPanel,
+  RecipeDriftPanel,
+  ActionFollowUpPanel,
+  VarianceBreakdownPanel,
+  PrepLossPanel,
+} from "@/components/reports/report-detector-panels";
+import { ReportDisputes } from "@/components/reports/report-disputes";
 import { Button } from "@/components/ui/button";
 import { deriveInsights } from "@/domain/insights/derive";
 import type { WeeklyMetricsJSON } from "@/domain/types";
@@ -71,12 +82,20 @@ export default async function ReportDetailPage({ params }: PageProps) {
       backHref="/admin/reports"
       backLabel="Back to All Reports"
       actions={
-        <Button variant="outline" size="sm" asChild>
-          <Link href={`/chef/${id}`}>
-            <ChefHat data-icon="inline-start" />
-            Chef Panel
-          </Link>
-        </Button>
+        <div className="flex gap-2">
+          <Button variant="outline" size="sm" asChild>
+            <Link href={`/api/reports/${id}/pdf`} target="_blank">
+              <Printer data-icon="inline-start" />
+              PDF
+            </Link>
+          </Button>
+          <Button variant="outline" size="sm" asChild>
+            <Link href={`/chef/${id}`}>
+              <ChefHat data-icon="inline-start" />
+              Chef Panel
+            </Link>
+          </Button>
+        </div>
       }
       summary={
         <ReportSummary
@@ -98,6 +117,11 @@ export default async function ReportDetailPage({ params }: PageProps) {
             title="Brief context"
             rows={[
               { label: "Status", value: report.status, emphasis: "secondary" },
+              {
+                label: "Engine Mode",
+                value: metrics.engineMode?.replace(/_/g, " ") ?? "FULL VARIANCE",
+                emphasis: "secondary",
+              },
               {
                 label: "Confidence",
                 value: `DCI ${metrics.dciScore}% · ${metrics.dci}`,
@@ -178,6 +202,39 @@ export default async function ReportDetailPage({ params }: PageProps) {
         <ReportInsightLists metrics={metrics} />
       </section>
 
+      {/* Detector Panels: price variance, anomalies, usage drift, recipe drift, variance breakdown */}
+      {(metrics.priceVarianceDetails?.length > 0 ||
+        metrics.purchaseAnomalies?.length > 0 ||
+        metrics.usageVarianceDetails?.length > 0 ||
+        metrics.recipeDriftFlags?.length > 0 ||
+        metrics.prepLossSignals?.length > 0 ||
+        metrics.actionFollowUp?.length ||
+        metrics.varianceBreakdown) && (
+        <section className="flex flex-col gap-4">
+          <ReportSectionHeader
+            eyebrow="Operations"
+            title="Detection signals."
+            description="Supplier price changes, purchase anomalies, usage drift, and variance decomposition from the engine."
+          />
+          <div className="grid gap-4 xl:grid-cols-2">
+            {metrics.actionFollowUp && metrics.actionFollowUp.length > 0 && (
+              <ActionFollowUpPanel items={metrics.actionFollowUp} />
+            )}
+            {metrics.varianceBreakdown && (
+              <VarianceBreakdownPanel
+                breakdown={metrics.varianceBreakdown}
+                totalVarianceAud={metrics.varianceAud}
+              />
+            )}
+            <PriceVariancePanel items={metrics.priceVarianceDetails ?? []} />
+            <PurchaseAnomalyPanel items={metrics.purchaseAnomalies ?? []} />
+            <UsageDriftPanel items={metrics.usageVarianceDetails ?? []} />
+            <RecipeDriftPanel items={metrics.recipeDriftFlags ?? []} />
+            <PrepLossPanel items={metrics.prepLossSignals ?? []} />
+          </div>
+        </section>
+      )}
+
       {insights.filter(
         (i) => i.type !== "variance_summary" && i.type !== "positive_trend",
       ).length > 0 ? (
@@ -201,6 +258,15 @@ export default async function ReportDetailPage({ params }: PageProps) {
           ownerNarrative={report.narrativeOwner}
           chefNarrative={report.narrativeChef}
         />
+      </section>
+
+      <section className="flex flex-col gap-4">
+        <ReportSectionHeader
+          eyebrow="Corrections"
+          title="Dispute log."
+          description="Flag field-level corrections or data issues found in this report."
+        />
+        <ReportDisputes reportId={id} />
       </section>
     </ReportPageShell>
   );

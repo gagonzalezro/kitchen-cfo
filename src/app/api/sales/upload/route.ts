@@ -13,8 +13,11 @@ import {
   filterValidTransactions,
   parseRecordDate,
 } from "@/validators/salesJson";
+import { createRouteLogger } from "@/lib/logger";
 
 export async function POST(request: NextRequest) {
+  const log = createRouteLogger("/api/sales/upload", request);
+  log.info("start");
   try {
     const { restaurantId } = await requireTenantRestaurantId();
 
@@ -270,6 +273,8 @@ export async function POST(request: NextRequest) {
       linesRejected: filteredRows.length - mappedRows.length,
     };
 
+    log.done({ linesImported: result.linesImported, linesRejected: result.linesRejected, format });
+
     return NextResponse.json(
       {
         batchId: result.batchId,
@@ -281,6 +286,7 @@ export async function POST(request: NextRequest) {
       { status: 201 }
     );
   } catch (error) {
+    log.error("failed", error);
     return handleTenantError(error);
   }
 }
