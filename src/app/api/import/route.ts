@@ -132,7 +132,7 @@ export async function POST(request: NextRequest) {
     // ── File upload flow ──
     if (!type || !VALID_TYPES.has(type as ImportType)) {
       return NextResponse.json(
-        { error: "Invalid type. Must be: inventory, menuitems, subrecipes, suppliers, or mmitem" },
+        { error: "Invalid type. Must be: inventory, menuitems, subrecipes, suppliers, menuprofit, or mmitem" },
         { status: 400 }
       );
     }
@@ -153,19 +153,28 @@ export async function POST(request: NextRequest) {
     // All other types support JSON/CSV/XLSX
     const buffer = await file!.arrayBuffer();
 
-    log.done({ type, source: "file" });
+    let result: Response;
     switch (type as ImportType) {
       case "inventory":
-        return importInventory(file!.name, buffer, restaurantId);
+        result = await importInventory(file!.name, buffer, restaurantId);
+        break;
       case "menuitems":
-        return importMenuItems(file!.name, buffer, restaurantId);
+        result = await importMenuItems(file!.name, buffer, restaurantId);
+        break;
       case "subrecipes":
-        return importSubRecipes(file!.name, buffer, restaurantId);
+        result = await importSubRecipes(file!.name, buffer, restaurantId);
+        break;
       case "suppliers":
-        return importSuppliers(file!.name, buffer, restaurantId);
+        result = await importSuppliers(file!.name, buffer, restaurantId);
+        break;
       case "menuprofit":
-        return importMenuProfit(file!.name, buffer, restaurantId);
+        result = await importMenuProfit(file!.name, buffer, restaurantId);
+        break;
+      default:
+        return NextResponse.json({ error: "Unsupported import type" }, { status: 400 });
     }
+    log.done({ type, source: "file" });
+    return result;
   } catch (error) {
     log.error("failed", error);
     return handleTenantError(error);

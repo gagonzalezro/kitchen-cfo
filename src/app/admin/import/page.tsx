@@ -128,7 +128,16 @@ export default function ImportPage() {
   const session = useSession();
 
   if (session.isPending) {
-    return null;
+    return (
+      <div className="flex flex-col gap-8">
+        <div className="h-20 animate-pulse rounded-xl bg-muted/50" />
+        <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-3">
+          {Array.from({ length: 6 }).map((_, i) => (
+            <div key={i} className="h-64 animate-pulse rounded-xl bg-muted/50" />
+          ))}
+        </div>
+      </div>
+    );
   }
 
   return (

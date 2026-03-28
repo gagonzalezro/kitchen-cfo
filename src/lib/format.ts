@@ -17,6 +17,16 @@ export function formatKg(value: number): string {
   return `${Math.abs(value).toFixed(1)} kg`;
 }
 
+/** Lightweight inline dollar formatter for narratives/insights: "$123.45" */
+export function inlineAud(n: number): string {
+  return `$${Math.abs(n).toFixed(2)}`;
+}
+
+/** Lightweight inline pct formatter for narratives/insights: "12.3%" */
+export function inlinePct(n: number): string {
+  return `${n.toFixed(1)}%`;
+}
+
 export function formatDateLabel(value: string | Date): string {
   return new Intl.DateTimeFormat("en-AU", {
     dateStyle: "medium",

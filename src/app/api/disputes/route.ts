@@ -56,11 +56,11 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Verify the report belongs to this restaurant
-    const report = await prisma.weeklyReport.findUnique({
-      where: { id: parsed.data.weeklyReportId },
+    // Verify the report belongs to this restaurant (DB-level tenant filter)
+    const report = await prisma.weeklyReport.findFirst({
+      where: { id: parsed.data.weeklyReportId, restaurantId },
     });
-    if (!report || report.restaurantId !== restaurantId) {
+    if (!report) {
       return NextResponse.json({ error: "Report not found" }, { status: 404 });
     }
 

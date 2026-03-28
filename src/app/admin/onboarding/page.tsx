@@ -70,11 +70,13 @@ export default function OnboardingPage() {
 
   useEffect(() => {
     if (session.isPending || !session.data) return;
+    let cancelled = false;
     Promise.all([
       fetch("/api/sales").then((r) => r.json()),
       fetch("/api/purchases").then((r) => r.json()),
       fetch("/api/reports").then((r) => r.json()),
     ]).then(([sales, purchases, reports]) => {
+      if (cancelled) return;
       setReadiness({
         hasSales: Array.isArray(sales) && sales.length > 0,
         hasPurchases: Array.isArray(purchases) && purchases.length > 0,
@@ -84,6 +86,7 @@ export default function OnboardingPage() {
         reportCount: Array.isArray(reports) ? reports.length : 0,
       });
     }).catch(() => {});
+    return () => { cancelled = true; };
   }, [session.isPending, session.data]);
 
   const completedSteps = readiness

@@ -363,11 +363,10 @@ export function calculateWeeklyMetrics(input: EngineInput): WeeklyMetricsJSON {
   // Sort by impact, limit to top N
   topMarginDrops.sort((a, b) => b.weeklyImpactAud - a.weeklyImpactAud);
   wasteFlags.sort((a, b) => b.estimatedWasteAud - a.estimatedWasteAud);
-  wins.sort((a, b) => (b.impactAud ?? 0) - (a.impactAud ?? 0));
 
   const topDrops = topMarginDrops.slice(0, RULES.TOP_MARGIN_DROPS);
   const topWaste = wasteFlags.slice(0, RULES.TOP_WASTE_FLAGS);
-  const topWins = wins.slice(0, RULES.TOP_WINS);
+  // topWins deferred — action follow-up may add more wins below
 
   // ─── Waste totals ───
   const totalWaste_kg = degradedMode
@@ -666,6 +665,10 @@ export function calculateWeeklyMetrics(input: EngineInput): WeeklyMetricsJSON {
       impactAud: Math.abs(fu.deltaAud),
     });
   }
+
+  // Now that all wins (including action follow-ups) are collected, sort and slice
+  wins.sort((a, b) => (b.impactAud ?? 0) - (a.impactAud ?? 0));
+  const topWins = wins.slice(0, RULES.TOP_WINS);
 
   // ─── suggestedChefActions (max 3, from engine findings) ───
   const suggestedChefActions: string[] = [];

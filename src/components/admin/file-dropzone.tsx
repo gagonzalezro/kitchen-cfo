@@ -94,6 +94,7 @@ export function FileDropzone({
         type="file"
         accept={accept}
         className="hidden"
+        aria-label={ariaLabel}
         onChange={(event) => onSelect(event.target.files?.[0])}
       />
     </div>

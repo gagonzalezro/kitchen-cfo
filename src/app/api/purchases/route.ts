@@ -118,6 +118,23 @@ export async function POST(request: NextRequest) {
 
     const { supplierId, invoiceDate, invoiceRef, lines } = parsed.data;
 
+    // Dedup: prevent double-submit for same supplier + date + ref
+    const dupCheck = await prisma.purchaseBatch.findFirst({
+      where: {
+        restaurantId,
+        supplierId,
+        invoiceDate: new Date(invoiceDate),
+        invoiceRef: invoiceRef ?? null,
+      },
+      select: { id: true },
+    });
+    if (dupCheck) {
+      return NextResponse.json(
+        { error: "Duplicate purchase batch", existingId: dupCheck.id },
+        { status: 409 }
+      );
+    }
+
     // Verify supplier belongs to restaurant
     const supplier = await prisma.supplier.findFirst({
       where: { id: supplierId, restaurantId },
@@ -237,14 +254,15 @@ export async function POST(request: NextRequest) {
         include: { lines: true },
       });
 
-      // Update ingredient currentPriceAP with latest purchase price
+      // Update ingredient currentPriceAP — one update per ingredient (dedup)
+      const priceUpdates = new Map<string, Decimal>();
       for (const nl of normalizedLines) {
+        priceUpdates.set(nl.ingredientId, nl.baseUnitCost);
+      }
+      for (const [ingredientId, baseUnitCost] of priceUpdates) {
         await tx.ingredient.update({
-          where: { id: nl.ingredientId },
-          data: {
-            currentPriceAP: nl.baseUnitCost,
-            priceUpdatedAt: new Date(),
-          },
+          where: { id: ingredientId },
+          data: { currentPriceAP: baseUnitCost, priceUpdatedAt: new Date() },
         });
       }
 

@@ -16,9 +16,15 @@ export default defineConfig({
   },
 
   projects: [
+    // Auth setup — runs once, saves session to e2e/.auth/user.json
+    {
+      name: "setup",
+      testMatch: /.*\.setup\.ts/,
+    },
     {
       name: "chromium",
       use: { ...devices["Desktop Chrome"] },
+      dependencies: ["setup"],
     },
   ],
 

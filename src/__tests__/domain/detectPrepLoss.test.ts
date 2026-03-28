@@ -22,40 +22,42 @@ const INGREDIENTS = [
 
 describe("detectPrepLoss", () => {
   it("flags ingredient with unexplained prep loss >5%", () => {
-    // Purchased 10 kg, yield 80% → usable 8 kg, consumed (recipe) 9 kg → 1 kg unexplained
+    // Purchased 10 kg, yield 80%, consumed EP = 6 kg
+    // theoreticalAP = 6 / 0.8 = 7.5 kg → unexplained = 10 - 7.5 = 2.5 kg (25% loss)
     const result = detectPrepLoss({
       ingredients: INGREDIENTS,
       purchasedByIngredient: makePurchased([["ing-1", 10]]),
-      expectedConsumption: makeExpected([["ing-1", 9]]),
+      expectedConsumption: makeExpected([["ing-1", 6]]),
     });
     expect(result).toHaveLength(1);
     expect(result[0].ingredientName).toBe("Chicken");
-    expect(result[0].unexplainedQty).toBeCloseTo(1, 0); // 9 - (10×0.8) = 1
-    expect(result[0].estimatedImpactAud).toBeCloseTo(20, 0); // 1 × $20
+    expect(result[0].unexplainedQty).toBeCloseTo(2.5, 1); // 10 - 7.5 = 2.5
+    expect(result[0].estimatedImpactAud).toBeCloseTo(50, 0); // 2.5 × $20
   });
 
-  it("does not flag when consumed <= expected usable", () => {
-    // Purchased 10, yield 80% → usable 8, consumed 7 → no loss
+  it("does not flag when purchased matches theoretical AP need", () => {
+    // Purchased 10, yield 80%, consumed EP = 8 → theoreticalAP = 8/0.8 = 10 → 0 unexplained
     const result = detectPrepLoss({
       ingredients: INGREDIENTS,
       purchasedByIngredient: makePurchased([["ing-1", 10]]),
-      expectedConsumption: makeExpected([["ing-1", 7]]),
+      expectedConsumption: makeExpected([["ing-1", 8]]),
     });
     expect(result).toHaveLength(0);
   });
 
   it("does not flag when loss is below 5% threshold", () => {
-    // Purchased 100, yield 80% → usable 80, consumed 80.5 → 0.5% loss
+    // Purchased 100, yield 80%, consumed EP = 77 → theoreticalAP = 77/0.8 = 96.25
+    // unexplained = 100 - 96.25 = 3.75, lossPct = 3.75% (below 5%)
     const result = detectPrepLoss({
       ingredients: INGREDIENTS,
       purchasedByIngredient: makePurchased([["ing-1", 100]]),
-      expectedConsumption: makeExpected([["ing-1", 80.5]]),
+      expectedConsumption: makeExpected([["ing-1", 77]]),
     });
     expect(result).toHaveLength(0);
   });
 
   it("does not flag when 100% yield ingredient has no loss", () => {
-    // Rice: yield 100%, purchased 10, consumed 10 → no loss
+    // Rice: yield 100%, purchased 10, consumed EP = 10 → theoreticalAP = 10 → 0 unexplained
     const result = detectPrepLoss({
       ingredients: INGREDIENTS,
       purchasedByIngredient: makePurchased([["ing-3", 10]]),
@@ -83,24 +85,28 @@ describe("detectPrepLoss", () => {
   });
 
   it("sorts by impact descending", () => {
+    // Chicken: purchased 20, yield 80%, consumed EP = 6
+    //   theoreticalAP = 6/0.8 = 7.5, unexplained = 12.5, impact = $250
+    // Beef: purchased 20, yield 75%, consumed EP = 6
+    //   theoreticalAP = 6/0.75 = 8, unexplained = 12, impact = $300
     const result = detectPrepLoss({
       ingredients: INGREDIENTS,
-      purchasedByIngredient: makePurchased([["ing-1", 10], ["ing-2", 10]]),
-      expectedConsumption: makeExpected([["ing-1", 9], ["ing-2", 9]]),
-      // Chicken: usable=8, consumed=9, loss=1, impact=$20
-      // Beef: usable=7.5, consumed=9, loss=1.5, impact=$37.50
+      purchasedByIngredient: makePurchased([["ing-1", 20], ["ing-2", 20]]),
+      expectedConsumption: makeExpected([["ing-1", 6], ["ing-2", 6]]),
     });
     expect(result).toHaveLength(2);
-    expect(result[0].ingredientName).toBe("Beef"); // higher impact
+    expect(result[0].ingredientName).toBe("Beef"); // higher impact ($300 vs $250)
     expect(result[1].ingredientName).toBe("Chicken");
   });
 
   it("respects custom threshold", () => {
+    // Purchased 10, yield 80%, consumed EP = 6 → theoreticalAP = 7.5
+    // unexplained = 2.5, lossPct = 25%. With threshold 30%: 25% < 30% → no flag
     const result = detectPrepLoss({
       ingredients: INGREDIENTS,
       purchasedByIngredient: makePurchased([["ing-1", 10]]),
-      expectedConsumption: makeExpected([["ing-1", 9]]),
-      thresholdPct: 15, // 1/10 = 10% < 15% threshold
+      expectedConsumption: makeExpected([["ing-1", 6]]),
+      thresholdPct: 30,
     });
     expect(result).toHaveLength(0);
   });

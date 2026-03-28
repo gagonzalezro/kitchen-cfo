@@ -20,7 +20,7 @@ export async function POST(request: NextRequest) {
     const parsed = ManualSalesSchema.safeParse(body);
     if (!parsed.success) {
       return NextResponse.json(
-        { error: "Validation failed", detail: parsed.error.issues },
+        { error: "Validation failed", details: parsed.error.flatten() },
         { status: 400 }
       );
     }
@@ -55,24 +55,19 @@ export async function POST(request: NextRequest) {
       where: { restaurantId, fileHash },
     });
 
-    let replaced = false;
-
-    if (existingBatch) {
-      // Upsert: delete old lines and update batch dates
-      await prisma.salesLine.deleteMany({
-        where: { salesBatchId: existingBatch.id },
-      });
-      replaced = true;
-    }
-
     // Filter to days with actual revenue
     const activeDays = entries.filter((e) => e.revenue > 0);
+    const replaced = !!existingBatch;
 
     // Create or update batch + create new lines in transaction
     const result = await prisma.$transaction(async (tx) => {
       let batch;
 
       if (existingBatch) {
+        // Delete old lines inside the transaction to avoid partial writes
+        await tx.salesLine.deleteMany({
+          where: { salesBatchId: existingBatch.id },
+        });
         batch = await tx.salesBatch.update({
           where: { id: existingBatch.id },
           data: {

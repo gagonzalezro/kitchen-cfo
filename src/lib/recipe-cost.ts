@@ -2,6 +2,8 @@
 // Shared helpers for recipe ingredient cost calculations.
 // Used by both the recipe list page and the recipe detail page.
 
+import { Decimal } from "decimal.js";
+
 /** Compute AP cost for a single recipe ingredient line.
  *  Formula mirrors GET /api/recipes: costAP = (quantityEP / (yieldPct/100)) * currentPriceAP
  */
@@ -11,13 +13,13 @@ export function computeLineCost(
   priceAP: number,
 ): number {
   if (quantityEP <= 0 || yieldPct <= 0 || priceAP <= 0) return 0;
-  return (quantityEP / (yieldPct / 100)) * priceAP;
+  return new Decimal(quantityEP).div(new Decimal(yieldPct).div(100)).mul(priceAP).toNumber();
 }
 
 /** Cost of a sub-recipe line: costPerServing (theoreticalCostAud) × quantity (servings used) */
 export function computeSubRecipeLineCost(costPerServing: number, quantity: number): number {
   if (costPerServing <= 0 || quantity <= 0) return 0;
-  return costPerServing * quantity;
+  return new Decimal(costPerServing).mul(quantity).toNumber();
 }
 
 export const UNIT_DISPLAY: Record<string, string> = {

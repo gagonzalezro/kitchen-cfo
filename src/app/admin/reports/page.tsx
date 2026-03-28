@@ -226,49 +226,57 @@ export default function ReportsPage() {
     setGenerating(true);
     setGenResult(null);
 
-    const res = await fetch("/api/reports/generate", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ weekStart, weekEnd, sendEmail }),
-    });
+    try {
+      const res = await fetch("/api/reports/generate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ weekStart, weekEnd, sendEmail }),
+      });
 
-    const data = await res.json();
+      const data = await res.json();
 
-    if (res.ok || res.status === 207 || res.status === 201) {
-      setGenResult({ ok: true, ...data });
-      void refresh();
-    } else {
-      setGenResult({ ok: false, error: data.error, code: data.code });
+      if (res.ok || res.status === 207 || res.status === 201) {
+        setGenResult({ ok: true, ...data });
+        void refresh();
+      } else {
+        setGenResult({ ok: false, error: data.error, code: data.code });
+      }
+    } catch {
+      setGenResult({ ok: false, error: "Network error. Please try again." });
+    } finally {
+      setGenerating(false);
     }
-
-    setGenerating(false);
   }
 
   async function handleFeedback() {
     if (!selectedReport) return;
 
     setFeedbackSaving(true);
-    const res = await fetch("/api/report-feedback", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        weeklyReportId: selectedReport,
-        accuracyRating: Number(rating),
-        comment,
-      }),
-    });
+    try {
+      const res = await fetch("/api/report-feedback", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          weeklyReportId: selectedReport,
+          accuracyRating: Number(rating),
+          comment,
+        }),
+      });
 
-    if (res.ok) {
-      setSelectedReport(null);
-      setComment("");
-      setRating("5");
-      toast.success("Feedback saved");
-      void refresh();
-    } else {
-      toast.error("Failed to save feedback");
+      if (res.ok) {
+        setSelectedReport(null);
+        setComment("");
+        setRating("5");
+        toast.success("Feedback saved");
+        void refresh();
+      } else {
+        toast.error("Failed to save feedback");
+      }
+    } catch {
+      toast.error("Network error. Please try again.");
+    } finally {
+      setFeedbackSaving(false);
     }
-
-    setFeedbackSaving(false);
   }
 
   function openGenerateForm() {
@@ -294,7 +302,7 @@ export default function ReportsPage() {
     if (!search.trim()) return byStatus;
     const q = search.toLowerCase();
     return byStatus.filter((report) => {
-      const weekLabel = `${new Date(report.weekStart).toLocaleDateString()} ${new Date(report.weekEnd).toLocaleDateString()}`;
+      const weekLabel = `${new Date(report.weekStart).toLocaleDateString("en-AU")} ${new Date(report.weekEnd).toLocaleDateString("en-AU")}`;
       return (
         weekLabel.toLowerCase().includes(q) ||
         report.status.toLowerCase().includes(q) ||
@@ -434,7 +442,7 @@ export default function ReportsPage() {
           {
             label: "Last Generated",
             value: latestReport
-              ? new Date(latestReport.generatedAt).toLocaleDateString()
+              ? new Date(latestReport.generatedAt).toLocaleDateString("en-AU")
               : "—",
             description: latestReport
               ? "most recent report date"
@@ -695,7 +703,7 @@ export default function ReportsPage() {
               rows={[
                 {
                   label: "Week",
-                  value: `${new Date(latestReport.weekStart).toLocaleDateString()} – ${new Date(latestReport.weekEnd).toLocaleDateString()}`,
+                  value: `${new Date(latestReport.weekStart).toLocaleDateString("en-AU")} – ${new Date(latestReport.weekEnd).toLocaleDateString("en-AU")}`,
                   emphasis: "secondary",
                   valueClassName: "text-base leading-6",
                 },
@@ -713,7 +721,7 @@ export default function ReportsPage() {
                   label: "Generated",
                   value: new Date(
                     latestReport.generatedAt,
-                  ).toLocaleDateString(),
+                  ).toLocaleDateString("en-AU"),
                   emphasis: "secondary",
                 },
               ]}
@@ -980,7 +988,7 @@ export default function ReportsPage() {
             <DialogTitle>Rate Report Accuracy</DialogTitle>
             <DialogDescription>
               {selectedReportData
-                ? `${new Date(selectedReportData.weekStart).toLocaleDateString()} – ${new Date(selectedReportData.weekEnd).toLocaleDateString()} · `
+                ? `${new Date(selectedReportData.weekStart).toLocaleDateString("en-AU")} – ${new Date(selectedReportData.weekEnd).toLocaleDateString("en-AU")} · `
                 : ""}
               Capture whether the numbers and narrative matched what actually
               happened in the kitchen.

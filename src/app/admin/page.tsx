@@ -39,6 +39,7 @@ interface ReportSummary {
   foodCostRealPct: number;
   varianceAud: number;
   recipeCoveragePct: number;
+  foodCostTargetPct: number | null;
 }
 
 export default function DashboardPage() {
@@ -50,8 +51,12 @@ export default function DashboardPage() {
     if (session.isPending || !session.data) return;
     let cancelled = false;
     async function load() {
-      const res = await fetch("/api/reports");
-      if (!cancelled && res.ok) setReports(await res.json());
+      try {
+        const res = await fetch("/api/reports");
+        if (!cancelled && res.ok) setReports(await res.json());
+      } catch {
+        // Fetch failed — reports stays empty, dashboard shows empty state
+      }
       if (!cancelled) setLoading(false);
     }
     void load();
@@ -162,7 +167,7 @@ export default function DashboardPage() {
         <div className="grid gap-8 xl:grid-cols-[minmax(0,1.18fr)_minmax(20rem,0.82fr)]">
           {/* Main: Multi-week trend charts */}
           <div className="flex flex-col gap-6">
-            <FcTrendChart data={chartData} targetPct={latest ? 29 : undefined} />
+            <FcTrendChart data={chartData} targetPct={latest?.foodCostTargetPct ?? undefined} />
             <RevenueVarianceChart data={chartData} />
 
             {/* Revenue + Variance Table */}

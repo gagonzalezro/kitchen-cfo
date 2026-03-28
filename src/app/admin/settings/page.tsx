@@ -5,6 +5,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { History, Save, Settings, Loader2 } from "lucide-react";
 import { toast } from "sonner";
+import { useSession } from "@/lib/auth-client";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -32,6 +33,7 @@ type RestaurantData = {
 };
 
 export default function SettingsPage() {
+  const session = useSession();
   const [data, setData] = useState<RestaurantData | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -52,11 +54,14 @@ export default function SettingsPage() {
   }, []);
 
   useEffect(() => {
+    if (session.isPending || !session.data) return;
+    let cancelled = false;
     Promise.all([
       fetch("/api/restaurant").then((r) => r.json()),
       fetch("/api/calibrations").then((r) => r.json()).catch(() => []),
     ])
       .then(([d, cals]: [RestaurantData, CalibrationEntry[]]) => {
+        if (cancelled) return;
         setData(d);
         setName(d.name);
         setConcept(d.concept ?? "");
@@ -65,9 +70,10 @@ export default function SettingsPage() {
         setTargetPct(String(d.foodCostTargetPct));
         if (Array.isArray(cals)) setCalibrations(cals);
       })
-      .catch(() => toast.error("Failed to load settings"))
-      .finally(() => setLoading(false));
-  }, []);
+      .catch(() => { if (!cancelled) toast.error("Failed to load settings"); })
+      .finally(() => { if (!cancelled) setLoading(false); });
+    return () => { cancelled = true; };
+  }, [session.isPending, session.data]);
 
   async function handleSave() {
     setSaving(true);
@@ -94,15 +100,15 @@ export default function SettingsPage() {
       setData(updated);
       toast.success("Settings saved");
 
-      // Log calibration if target changed
-      if (data && parseFloat(targetPct) !== data.foodCostTargetPct) {
+      // Log calibration if target changed — use server response to avoid stale closure
+      if (data && parseFloat(targetPct) !== updated.foodCostTargetPct) {
         fetch("/api/calibrations", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             field: "foodCostTargetPct",
             oldValue: String(data.foodCostTargetPct),
-            newValue: targetPct,
+            newValue: String(updated.foodCostTargetPct),
             reason: "Updated via settings page",
           }),
         }).then(() => loadCalibrations()).catch(() => {});
@@ -235,7 +241,7 @@ export default function SettingsPage() {
                     <p className="text-xs text-muted-foreground">{c.reason}</p>
                   </div>
                   <span className="shrink-0 text-[10px] text-muted-foreground/60">
-                    {new Date(c.changedAt).toLocaleDateString()}
+                    {new Date(c.changedAt).toLocaleDateString("en-AU")}
                   </span>
                 </div>
               ))}

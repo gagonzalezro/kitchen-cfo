@@ -1,6 +1,7 @@
 // src/app/api/sales/route.ts
 // GET /api/sales — list sales batches for restaurant
 
+import { Decimal } from "decimal.js";
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { requireTenantRestaurantId, handleTenantError } from "@/lib/tenant";
@@ -26,10 +27,9 @@ export async function GET() {
 
     return NextResponse.json(
       batches.map((batch) => {
-        const totalRevenue = batch.lines.reduce(
-          (sum, line) => sum + Number(line.revenue),
-          0,
-        );
+        const totalRevenue = batch.lines
+          .reduce((sum, line) => sum.plus(line.revenue.toString()), new Decimal(0))
+          .toNumber();
         const activeDays = new Set(
           batch.lines.map((line) =>
             new Date(line.date).toISOString().slice(0, 10),

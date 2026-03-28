@@ -362,42 +362,51 @@ export default function SalesPage() {
 
     setUploading(true);
     setResult(null);
-    const formData = new FormData();
-    formData.append("file", file);
+    try {
+      const formData = new FormData();
+      formData.append("file", file);
 
-    const res = await fetch("/api/sales/upload", {
-      method: "POST",
-      body: formData,
-    });
+      const res = await fetch("/api/sales/upload", {
+        method: "POST",
+        body: formData,
+      });
 
-    const data = await res
-      .json()
-      .catch(() => ({ error: `Server error (${res.status})` }));
+      const data = await res
+        .json()
+        .catch(() => ({ error: `Server error (${res.status})` }));
 
-    if (res.ok || res.status === 201) {
-      setResult({ ok: true, ...data });
-      void refresh();
-    } else if (res.status === 409) {
-      toast.error(data.message || "This file was already uploaded");
-      setResult(null);
-    } else {
-      setResult({ ok: false, ...data });
+      if (res.ok || res.status === 201) {
+        setResult({ ok: true, ...data });
+        void refresh();
+      } else if (res.status === 409) {
+        toast.error(data.message || "This file was already uploaded");
+        setResult(null);
+      } else {
+        setResult({ ok: false, ...data });
+      }
+    } catch {
+      setResult({ ok: false, error: "Network error. Please try again." });
+    } finally {
+      setUploading(false);
     }
-
-    setUploading(false);
   }
 
   async function handleDelete(batchId: string) {
     setDeleting(batchId);
-    const res = await fetch(`/api/sales/${batchId}`, { method: "DELETE" });
-    if (res.ok) {
-      setBatches((prev) => prev.filter((b) => b.id !== batchId));
-      toast.success("Batch deleted");
-    } else {
-      const data = await res.json().catch(() => ({ error: "Delete failed" }));
-      toast.error(data.error ?? "Delete failed");
+    try {
+      const res = await fetch(`/api/sales/${batchId}`, { method: "DELETE" });
+      if (res.ok) {
+        setBatches((prev) => prev.filter((b) => b.id !== batchId));
+        toast.success("Batch deleted");
+      } else {
+        const data = await res.json().catch(() => ({ error: "Delete failed" }));
+        toast.error(data.error ?? "Delete failed");
+      }
+    } catch {
+      toast.error("Network error. Please try again.");
+    } finally {
+      setDeleting(null);
     }
-    setDeleting(null);
   }
 
   function handlePreviewChange(open: boolean) {

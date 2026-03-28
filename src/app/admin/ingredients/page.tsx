@@ -1,10 +1,11 @@
 "use client";
 
-import { Suspense, startTransition, useDeferredValue, useEffect, useMemo, useState } from "react";
-import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { Suspense, useDeferredValue, useEffect, useMemo, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import { Plus } from "lucide-react";
 import { useSession } from "@/lib/auth-client";
 import { formatAud, formatDateLabel } from "@/lib/format";
+import { useViewParams } from "@/lib/use-view-params";
 import { AdminEmptyState } from "@/components/admin/empty-state";
 import { AdminPageHeader } from "@/components/admin/page-header";
 import { AdminSavedViews } from "@/components/admin/saved-views";
@@ -54,7 +55,6 @@ type IngredientSortKey =
 function IngredientsPageContent() {
   const session = useSession();
   const router = useRouter();
-  const pathname = usePathname();
   const searchParams = useSearchParams();
   const [ingredients, setIngredients] = useState<Ingredient[]>([]);
   const [loading, setLoading] = useState(true);
@@ -161,29 +161,12 @@ function IngredientsPageContent() {
     [ingredients.length, activeCount]
   );
 
-  function updateViewParams(next: { view?: StatusFilter; q?: string }) {
-    const params = new URLSearchParams(searchParams.toString());
-    const nextView = next.view ?? filter;
-    const nextQuery = next.q ?? search;
-
-    if (nextView === "all") {
-      params.delete("view");
-    } else {
-      params.set("view", nextView);
-    }
-
-    if (nextQuery.trim()) {
-      params.set("q", nextQuery);
-    } else {
-      params.delete("q");
-    }
-
-    const query = params.toString();
-    ingredientsPagination.resetPage();
-    startTransition(() => {
-      router.replace(query ? `${pathname}?${query}` : pathname, { scroll: false });
-    });
-  }
+  const updateViewParams = useViewParams<StatusFilter>({
+    currentView: filter,
+    currentSearch: search,
+    defaultView: "all",
+    resetPage: ingredientsPagination.resetPage,
+  });
 
   return (
     <div className="flex flex-col gap-8">

@@ -361,13 +361,16 @@ export async function POST(request: NextRequest) {
         include: { lines: true },
       });
 
+      // Deduplicate: one price update per ingredient (last matched line wins per
+      // invoice order — avoids redundant writes when same ingredient appears twice)
+      const priceUpdates = new Map<string, Decimal>();
       for (const ml of matchedLines) {
+        priceUpdates.set(ml.ingredientId, ml.baseUnitCost);
+      }
+      for (const [ingredientId, baseUnitCost] of priceUpdates) {
         await tx.ingredient.update({
-          where: { id: ml.ingredientId },
-          data: {
-            currentPriceAP: ml.baseUnitCost,
-            priceUpdatedAt: new Date(),
-          },
+          where: { id: ingredientId },
+          data: { currentPriceAP: baseUnitCost, priceUpdatedAt: new Date() },
         });
       }
 

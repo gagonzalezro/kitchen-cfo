@@ -84,7 +84,7 @@ export default async function ReportDetailPage({ params }: PageProps) {
       actions={
         <div className="flex gap-2">
           <Button variant="outline" size="sm" asChild>
-            <Link href={`/api/reports/${id}/pdf`} target="_blank">
+            <Link href={`/api/reports/${id}/pdf`} target="_blank" rel="noopener noreferrer">
               <Printer data-icon="inline-start" />
               PDF
             </Link>

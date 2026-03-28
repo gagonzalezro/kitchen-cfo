@@ -29,8 +29,8 @@ export async function GET(
     const { restaurantId } = await requireTenantRestaurantId();
     const { id } = await params;
 
-    const report = await prisma.weeklyReport.findUnique({ where: { id } });
-    if (!report || report.restaurantId !== restaurantId) {
+    const report = await prisma.weeklyReport.findFirst({ where: { id, restaurantId } });
+    if (!report) {
       return NextResponse.json({ error: "Report not found" }, { status: 404 });
     }
 

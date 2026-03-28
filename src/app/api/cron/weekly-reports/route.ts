@@ -114,20 +114,30 @@ export async function GET(request: NextRequest) {
             data: { narrativeOwner, narrativeChef, status: "GENERATED" },
           });
 
-          // Send emails if configured
+          // Send emails if configured — only mark SENT if at least one succeeds
+          let emailSent = false;
           if (restaurant.ownerEmail) {
-            await sendOwnerReport(metricsJson, narrativeOwner, restaurant.ownerEmail, report.id).catch(() => {});
+            try {
+              await sendOwnerReport(metricsJson, narrativeOwner, restaurant.ownerEmail, report.id);
+              emailSent = true;
+            } catch (emailErr) {
+              console.error(`[cron] Owner email failed for ${restaurant.name}:`, emailErr);
+            }
           }
           if (restaurant.chefEmail) {
-            await sendChefReport(metricsJson, narrativeChef, restaurant.chefEmail, report.id).catch(() => {});
+            try {
+              await sendChefReport(metricsJson, narrativeChef, restaurant.chefEmail, report.id);
+              emailSent = true;
+            } catch (emailErr) {
+              console.error(`[cron] Chef email failed for ${restaurant.name}:`, emailErr);
+            }
           }
 
-          const finalStatus = (restaurant.ownerEmail || restaurant.chefEmail) ? "SENT" : "GENERATED";
-          if (finalStatus === "SENT") {
+          if (emailSent) {
             await prisma.weeklyReport.update({ where: { id: report.id }, data: { status: "SENT" } });
           }
 
-          results.push({ restaurant: restaurant.name, status: finalStatus });
+          results.push({ restaurant: restaurant.name, status: emailSent ? "SENT" : "GENERATED" });
         } catch (llmError) {
           await prisma.weeklyReport.update({
             where: { id: report.id },

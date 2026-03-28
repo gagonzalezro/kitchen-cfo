@@ -15,6 +15,7 @@ import {
 } from "@/validators/salesJson";
 import { createRouteLogger } from "@/lib/logger";
 import { MAX_UPLOAD_BYTES } from "@/lib/sanitize";
+import { splitCsvLine } from "@/lib/parse-file";
 
 export async function POST(request: NextRequest) {
   const log = createRouteLogger("/api/sales/upload", request);
@@ -104,7 +105,7 @@ export async function POST(request: NextRequest) {
         );
       }
 
-      const headers = lines[0].split(",").map((h) => h.trim().toLowerCase());
+      const headers = splitCsvLine(lines[0]).map((h) => h.trim().toLowerCase());
       const requiredHeaders = [
         "date",
         "pos_item_code",
@@ -123,7 +124,7 @@ export async function POST(request: NextRequest) {
       }
 
       const rawRows = lines.slice(1).map((line) => {
-        const values = line.split(",");
+        const values = splitCsvLine(line);
         return headers.reduce(
           (obj, h, i) => {
             obj[h] = (values[i] ?? "").trim();

@@ -2,6 +2,7 @@
 // Zod schemas for bulk-importing inventory items, menu items, and sub-recipes
 // from POS system JSON exports.
 
+import { Decimal } from "decimal.js";
 import { z } from "zod";
 
 // ── Unit mapping (POS export → Prisma Unit enum) ──
@@ -51,7 +52,7 @@ export function convertToBaseUnit(
   if (!factors) return quantity;
   const factor = factors[toUnit];
   if (factor == null) return quantity;
-  return quantity * factor;
+  return new Decimal(quantity).mul(factor).toNumber();
 }
 
 // Nullable number → defaults to 0 (POS exports have null for missing prices/quantities)

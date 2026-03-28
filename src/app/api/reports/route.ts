@@ -44,7 +44,10 @@ export async function GET() {
 
     return NextResponse.json(
       reports.map((report) => {
-        const metrics = report.metricsJson as unknown as WeeklyMetricsJSON;
+        // metricsJson is null for reports that failed before the engine ran
+        const metrics = report.metricsJson
+          ? (report.metricsJson as unknown as WeeklyMetricsJSON)
+          : null;
         const feedback = feedbackStatsByReportId.get(report.id);
 
         return {
@@ -55,12 +58,13 @@ export async function GET() {
           dataConfidence: report.dataConfidence,
           savingsEstimated: report.savingsEstimated,
           generatedAt: report.generatedAt,
-          dciScore: metrics.dciScore,
-          salesTotal: metrics.salesTotal,
-          salesDaysCount: metrics.salesDaysCount,
-          foodCostRealPct: metrics.foodCostRealPct,
-          varianceAud: metrics.varianceAud,
-          recipeCoveragePct: metrics.recipeCoveragePct,
+          dciScore: metrics?.dciScore ?? null,
+          salesTotal: metrics?.salesTotal ?? null,
+          salesDaysCount: metrics?.salesDaysCount ?? null,
+          foodCostRealPct: metrics?.foodCostRealPct ?? null,
+          varianceAud: metrics?.varianceAud ?? null,
+          recipeCoveragePct: metrics?.recipeCoveragePct ?? null,
+          foodCostTargetPct: metrics?.foodCostTargetPct ?? null,
           feedbackCount: feedback?._count._all ?? 0,
           feedbackAverage: feedback?._avg.accuracyRating ?? null,
         };

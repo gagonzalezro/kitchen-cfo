@@ -39,7 +39,7 @@ export function ReportDisputes({ reportId }: { reportId: string }) {
     fetch(`/api/disputes?reportId=${reportId}`)
       .then((r) => r.json())
       .then((data) => { if (Array.isArray(data)) setDisputes(data); })
-      .catch(() => {})
+      .catch(() => { toast.error("Failed to load disputes"); })
       .finally(() => setLoading(false));
   }, [reportId]);
 
@@ -85,21 +85,21 @@ export function ReportDisputes({ reportId }: { reportId: string }) {
           <div className="flex flex-col gap-3 rounded-lg border border-border/40 bg-background/50 p-4">
             <div className="grid gap-3 sm:grid-cols-3">
               <div className="flex flex-col gap-1">
-                <Label className="text-xs">Field</Label>
-                <Input placeholder="e.g. yield_chicken" value={field} onChange={(e) => setField(e.target.value)} />
+                <Label htmlFor="dispute-field" className="text-xs">Field</Label>
+                <Input id="dispute-field" placeholder="e.g. yield_chicken" value={field} onChange={(e) => setField(e.target.value)} />
               </div>
               <div className="flex flex-col gap-1">
-                <Label className="text-xs">Old value</Label>
-                <Input placeholder="80" value={oldValue} onChange={(e) => setOldValue(e.target.value)} />
+                <Label htmlFor="dispute-old" className="text-xs">Old value</Label>
+                <Input id="dispute-old" placeholder="80" value={oldValue} onChange={(e) => setOldValue(e.target.value)} />
               </div>
               <div className="flex flex-col gap-1">
-                <Label className="text-xs">New value</Label>
-                <Input placeholder="75" value={newValue} onChange={(e) => setNewValue(e.target.value)} />
+                <Label htmlFor="dispute-new" className="text-xs">New value</Label>
+                <Input id="dispute-new" placeholder="75" value={newValue} onChange={(e) => setNewValue(e.target.value)} />
               </div>
             </div>
             <div className="flex flex-col gap-1">
-              <Label className="text-xs">Reason</Label>
-              <Textarea placeholder="Why this should be corrected..." value={reason} onChange={(e) => setReason(e.target.value)} rows={2} />
+              <Label htmlFor="dispute-reason" className="text-xs">Reason</Label>
+              <Textarea id="dispute-reason" placeholder="Why this should be corrected..." value={reason} onChange={(e) => setReason(e.target.value)} rows={2} />
             </div>
             <Button size="sm" onClick={handleSubmit} disabled={submitting || !field.trim() || !reason.trim()} className="self-end">
               {submitting ? <Loader2 className="mr-1 size-3.5 animate-spin" /> : <Send className="mr-1 size-3.5" />}
@@ -129,7 +129,7 @@ export function ReportDisputes({ reportId }: { reportId: string }) {
                     {d.resolvedAt && <Badge variant="secondary" className="text-[10px]">Resolved</Badge>}
                   </div>
                   <p className="text-xs text-muted-foreground">{d.reason}</p>
-                  <p className="text-[10px] text-muted-foreground/60">{new Date(d.createdAt).toLocaleDateString()}</p>
+                  <p className="text-[10px] text-muted-foreground/60">{new Date(d.createdAt).toLocaleDateString("en-AU")}</p>
                 </div>
               </div>
             ))}

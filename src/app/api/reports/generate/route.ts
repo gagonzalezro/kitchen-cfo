@@ -140,31 +140,53 @@ export async function POST(request: NextRequest) {
     }
 
     // ── Step 6: Persist as DRAFT (metrics are immutable from here) ──
-    // Use upsert to prevent race condition from concurrent requests (double-click).
-    const report = await prisma.weeklyReport.upsert({
-      where: {
-        restaurantId_weekStart: {
-          restaurantId,
-          weekStart: new Date(weekStart),
+    // Wrap in transaction: re-check SENT status atomically before writing to prevent
+    // a concurrent request from overwriting a SENT report's immutable metricsJson.
+    const upsertResult = await prisma.$transaction(async (tx) => {
+      const current = await tx.weeklyReport.findUnique({
+        where: {
+          restaurantId_weekStart: { restaurantId, weekStart: new Date(weekStart) },
         },
-      },
-      update: {
-        metricsJson: metricsJson as object,
-        dataConfidence: metricsJson.dci,
-        savingsEstimated: metricsJson.potentialSavingsAud,
-        status: "DRAFT",
-        generatedAt: new Date(),
-      },
-      create: {
-        restaurantId,
-        weekStart: new Date(weekStart),
-        weekEnd: new Date(weekEnd),
-        metricsJson: metricsJson as object,
-        dataConfidence: metricsJson.dci,
-        savingsEstimated: metricsJson.potentialSavingsAud,
-        status: "DRAFT",
-      },
+        select: { id: true, status: true },
+      });
+      if (current?.status === "SENT") return { sentId: current.id };
+
+      return {
+        report: await tx.weeklyReport.upsert({
+          where: {
+            restaurantId_weekStart: {
+              restaurantId,
+              weekStart: new Date(weekStart),
+            },
+          },
+          update: {
+            metricsJson: metricsJson as object,
+            dataConfidence: metricsJson.dci,
+            savingsEstimated: metricsJson.potentialSavingsAud,
+            status: "DRAFT",
+            generatedAt: new Date(),
+          },
+          create: {
+            restaurantId,
+            weekStart: new Date(weekStart),
+            weekEnd: new Date(weekEnd),
+            metricsJson: metricsJson as object,
+            dataConfidence: metricsJson.dci,
+            savingsEstimated: metricsJson.potentialSavingsAud,
+            status: "DRAFT",
+          },
+        }),
+      };
     });
+
+    if ("sentId" in upsertResult) {
+      return NextResponse.json(
+        { error: "Report already sent for this week", reportId: upsertResult.sentId },
+        { status: 409 }
+      );
+    }
+
+    const report = upsertResult.report;
 
     // ── Step 7: Generate narratives (Claude API — non-fatal) ──
     const priorWeeks = priorReports.slice(1).map(

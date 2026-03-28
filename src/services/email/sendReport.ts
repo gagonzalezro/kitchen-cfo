@@ -22,8 +22,11 @@ async function sendWithRetry(
       await fn();
       return;
     } catch (err) {
+      // Don't retry permanent client errors (4xx) — only retry transient/server errors
+      const status = (err as { statusCode?: number }).statusCode;
+      if (status && status >= 400 && status < 500) throw err;
       if (attempt === maxAttempts) throw err;
-      // Exponential backoff: 1s, 2s, 4s
+      // Exponential backoff: 1s, 2s
       await new Promise((r) => setTimeout(r, 1000 * Math.pow(2, attempt - 1)));
     }
   }

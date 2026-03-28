@@ -24,10 +24,11 @@ export interface PrepLossInput {
 
 /**
  * Detects unexplained prep loss per ingredient.
- * unexplainedQty = observedConsumed - expectedUsable
- * where expectedUsable = purchased × (yieldPct / 100)
- * and observedConsumed = theoretical from recipes (what SHOULD have been used)
- * If unexplained > threshold: the kitchen is losing more than yield predicts.
+ * Compares AP quantities: how much was purchased vs how much AP the recipes needed.
+ * theoreticalAP = consumed / (yieldPct / 100)  — AP needed to produce the EP the recipes demand
+ * unexplainedQty = purchased - theoreticalAP
+ * If unexplained < 0: the kitchen used more AP than purchased (impossible → data gap, skip).
+ * If unexplained > threshold: more was purchased than recipes needed → waste or prep loss.
  */
 export function detectPrepLoss(input: PrepLossInput): PrepLossSignal[] {
   const threshold = input.thresholdPct ?? 5;
@@ -40,10 +41,12 @@ export function detectPrepLoss(input: PrepLossInput): PrepLossSignal[] {
     const consumed = input.expectedConsumption.get(ing.id);
     if (!consumed || consumed.isZero()) continue;
 
-    const expectedUsable = purchased.mul(ing.yieldPct).div(100);
-    const unexplained = consumed.minus(expectedUsable);
+    // Convert consumed (EP recipe qty) to AP: how much AP was needed to get that EP
+    const theoreticalAP = consumed.div(ing.yieldPct).mul(100);
+    // Unexplained = purchased AP minus what recipes needed in AP
+    const unexplained = purchased.minus(theoreticalAP);
 
-    // Only flag when consumed > expectedUsable (more was used than yield should allow)
+    // Only flag when purchased > theoreticalAP (more was bought than recipes needed)
     if (unexplained.isNegative() || unexplained.isZero()) continue;
 
     const lossPct = unexplained.div(purchased).mul(100);
@@ -55,11 +58,11 @@ export function detectPrepLoss(input: PrepLossInput): PrepLossSignal[] {
       ingredientName: ing.name,
       ingredientId: ing.id,
       purchasedQty: purchased.toDecimalPlaces(2).toNumber(),
-      expectedUsableQty: expectedUsable.toDecimalPlaces(2).toNumber(),
+      expectedUsableQty: theoreticalAP.toDecimalPlaces(2).toNumber(),
       observedConsumedQty: consumed.toDecimalPlaces(2).toNumber(),
       unexplainedQty: unexplained.toDecimalPlaces(2).toNumber(),
       estimatedImpactAud: impact.toDecimalPlaces(2).toNumber(),
-      reason: `${ing.name}: ${unexplained.toFixed(1)} units lost beyond expected yield (${ing.yieldPct}%). Estimated cost: $${impact.toFixed(2)}.`,
+      reason: `${ing.name}: ${unexplained.toFixed(1)} units excess beyond recipe needs (yield ${ing.yieldPct}%). Estimated cost: $${impact.toFixed(2)}.`,
     });
   }
 

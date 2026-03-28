@@ -60,7 +60,15 @@ function RevenueTooltip({ active, payload, label }: ChartTooltipProps) {
 }
 
 export function FcTrendChart({ data, targetPct }: { data: TrendDataPoint[]; targetPct?: number }) {
-  if (data.length < 2) return null;
+  if (data.length < 2) {
+    return (
+      <Card className="gap-0 py-0 rounded-xl border-border/45 bg-card/40 shadow-none backdrop-blur-sm">
+        <CardContent className="flex flex-col items-center justify-center gap-2 px-6 py-12">
+          <p className="text-sm text-muted-foreground">At least 2 weeks of data needed for FC% trend chart.</p>
+        </CardContent>
+      </Card>
+    );
+  }
 
   return (
     <Card className="gap-0 py-0 rounded-xl border-border/45 bg-card/40 shadow-none backdrop-blur-sm">
@@ -122,7 +130,15 @@ export function FcTrendChart({ data, targetPct }: { data: TrendDataPoint[]; targ
 }
 
 export function RevenueVarianceChart({ data }: { data: TrendDataPoint[] }) {
-  if (data.length < 2) return null;
+  if (data.length < 2) {
+    return (
+      <Card className="gap-0 py-0 rounded-xl border-border/45 bg-card/40 shadow-none backdrop-blur-sm">
+        <CardContent className="flex flex-col items-center justify-center gap-2 px-6 py-12">
+          <p className="text-sm text-muted-foreground">At least 2 weeks of data needed for revenue trend chart.</p>
+        </CardContent>
+      </Card>
+    );
+  }
 
   return (
     <Card className="gap-0 py-0 rounded-xl border-border/45 bg-card/40 shadow-none backdrop-blur-sm">

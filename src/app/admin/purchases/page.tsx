@@ -2,14 +2,13 @@
 
 import {
   Suspense,
-  startTransition,
   useCallback,
   useDeferredValue,
   useEffect,
   useMemo,
   useState,
 } from "react";
-import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import {
   ArrowUpRight,
   AlertCircle,
@@ -28,6 +27,7 @@ import {
 import Link from "next/link";
 import { useSession } from "@/lib/auth-client";
 import { formatAud, formatDateLabel } from "@/lib/format";
+import { useViewParams } from "@/lib/use-view-params";
 import { AdminEmptyState } from "@/components/admin/empty-state";
 import { AdminHistoryPreviewDialog } from "@/components/admin/history-preview-dialog";
 import { AdminPageHeader } from "@/components/admin/page-header";
@@ -383,7 +383,6 @@ function ManualPurchaseLineEditor({
 function PurchasesPageContent() {
   const session = useSession();
   const router = useRouter();
-  const pathname = usePathname();
   const searchParams = useSearchParams();
   const [batches, setBatches] = useState<PurchaseBatch[]>([]);
   const [ingredients, setIngredients] = useState<Ingredient[]>([]);
@@ -818,31 +817,12 @@ function PurchasesPageContent() {
     ];
   }, [batches]);
 
-  function updateViewParams(next: { view?: PurchaseView; q?: string }) {
-    const params = new URLSearchParams(searchParams.toString());
-    const nextView = next.view ?? view;
-    const nextQuery = next.q ?? search;
-
-    if (nextView === "all") {
-      params.delete("view");
-    } else {
-      params.set("view", nextView);
-    }
-
-    if (nextQuery.trim()) {
-      params.set("q", nextQuery);
-    } else {
-      params.delete("q");
-    }
-
-    const query = params.toString();
-    batchesPagination.resetPage();
-    startTransition(() => {
-      router.replace(query ? `${pathname}?${query}` : pathname, {
-        scroll: false,
-      });
-    });
-  }
+  const updateViewParams = useViewParams<PurchaseView>({
+    currentView: view,
+    currentSearch: search,
+    defaultView: "all",
+    resetPage: batchesPagination.resetPage,
+  });
   const previewMeta = useMemo(
     () => batches.find((batch) => batch.id === previewBatchId) ?? null,
     [batches, previewBatchId],

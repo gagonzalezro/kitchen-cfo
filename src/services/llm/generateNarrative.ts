@@ -29,11 +29,8 @@ export async function generateNarrative(
       );
       return await generateNarrativeClaude(metrics, type, ctx?.priorMetrics, ctx?.priorWeeks);
     } catch (err) {
-      // Auth/config errors should be logged — silent degradation hides broken deploys
-      const errName = err instanceof Error ? err.constructor.name : "";
-      if (errName === "AuthenticationError" || errName === "PermissionDeniedError") {
-        console.error(`Claude API ${errName} — check ANTHROPIC_API_KEY:`, err);
-      }
+      // Log all Claude API errors — silent degradation hides broken deploys
+      console.error("[narrative] Claude API error, falling back to deterministic:", err);
       // Non-fatal: fall through to deterministic
     }
   }

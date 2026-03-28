@@ -136,7 +136,7 @@ function parseCsv(text: string): Record<string, unknown>[] {
   });
 }
 
-function splitCsvLine(line: string): string[] {
+export function splitCsvLine(line: string): string[] {
   const result: string[] = [];
   let current = "";
   let inQuotes = false;

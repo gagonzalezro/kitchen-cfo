@@ -6,16 +6,7 @@
 import type { WeeklyMetricsJSON } from "@/domain/types";
 import type { Insight, InsightSeverity } from "./types";
 import { RULES } from "@/domain/config/rules";
-
-// ─── Formatters (internal) ──────────────────────────────────────────────────
-
-function aud(n: number): string {
-  return `$${Math.abs(n).toFixed(2)}`;
-}
-
-function pct(n: number): string {
-  return `${n.toFixed(1)}%`;
-}
+import { inlineAud as aud, inlinePct as pct } from "@/lib/format";
 
 // ─── Main ───────────────────────────────────────────────────────────────────
 

@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { toast } from "sonner";
+import { useSession } from "@/lib/auth-client";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -24,13 +25,17 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 
 type IngredientOption = { id: string; name: string; baseUnit: string };
-type RecipeLine = { ingredientId: string; name: string; quantityEP: string; unit: string };
+type RecipeLine = { key: string; ingredientId: string; name: string; quantityEP: string; unit: string };
 
 const STEPS = ["Name", "Ingredients", "Review"] as const;
 type Step = (typeof STEPS)[number];
 
+let lineKeyCounter = 0;
+function nextLineKey() { return `line-${++lineKeyCounter}`; }
+
 export default function RecipeInterviewPage() {
   const router = useRouter();
+  const session = useSession();
   const [step, setStep] = useState<Step>("Name");
   const [saving, setSaving] = useState(false);
 
@@ -41,21 +46,24 @@ export default function RecipeInterviewPage() {
   // Step 2: Ingredients
   const [ingredients, setIngredients] = useState<IngredientOption[]>([]);
   const [lines, setLines] = useState<RecipeLine[]>([
-    { ingredientId: "", name: "", quantityEP: "", unit: "" },
+    { key: nextLineKey(), ingredientId: "", name: "", quantityEP: "", unit: "" },
   ]);
 
   // Load ingredients list
   useEffect(() => {
+    if (session.isPending || !session.data) return;
+    let cancelled = false;
     fetch("/api/ingredients")
       .then((r) => r.json())
       .then((data: { id: string; name: string; baseUnit: string }[]) => {
-        if (Array.isArray(data)) setIngredients(data);
+        if (!cancelled && Array.isArray(data)) setIngredients(data);
       })
       .catch(() => {});
-  }, []);
+    return () => { cancelled = true; };
+  }, [session.isPending, session.data]);
 
   function addLine() {
-    setLines((prev) => [...prev, { ingredientId: "", name: "", quantityEP: "", unit: "" }]);
+    setLines((prev) => [...prev, { key: nextLineKey(), ingredientId: "", name: "", quantityEP: "", unit: "" }]);
   }
 
   function removeLine(idx: number) {
@@ -218,7 +226,7 @@ export default function RecipeInterviewPage() {
 
             <div className="flex flex-col gap-3">
               {lines.map((line, idx) => (
-                <div key={idx} className="flex items-end gap-2">
+                <div key={line.key} className="flex items-end gap-2">
                   <div className="flex-1">
                     {idx === 0 && <Label className="mb-1.5 block text-xs">Ingredient</Label>}
                     <Select

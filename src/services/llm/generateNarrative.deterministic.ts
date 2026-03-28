@@ -10,16 +10,7 @@
 import type { WeeklyMetricsJSON } from "@/domain/types";
 import { deriveInsights } from "@/domain/insights/derive";
 import type { Insight } from "@/domain/insights/types";
-
-// ─── Formatters ──────────────────────────────────────────────────────────────
-
-function aud(n: number): string {
-  return `AUD $${Math.abs(n).toFixed(2)}`;
-}
-
-function pct(n: number): string {
-  return `${n.toFixed(1)}%`;
-}
+import { inlineAud as aud, inlinePct as pct } from "@/lib/format";
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 

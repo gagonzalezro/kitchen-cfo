@@ -125,7 +125,7 @@ describe("generateOwnerNarrative", () => {
   it("produces a non-empty string with financial opening", () => {
     const result = generateOwnerNarrative(BASE_METRICS);
     expect(result.length).toBeGreaterThan(50);
-    expect(result).toContain("AUD $1000.00");
+    expect(result).toContain("$1000.00");
     expect(result).toContain("33.0%");
   });
 
@@ -137,7 +137,7 @@ describe("generateOwnerNarrative", () => {
 
   it("includes savings closing when potentialSavingsAud > 0", () => {
     const result = generateOwnerNarrative(BASE_METRICS);
-    expect(result).toContain("AUD $56.00");
+    expect(result).toContain("$56.00");
   });
 
   it("includes DCI warning when dci is LOW", () => {
@@ -184,7 +184,7 @@ describe("generateChefNarrative", () => {
     const result = generateChefNarrative(BASE_METRICS);
     expect(result.length).toBeGreaterThan(50);
     expect(result).toContain("kitchen");
-    expect(result).toContain("AUD $1000.00");
+    expect(result).toContain("$1000.00");
   });
 
   it("includes opportunities when issues exist", () => {
