@@ -28,6 +28,7 @@ import {
 } from "@/lib/parse-file";
 import { Unit } from "@prisma/client";
 import { createRouteLogger } from "@/lib/logger";
+import { MAX_UPLOAD_BYTES } from "@/lib/sanitize";
 
 type ImportType = "inventory" | "menuitems" | "subrecipes" | "suppliers" | "mmitem" | "menuprofit";
 
@@ -46,6 +47,12 @@ export async function POST(request: NextRequest) {
 
     if (!file && !pastedText) {
       return NextResponse.json({ error: "No file or text provided" }, { status: 400 });
+    }
+    if (file && file.size > MAX_UPLOAD_BYTES) {
+      return NextResponse.json({ error: "File too large (max 10 MB)" }, { status: 413 });
+    }
+    if (pastedText && pastedText.length > MAX_UPLOAD_BYTES) {
+      return NextResponse.json({ error: "Text too large (max 10 MB)" }, { status: 413 });
     }
 
     // ── Pasted JSON text: auto-detect type and route ──

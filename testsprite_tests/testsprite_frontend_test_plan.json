@@ -1,0 +1,2282 @@
+[
+  {
+    "id": "TC001",
+    "title": "Sign in successfully and reach the dashboard",
+    "description": "Verifies a user can sign in with valid credentials and land on the admin dashboard.",
+    "category": "Authentication",
+    "priority": "High",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /auth/signin"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the email field with {{LOGIN_USER}}"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the password field with {{LOGIN_PASSWORD}}"
+      },
+      {
+        "type": "action",
+        "description": "Submit the login form"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the user lands on the dashboard"
+      }
+    ]
+  },
+  {
+    "id": "TC002",
+    "title": "Show an error on invalid credentials",
+    "description": "Verifies sign-in shows an error when credentials are invalid.",
+    "category": "Authentication",
+    "priority": "High",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /auth/signin"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the email field with invalid-user@example.com"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the password field with wrong-password"
+      },
+      {
+        "type": "action",
+        "description": "Submit the login form"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify an authentication error message is visible"
+      }
+    ]
+  },
+  {
+    "id": "TC003",
+    "title": "Navigate from sign-in to sign-up",
+    "description": "Verifies the sign-in page provides navigation to the registration flow.",
+    "category": "Authentication",
+    "priority": "Medium",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /auth/signin"
+      },
+      {
+        "type": "action",
+        "description": "Click the link to register"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the registration form is displayed"
+      }
+    ]
+  },
+  {
+    "id": "TC004",
+    "title": "Navigate from sign-in to forgot password",
+    "description": "Verifies the sign-in page provides navigation to the password reset flow.",
+    "category": "Authentication",
+    "priority": "Medium",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /auth/signin"
+      },
+      {
+        "type": "action",
+        "description": "Click the link to reset password"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the password reset request form is displayed"
+      }
+    ]
+  },
+  {
+    "id": "TC005",
+    "title": "Submit password reset request",
+    "description": "Verifies a user can request a password reset and see a confirmation.",
+    "category": "Authentication",
+    "priority": "High",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /auth/forgot-password"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the email field with {{LOGIN_USER}}"
+      },
+      {
+        "type": "action",
+        "description": "Submit the password reset request"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify a confirmation that a reset email was sent is visible"
+      }
+    ]
+  },
+  {
+    "id": "TC006",
+    "title": "Sign-up page loads and registration can be submitted",
+    "description": "Verifies a user can fill registration details and submit the registration form.",
+    "category": "Authentication",
+    "priority": "Medium",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /auth/sign-up"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the registration email field with new.user+e2e@example.com"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the registration password field with a valid password"
+      },
+      {
+        "type": "action",
+        "description": "Fill in any other required registration fields with valid values"
+      },
+      {
+        "type": "action",
+        "description": "Submit the registration form"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the user is taken to an authenticated post-registration page"
+      }
+    ]
+  },
+  {
+    "id": "TC007",
+    "title": "Prevent sign-in submission with missing required fields",
+    "description": "Verifies the sign-in form blocks submission and shows validation when required fields are empty.",
+    "category": "Authentication",
+    "priority": "Low",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /auth/signin"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the email field with {{LOGIN_USER}}"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the password field with an empty value"
+      },
+      {
+        "type": "action",
+        "description": "Submit the login form"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify a required-field validation error is visible"
+      }
+    ]
+  },
+  {
+    "id": "TC008",
+    "title": "Dashboard charts and latest report access",
+    "description": "Verifies the dashboard shows its primary charts and allows navigation to the latest report detail.",
+    "category": "Dashboard",
+    "priority": "High",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /auth/signin"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the email field with {{LOGIN_USER}}"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the password field with {{LOGIN_PASSWORD}}"
+      },
+      {
+        "type": "action",
+        "description": "Submit the login form"
+      },
+      {
+        "type": "action",
+        "description": "Wait for the dashboard to finish loading"
+      },
+      {
+        "type": "action",
+        "description": "Click the link to view the latest report detail"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the report detail page content is displayed"
+      }
+    ]
+  },
+  {
+    "id": "TC009",
+    "title": "Switch active restaurant from the dashboard",
+    "description": "Verifies switching restaurants updates the active context visible on the dashboard.",
+    "category": "Dashboard",
+    "priority": "Medium",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /auth/signin"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the email field with {{LOGIN_USER}}"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the password field with {{LOGIN_PASSWORD}}"
+      },
+      {
+        "type": "action",
+        "description": "Submit the login form"
+      },
+      {
+        "type": "action",
+        "description": "Open the restaurant switcher in the top navigation"
+      },
+      {
+        "type": "action",
+        "description": "Select a different restaurant"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the dashboard reflects the newly selected restaurant context"
+      }
+    ]
+  },
+  {
+    "id": "TC010",
+    "title": "Dashboard primary content loads",
+    "description": "Verifies the dashboard loads and displays its core reporting visualizations.",
+    "category": "Dashboard",
+    "priority": "High",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /auth/signin"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the email field with {{LOGIN_USER}}"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the password field with {{LOGIN_PASSWORD}}"
+      },
+      {
+        "type": "action",
+        "description": "Submit the login form"
+      },
+      {
+        "type": "action",
+        "description": "Wait for the dashboard to finish loading"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify food cost trend data is displayed"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify revenue vs variance data is displayed"
+      }
+    ]
+  },
+  {
+    "id": "TC011",
+    "title": "Create a new ingredient and see it listed",
+    "description": "Verifies an ingredient can be created from the ingredient list page and appears in the list.",
+    "category": "Ingredient Management",
+    "priority": "High",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /auth/signin"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the email field with {{LOGIN_USER}}"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the password field with {{LOGIN_PASSWORD}}"
+      },
+      {
+        "type": "action",
+        "description": "Submit the login form"
+      },
+      {
+        "type": "action",
+        "description": "Click the navigation item to open ingredient management"
+      },
+      {
+        "type": "action",
+        "description": "Start adding a new ingredient"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the ingredient name field with E2E Test Ingredient"
+      },
+      {
+        "type": "action",
+        "description": "Select a valid base unit"
+      },
+      {
+        "type": "action",
+        "description": "Fill a valid yield value into the yield field"
+      },
+      {
+        "type": "action",
+        "description": "Fill a valid price value into the price field"
+      },
+      {
+        "type": "action",
+        "description": "Save the ingredient"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the ingredient list includes E2E Test Ingredient"
+      }
+    ]
+  },
+  {
+    "id": "TC012",
+    "title": "Open an ingredient detail page from the list",
+    "description": "Verifies an ingredient row can be opened to view details.",
+    "category": "Ingredient Management",
+    "priority": "High",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /auth/signin"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the email field with {{LOGIN_USER}}"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the password field with {{LOGIN_PASSWORD}}"
+      },
+      {
+        "type": "action",
+        "description": "Submit the login form"
+      },
+      {
+        "type": "action",
+        "description": "Click the navigation item to open ingredient management"
+      },
+      {
+        "type": "action",
+        "description": "Click an ingredient row to open its detail"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the ingredient detail view is displayed"
+      }
+    ]
+  },
+  {
+    "id": "TC013",
+    "title": "Edit an ingredient and save changes",
+    "description": "Verifies an ingredient can be edited and the updated value is shown after saving.",
+    "category": "Ingredient Management",
+    "priority": "High",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /auth/signin"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the email field with {{LOGIN_USER}}"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the password field with {{LOGIN_PASSWORD}}"
+      },
+      {
+        "type": "action",
+        "description": "Submit the login form"
+      },
+      {
+        "type": "action",
+        "description": "Click the navigation item to open ingredient management"
+      },
+      {
+        "type": "action",
+        "description": "Click an ingredient row to open its detail"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the ingredient name field with E2E Updated Ingredient Name"
+      },
+      {
+        "type": "action",
+        "description": "Save changes"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the ingredient name is E2E Updated Ingredient Name"
+      }
+    ]
+  },
+  {
+    "id": "TC014",
+    "title": "Delete an ingredient from its detail page",
+    "description": "Verifies an ingredient can be deleted and is no longer present in the ingredient list.",
+    "category": "Ingredient Management",
+    "priority": "Medium",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /auth/signin"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the email field with {{LOGIN_USER}}"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the password field with {{LOGIN_PASSWORD}}"
+      },
+      {
+        "type": "action",
+        "description": "Submit the login form"
+      },
+      {
+        "type": "action",
+        "description": "Click the navigation item to open ingredient management"
+      },
+      {
+        "type": "action",
+        "description": "Start adding a new ingredient"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the ingredient name field with E2E Delete Ingredient"
+      },
+      {
+        "type": "action",
+        "description": "Select a valid base unit"
+      },
+      {
+        "type": "action",
+        "description": "Fill a valid yield value into the yield field"
+      },
+      {
+        "type": "action",
+        "description": "Fill a valid price value into the price field"
+      },
+      {
+        "type": "action",
+        "description": "Save the ingredient"
+      },
+      {
+        "type": "action",
+        "description": "Click the ingredient row for E2E Delete Ingredient to open its detail"
+      },
+      {
+        "type": "action",
+        "description": "Delete the ingredient"
+      },
+      {
+        "type": "action",
+        "description": "Confirm the delete action in the app confirmation UI"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the ingredient list does not include E2E Delete Ingredient"
+      }
+    ]
+  },
+  {
+    "id": "TC015",
+    "title": "Show validation errors when required ingredient fields are missing",
+    "description": "Verifies the ingredient form prevents saving when required fields are missing.",
+    "category": "Ingredient Management",
+    "priority": "High",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /auth/signin"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the email field with {{LOGIN_USER}}"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the password field with {{LOGIN_PASSWORD}}"
+      },
+      {
+        "type": "action",
+        "description": "Submit the login form"
+      },
+      {
+        "type": "action",
+        "description": "Click the navigation item to open ingredient management"
+      },
+      {
+        "type": "action",
+        "description": "Start adding a new ingredient"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the ingredient name field with E2E Invalid Ingredient"
+      },
+      {
+        "type": "action",
+        "description": "Leave required fields empty"
+      },
+      {
+        "type": "action",
+        "description": "Save the ingredient"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify a validation error preventing save is visible"
+      }
+    ]
+  },
+  {
+    "id": "TC016",
+    "title": "Recipe list loads and displays cost-per-serving values",
+    "description": "Verifies the recipes page loads and shows a list of recipes with cost-per-serving information.",
+    "category": "Recipe Management",
+    "priority": "High",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /auth/signin"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the email field with {{LOGIN_USER}}"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the password field with {{LOGIN_PASSWORD}}"
+      },
+      {
+        "type": "action",
+        "description": "Submit the sign-in form"
+      },
+      {
+        "type": "action",
+        "description": "Navigate to /admin/recipes"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify a recipe list is displayed"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify cost-per-serving information is displayed for recipes"
+      }
+    ]
+  },
+  {
+    "id": "TC017",
+    "title": "Create a recipe with ingredient lines and see calculated cost in list",
+    "description": "Creates a recipe with ingredient quantities, saves it, and verifies it appears in the list with a calculated cost.",
+    "category": "Recipe Management",
+    "priority": "High",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /auth/signin"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the email field with {{LOGIN_USER}}"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the password field with {{LOGIN_PASSWORD}}"
+      },
+      {
+        "type": "action",
+        "description": "Submit the sign-in form"
+      },
+      {
+        "type": "action",
+        "description": "Navigate to /admin/recipes"
+      },
+      {
+        "type": "action",
+        "description": "Click the add recipe action"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the recipe name field with Test Recipe A"
+      },
+      {
+        "type": "action",
+        "description": "Add an ingredient line"
+      },
+      {
+        "type": "action",
+        "description": "Select an existing ingredient for the ingredient line"
+      },
+      {
+        "type": "action",
+        "description": "Fill a valid quantity into the quantity field"
+      },
+      {
+        "type": "action",
+        "description": "Save the recipe"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify Test Recipe A appears in the recipe list"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the recipe shows a calculated cost-per-serving value"
+      }
+    ]
+  },
+  {
+    "id": "TC018",
+    "title": "Build a recipe via guided interview wizard and see it in the list",
+    "description": "Uses the guided recipe interview flow to create a new recipe and verifies it shows in the recipes list.",
+    "category": "Recipe Management",
+    "priority": "High",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /auth/signin"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the email field with {{LOGIN_USER}}"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the password field with {{LOGIN_PASSWORD}}"
+      },
+      {
+        "type": "action",
+        "description": "Submit the sign-in form"
+      },
+      {
+        "type": "action",
+        "description": "Navigate to /admin/recipes"
+      },
+      {
+        "type": "action",
+        "description": "Click the action to start the guided recipe interview"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the recipe name field with Interview Recipe B"
+      },
+      {
+        "type": "action",
+        "description": "Proceed to the next step in the wizard"
+      },
+      {
+        "type": "action",
+        "description": "Add an ingredient in the wizard"
+      },
+      {
+        "type": "action",
+        "description": "Select an existing ingredient"
+      },
+      {
+        "type": "action",
+        "description": "Fill a valid quantity into the quantity field"
+      },
+      {
+        "type": "action",
+        "description": "Proceed through remaining steps of the wizard"
+      },
+      {
+        "type": "action",
+        "description": "Complete the wizard"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify Interview Recipe B appears in the recipe list"
+      }
+    ]
+  },
+  {
+    "id": "TC019",
+    "title": "Prevent saving a recipe with an ingredient not in the master list",
+    "description": "Attempts to add a non-existent ingredient to a recipe and verifies the UI blocks saving with a validation or unmatched-ingredient warning.",
+    "category": "Recipe Management",
+    "priority": "High",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /auth/signin"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the email field with {{LOGIN_USER}}"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the password field with {{LOGIN_PASSWORD}}"
+      },
+      {
+        "type": "action",
+        "description": "Submit the sign-in form"
+      },
+      {
+        "type": "action",
+        "description": "Navigate to /admin/recipes"
+      },
+      {
+        "type": "action",
+        "description": "Click the add recipe action"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the recipe name field with Recipe With Unknown Ingredient"
+      },
+      {
+        "type": "action",
+        "description": "Add an ingredient line"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the ingredient field with Nonexistent Ingredient XYZ"
+      },
+      {
+        "type": "action",
+        "description": "Fill a valid quantity into the quantity field"
+      },
+      {
+        "type": "action",
+        "description": "Attempt to save the recipe"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify an unmatched ingredient warning or ingredient validation error is visible"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify Recipe With Unknown Ingredient does not appear in the recipe list"
+      }
+    ]
+  },
+  {
+    "id": "TC020",
+    "title": "Edit an existing recipe and see updates reflected",
+    "description": "Edits a recipe's details and verifies the changes are visible after saving.",
+    "category": "Recipe Management",
+    "priority": "Medium",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /auth/signin"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the email field with {{LOGIN_USER}}"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the password field with {{LOGIN_PASSWORD}}"
+      },
+      {
+        "type": "action",
+        "description": "Submit the sign-in form"
+      },
+      {
+        "type": "action",
+        "description": "Navigate to /admin/recipes"
+      },
+      {
+        "type": "action",
+        "description": "Click the add recipe action"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the recipe name field with Editable Recipe C"
+      },
+      {
+        "type": "action",
+        "description": "Add an ingredient line"
+      },
+      {
+        "type": "action",
+        "description": "Select an existing ingredient for the ingredient line"
+      },
+      {
+        "type": "action",
+        "description": "Fill a valid quantity into the quantity field"
+      },
+      {
+        "type": "action",
+        "description": "Save the recipe"
+      },
+      {
+        "type": "action",
+        "description": "Open the recipe details for Editable Recipe C"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the recipe name field with Editable Recipe C Updated"
+      },
+      {
+        "type": "action",
+        "description": "Save the recipe"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify Editable Recipe C Updated appears in the recipe list"
+      }
+    ]
+  },
+  {
+    "id": "TC021",
+    "title": "Delete a recipe and confirm it is removed from the list",
+    "description": "Creates a recipe, deletes it, and verifies it no longer appears in the recipe list.",
+    "category": "Recipe Management",
+    "priority": "Medium",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /auth/signin"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the email field with {{LOGIN_USER}}"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the password field with {{LOGIN_PASSWORD}}"
+      },
+      {
+        "type": "action",
+        "description": "Submit the sign-in form"
+      },
+      {
+        "type": "action",
+        "description": "Navigate to /admin/recipes"
+      },
+      {
+        "type": "action",
+        "description": "Click the add recipe action"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the recipe name field with Delete Me Recipe D"
+      },
+      {
+        "type": "action",
+        "description": "Add an ingredient line"
+      },
+      {
+        "type": "action",
+        "description": "Select an existing ingredient for the ingredient line"
+      },
+      {
+        "type": "action",
+        "description": "Fill a valid quantity into the quantity field"
+      },
+      {
+        "type": "action",
+        "description": "Save the recipe"
+      },
+      {
+        "type": "action",
+        "description": "Open the recipe details for Delete Me Recipe D"
+      },
+      {
+        "type": "action",
+        "description": "Delete the recipe"
+      },
+      {
+        "type": "action",
+        "description": "Confirm the deletion"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify Delete Me Recipe D does not appear in the recipe list"
+      }
+    ]
+  },
+  {
+    "id": "TC022",
+    "title": "Link a recipe to a POS item",
+    "description": "Links a recipe to a POS item and verifies the link is shown on the recipe detail view after saving.",
+    "category": "Recipe Management",
+    "priority": "Low",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /auth/signin"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the email field with {{LOGIN_USER}}"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the password field with {{LOGIN_PASSWORD}}"
+      },
+      {
+        "type": "action",
+        "description": "Submit the sign-in form"
+      },
+      {
+        "type": "action",
+        "description": "Navigate to /admin/recipes"
+      },
+      {
+        "type": "action",
+        "description": "Click the add recipe action"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the recipe name field with POS Linked Recipe E"
+      },
+      {
+        "type": "action",
+        "description": "Add an ingredient line"
+      },
+      {
+        "type": "action",
+        "description": "Select an existing ingredient for the ingredient line"
+      },
+      {
+        "type": "action",
+        "description": "Fill a valid quantity into the quantity field"
+      },
+      {
+        "type": "action",
+        "description": "Select a POS item to link to the recipe"
+      },
+      {
+        "type": "action",
+        "description": "Save the recipe"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the recipe shows a linked POS item on the recipe detail view"
+      }
+    ]
+  },
+  {
+    "id": "TC023",
+    "title": "Validate required fields when creating a recipe",
+    "description": "Attempts to save a new recipe without required fields and verifies validation errors are shown and the recipe is not created.",
+    "category": "Recipe Management",
+    "priority": "Low",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /auth/signin"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the email field with {{LOGIN_USER}}"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the password field with {{LOGIN_PASSWORD}}"
+      },
+      {
+        "type": "action",
+        "description": "Submit the sign-in form"
+      },
+      {
+        "type": "action",
+        "description": "Navigate to /admin/recipes"
+      },
+      {
+        "type": "action",
+        "description": "Click the add recipe action"
+      },
+      {
+        "type": "action",
+        "description": "Attempt to save the recipe"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify required-field validation errors are visible"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the recipe is not added to the recipe list"
+      }
+    ]
+  },
+  {
+    "id": "TC024",
+    "title": "Sales POS Upload page loads and lists existing sales batches",
+    "description": "Verifies the sales upload page loads its primary content and shows a sales batch list area.",
+    "category": "Sales POS Upload",
+    "priority": "High",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /auth/signin"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the email field with {{LOGIN_USER}}"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the password field with {{LOGIN_PASSWORD}}"
+      },
+      {
+        "type": "action",
+        "description": "Submit the sign-in form"
+      },
+      {
+        "type": "action",
+        "description": "Navigate to /admin/sales"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the sales uploads page shows a list or table of sales batches"
+      }
+    ]
+  },
+  {
+    "id": "TC025",
+    "title": "Upload POS JSON creates a new sales batch and shows sales lines count",
+    "description": "Uploads a POS JSON file and verifies the UI shows an upload result with a sales lines count.",
+    "category": "Sales POS Upload",
+    "priority": "High",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /auth/signin"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the email field with {{LOGIN_USER}}"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the password field with {{LOGIN_PASSWORD}}"
+      },
+      {
+        "type": "action",
+        "description": "Submit the sign-in form"
+      },
+      {
+        "type": "action",
+        "description": "Navigate to /admin/sales"
+      },
+      {
+        "type": "action",
+        "description": "Click the sales upload action"
+      },
+      {
+        "type": "action",
+        "description": "Select a valid POS JSON file in the file picker"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify an upload result summary is displayed including a sales lines count"
+      }
+    ]
+  },
+  {
+    "id": "TC026",
+    "title": "Open a sales batch detail from the sales page",
+    "description": "Navigates from the sales batches list into a specific sales batch detail view showing transactions.",
+    "category": "Sales POS Upload",
+    "priority": "High",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /auth/signin"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the email field with {{LOGIN_USER}}"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the password field with {{LOGIN_PASSWORD}}"
+      },
+      {
+        "type": "action",
+        "description": "Submit the sign-in form"
+      },
+      {
+        "type": "action",
+        "description": "Navigate to /admin/sales"
+      },
+      {
+        "type": "action",
+        "description": "Click a sales batch in the list to open its detail view"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the sales batch detail view shows a transaction list"
+      }
+    ]
+  },
+  {
+    "id": "TC027",
+    "title": "Add a manual sale and verify it appears in the batch context",
+    "description": "Adds a manual sale and verifies it is reflected in the UI by the presence of the newly entered item in the sales context.",
+    "category": "Sales POS Upload",
+    "priority": "High",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /auth/signin"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the email field with {{LOGIN_USER}}"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the password field with {{LOGIN_PASSWORD}}"
+      },
+      {
+        "type": "action",
+        "description": "Submit the sign-in form"
+      },
+      {
+        "type": "action",
+        "description": "Navigate to /admin/sales"
+      },
+      {
+        "type": "action",
+        "description": "Click the add manual sale action"
+      },
+      {
+        "type": "action",
+        "description": "Fill Manual item name into the item field"
+      },
+      {
+        "type": "action",
+        "description": "Fill 2 into the quantity field"
+      },
+      {
+        "type": "action",
+        "description": "Fill 9.99 into the price field"
+      },
+      {
+        "type": "action",
+        "description": "Submit the manual sale form"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the newly added manual item name is displayed in the sales batch context"
+      }
+    ]
+  },
+  {
+    "id": "TC028",
+    "title": "Re-upload identical POS JSON triggers duplicate detection and does not create a new batch",
+    "description": "Uploads the same POS file twice and verifies the UI indicates duplication rather than creating an additional batch.",
+    "category": "Sales POS Upload",
+    "priority": "Medium",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /auth/signin"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the email field with {{LOGIN_USER}}"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the password field with {{LOGIN_PASSWORD}}"
+      },
+      {
+        "type": "action",
+        "description": "Submit the sign-in form"
+      },
+      {
+        "type": "action",
+        "description": "Navigate to /admin/sales"
+      },
+      {
+        "type": "action",
+        "description": "Click the sales upload action"
+      },
+      {
+        "type": "action",
+        "description": "Select a valid POS JSON file in the file picker"
+      },
+      {
+        "type": "action",
+        "description": "Wait for the upload to complete"
+      },
+      {
+        "type": "action",
+        "description": "Click the sales upload action"
+      },
+      {
+        "type": "action",
+        "description": "Select the same POS JSON file in the file picker"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify a duplicate upload warning is displayed"
+      }
+    ]
+  },
+  {
+    "id": "TC029",
+    "title": "Manual sale form validation blocks save when required fields are missing",
+    "description": "Attempts to save a manual sale with missing required fields and verifies a validation error is shown.",
+    "category": "Sales POS Upload",
+    "priority": "Medium",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /auth/signin"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the email field with {{LOGIN_USER}}"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the password field with {{LOGIN_PASSWORD}}"
+      },
+      {
+        "type": "action",
+        "description": "Submit the sign-in form"
+      },
+      {
+        "type": "action",
+        "description": "Navigate to /admin/sales"
+      },
+      {
+        "type": "action",
+        "description": "Click the add manual sale action"
+      },
+      {
+        "type": "action",
+        "description": "Submit the manual sale form"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify a form validation error is visible for the manual sale fields"
+      }
+    ]
+  },
+  {
+    "id": "TC030",
+    "title": "Delete a sales batch from the sales list",
+    "description": "Deletes a sales batch using the UI and verifies it is removed from the list.",
+    "category": "Sales POS Upload",
+    "priority": "Medium",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /auth/signin"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the email field with {{LOGIN_USER}}"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the password field with {{LOGIN_PASSWORD}}"
+      },
+      {
+        "type": "action",
+        "description": "Submit the sign-in form"
+      },
+      {
+        "type": "action",
+        "description": "Navigate to /admin/sales"
+      },
+      {
+        "type": "action",
+        "description": "Click the sales upload action"
+      },
+      {
+        "type": "action",
+        "description": "Select a valid POS JSON file in the file picker"
+      },
+      {
+        "type": "action",
+        "description": "Wait for the upload to complete"
+      },
+      {
+        "type": "action",
+        "description": "Delete the most recently created sales batch from the list"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the deleted sales batch is no longer displayed in the sales batches list"
+      }
+    ]
+  },
+  {
+    "id": "TC031",
+    "title": "Weekly Reports page loads and shows report list and generate entry point",
+    "description": "Verifies the reports page loads its primary content with a reports list area and a generate action available.",
+    "category": "Weekly Report Generation",
+    "priority": "High",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /auth/signin"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the email field with {{LOGIN_USER}}"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the password field with {{LOGIN_PASSWORD}}"
+      },
+      {
+        "type": "action",
+        "description": "Submit the sign-in form"
+      },
+      {
+        "type": "action",
+        "description": "Navigate to /admin/reports"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the reports page shows a list of reports and an option to start generating a report"
+      }
+    ]
+  },
+  {
+    "id": "TC032",
+    "title": "Start report generation and observe progress UI",
+    "description": "Initiates report generation and verifies generation progress is displayed after selecting a date range.",
+    "category": "Weekly Report Generation",
+    "priority": "High",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /auth/signin"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the email field with {{LOGIN_USER}}"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the password field with {{LOGIN_PASSWORD}}"
+      },
+      {
+        "type": "action",
+        "description": "Submit the sign-in form"
+      },
+      {
+        "type": "action",
+        "description": "Navigate to /admin/reports"
+      },
+      {
+        "type": "action",
+        "description": "Click the generate report action"
+      },
+      {
+        "type": "action",
+        "description": "Select a valid week date range"
+      },
+      {
+        "type": "action",
+        "description": "Confirm starting generation"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify a generation progress indicator is displayed"
+      }
+    ]
+  },
+  {
+    "id": "TC033",
+    "title": "Open an existing report and view KPIs and owner narrative",
+    "description": "Opens a report from the list and verifies KPIs and owner narrative are shown on the report detail page.",
+    "category": "Weekly Report Generation",
+    "priority": "High",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /auth/signin"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the email field with {{LOGIN_USER}}"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the password field with {{LOGIN_PASSWORD}}"
+      },
+      {
+        "type": "action",
+        "description": "Submit the sign-in form"
+      },
+      {
+        "type": "action",
+        "description": "Navigate to /admin/reports"
+      },
+      {
+        "type": "action",
+        "description": "Click a report in the list to open its detail view"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify food cost KPIs are displayed on the report detail view"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify an owner narrative section is displayed"
+      }
+    ]
+  },
+  {
+    "id": "TC034",
+    "title": "Submit report rating and feedback",
+    "description": "Rates a report and submits feedback, verifying a confirmation is shown.",
+    "category": "Weekly Report Generation",
+    "priority": "Medium",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /auth/signin"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the email field with {{LOGIN_USER}}"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the password field with {{LOGIN_PASSWORD}}"
+      },
+      {
+        "type": "action",
+        "description": "Submit the sign-in form"
+      },
+      {
+        "type": "action",
+        "description": "Navigate to /admin/reports"
+      },
+      {
+        "type": "action",
+        "description": "Click a report in the list to open its detail view"
+      },
+      {
+        "type": "action",
+        "description": "Select a star rating"
+      },
+      {
+        "type": "action",
+        "description": "Fill Helpful insights about prep waste into the feedback field"
+      },
+      {
+        "type": "action",
+        "description": "Submit the feedback"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify a feedback submission confirmation is visible"
+      }
+    ]
+  },
+  {
+    "id": "TC035",
+    "title": "View DCI badge and confidence reasons on report detail",
+    "description": "Verifies that the report detail includes DCI information and reasons explaining confidence.",
+    "category": "Weekly Report Generation",
+    "priority": "Medium",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /auth/signin"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the email field with {{LOGIN_USER}}"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the password field with {{LOGIN_PASSWORD}}"
+      },
+      {
+        "type": "action",
+        "description": "Submit the sign-in form"
+      },
+      {
+        "type": "action",
+        "description": "Navigate to /admin/reports"
+      },
+      {
+        "type": "action",
+        "description": "Click a report in the list to open its detail view"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify a DCI badge is displayed"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify confidence reasons are displayed"
+      }
+    ]
+  },
+  {
+    "id": "TC036",
+    "title": "Chef report view shows usage drift, recipe drift, and weekly wins",
+    "description": "Opens a chef report from within an owner report and verifies key chef-facing sections are displayed.",
+    "category": "Chef Report View",
+    "priority": "High",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /auth/signin"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the email field with {{LOGIN_USER}}"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the password field with {{LOGIN_PASSWORD}}"
+      },
+      {
+        "type": "action",
+        "description": "Submit the sign-in form"
+      },
+      {
+        "type": "action",
+        "description": "Navigate to /admin/reports"
+      },
+      {
+        "type": "action",
+        "description": "Click a report in the list to open its detail view"
+      },
+      {
+        "type": "action",
+        "description": "Click the link to view the chef-facing report"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify usage drift signals per ingredient are displayed"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify recipe drift flags and a weekly wins section are displayed"
+      }
+    ]
+  },
+  {
+    "id": "TC037",
+    "title": "Chef report view displays DCI badge with confidence reasons when present",
+    "description": "Navigates to a chef report and verifies DCI confidence information is shown on the chef view.",
+    "category": "Chef Report View",
+    "priority": "Medium",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /auth/signin"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the email field with {{LOGIN_USER}}"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the password field with {{LOGIN_PASSWORD}}"
+      },
+      {
+        "type": "action",
+        "description": "Submit the sign-in form"
+      },
+      {
+        "type": "action",
+        "description": "Navigate to /admin/reports"
+      },
+      {
+        "type": "action",
+        "description": "Click a report in the list to open its detail view"
+      },
+      {
+        "type": "action",
+        "description": "Click the link to view the chef-facing report"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify a DCI badge is displayed on the chef report view"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify confidence reasons are displayed on the chef report view"
+      }
+    ]
+  },
+  {
+    "id": "TC038",
+    "title": "Settings: Update and persist restaurant settings",
+    "description": "User can edit restaurant details, emails, and target food cost and see the saved values persist after refresh.",
+    "category": "Settings",
+    "priority": "High",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /auth/signin"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the email field with {{LOGIN_USER}}"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the password field with {{LOGIN_PASSWORD}}"
+      },
+      {
+        "type": "action",
+        "description": "Submit the sign-in form"
+      },
+      {
+        "type": "action",
+        "description": "Navigate to /admin/settings"
+      },
+      {
+        "type": "action",
+        "description": "Fill ProfitLens Test Restaurant into the restaurant name field"
+      },
+      {
+        "type": "action",
+        "description": "Fill Test Concept into the concept field"
+      },
+      {
+        "type": "action",
+        "description": "Fill owner.test+profitlens@example.com into the owner email field"
+      },
+      {
+        "type": "action",
+        "description": "Fill chef.test+profitlens@example.com into the chef email field"
+      },
+      {
+        "type": "action",
+        "description": "Fill a valid target food cost percentage into the target food cost field"
+      },
+      {
+        "type": "action",
+        "description": "Save settings"
+      },
+      {
+        "type": "action",
+        "description": "Refresh the page"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the restaurant name field shows ProfitLens Test Restaurant"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the owner email field shows owner.test+profitlens@example.com"
+      }
+    ]
+  },
+  {
+    "id": "TC039",
+    "title": "Settings: Invalid email prevents save",
+    "description": "Entering an invalid email format shows validation and prevents saving settings.",
+    "category": "Settings",
+    "priority": "High",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /auth/signin"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the email field with {{LOGIN_USER}}"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the password field with {{LOGIN_PASSWORD}}"
+      },
+      {
+        "type": "action",
+        "description": "Submit the sign-in form"
+      },
+      {
+        "type": "action",
+        "description": "Navigate to /admin/settings"
+      },
+      {
+        "type": "action",
+        "description": "Fill invalid-email into the owner email field"
+      },
+      {
+        "type": "action",
+        "description": "Save settings"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify an email validation error is visible"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the settings are not saved"
+      }
+    ]
+  },
+  {
+    "id": "TC040",
+    "title": "Settings: Primary content loads",
+    "description": "Settings page loads and exposes the primary editable fields and save action.",
+    "category": "Settings",
+    "priority": "High",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /auth/signin"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the email field with {{LOGIN_USER}}"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the password field with {{LOGIN_PASSWORD}}"
+      },
+      {
+        "type": "action",
+        "description": "Submit the sign-in form"
+      },
+      {
+        "type": "action",
+        "description": "Navigate to /admin/settings"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify restaurant settings fields are displayed"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify a save settings action is available"
+      }
+    ]
+  },
+  {
+    "id": "TC041",
+    "title": "Settings: Target food cost rejects non-numeric input",
+    "description": "Non-numeric target food cost input shows validation and blocks saving.",
+    "category": "Settings",
+    "priority": "Medium",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /auth/signin"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the email field with {{LOGIN_USER}}"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the password field with {{LOGIN_PASSWORD}}"
+      },
+      {
+        "type": "action",
+        "description": "Submit the sign-in form"
+      },
+      {
+        "type": "action",
+        "description": "Navigate to /admin/settings"
+      },
+      {
+        "type": "action",
+        "description": "Fill abc into the target food cost field"
+      },
+      {
+        "type": "action",
+        "description": "Save settings"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify a target food cost validation error is visible"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the settings are not saved"
+      }
+    ]
+  },
+  {
+    "id": "TC042",
+    "title": "Restaurant Switcher: Switch active restaurant from top nav",
+    "description": "User can switch the active restaurant using the top navigation selector and see the context change.",
+    "category": "Restaurant Switcher",
+    "priority": "High",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /auth/signin"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the email field with {{LOGIN_USER}}"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the password field with {{LOGIN_PASSWORD}}"
+      },
+      {
+        "type": "action",
+        "description": "Submit the sign-in form"
+      },
+      {
+        "type": "action",
+        "description": "Navigate to /admin"
+      },
+      {
+        "type": "action",
+        "description": "Click the restaurant selector in the top navigation"
+      },
+      {
+        "type": "action",
+        "description": "Select a different restaurant from the dropdown list"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the top navigation shows the newly selected restaurant as active"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the dashboard content updates to reflect the newly active restaurant"
+      }
+    ]
+  },
+  {
+    "id": "TC043",
+    "title": "Restaurant Switcher: Dropdown opens and lists available restaurants",
+    "description": "Restaurant selector opens from the top nav and displays a list of restaurants to choose from.",
+    "category": "Restaurant Switcher",
+    "priority": "High",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /auth/signin"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the email field with {{LOGIN_USER}}"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the password field with {{LOGIN_PASSWORD}}"
+      },
+      {
+        "type": "action",
+        "description": "Submit the sign-in form"
+      },
+      {
+        "type": "action",
+        "description": "Navigate to /admin"
+      },
+      {
+        "type": "action",
+        "description": "Click the restaurant selector in the top navigation"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify a restaurant selection dropdown is visible"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify at least one restaurant option is displayed"
+      }
+    ]
+  },
+  {
+    "id": "TC044",
+    "title": "Restaurant Switcher: Cancel selection does not change active restaurant",
+    "description": "Dismissing the restaurant selector without choosing a new restaurant leaves the active restaurant unchanged.",
+    "category": "Restaurant Switcher",
+    "priority": "Medium",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /auth/signin"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the email field with {{LOGIN_USER}}"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the password field with {{LOGIN_PASSWORD}}"
+      },
+      {
+        "type": "action",
+        "description": "Submit the sign-in form"
+      },
+      {
+        "type": "action",
+        "description": "Navigate to /admin"
+      },
+      {
+        "type": "action",
+        "description": "Click the restaurant selector in the top navigation"
+      },
+      {
+        "type": "action",
+        "description": "Press Escape"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the restaurant selection dropdown is not visible"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the active restaurant shown in the top navigation remains unchanged"
+      }
+    ]
+  },
+  {
+    "id": "TC045",
+    "title": "Complete onboarding wizard end-to-end and land on dashboard",
+    "description": "Verifies a user can progress through all onboarding steps and finish onboarding, ending on the admin dashboard.",
+    "category": "Onboarding Wizard",
+    "priority": "High",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /auth/signin"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the email field with {{LOGIN_USER}}"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the password field with {{LOGIN_PASSWORD}}"
+      },
+      {
+        "type": "action",
+        "description": "Submit the sign-in form"
+      },
+      {
+        "type": "action",
+        "description": "Navigate to /admin/onboarding"
+      },
+      {
+        "type": "action",
+        "description": "Proceed through the invoice upload step without uploading a file"
+      },
+      {
+        "type": "action",
+        "description": "Proceed through the enter sales step without uploading a file"
+      },
+      {
+        "type": "action",
+        "description": "Attempt to generate the first weekly report"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the user lands on the dashboard"
+      }
+    ]
+  },
+  {
+    "id": "TC046",
+    "title": "Prevent report generation when sales step is skipped",
+    "description": "Verifies the wizard blocks report generation when required sales data has not been provided and shows guidance.",
+    "category": "Onboarding Wizard",
+    "priority": "High",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /auth/signin"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the email field with {{LOGIN_USER}}"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the password field with {{LOGIN_PASSWORD}}"
+      },
+      {
+        "type": "action",
+        "description": "Submit the sign-in form"
+      },
+      {
+        "type": "action",
+        "description": "Navigate to /admin/onboarding"
+      },
+      {
+        "type": "action",
+        "description": "Proceed through the invoice upload step without uploading a file"
+      },
+      {
+        "type": "action",
+        "description": "Skip the enter sales step"
+      },
+      {
+        "type": "action",
+        "description": "Attempt to generate the first weekly report"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify guidance about missing required steps is displayed"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify report generation does not proceed"
+      }
+    ]
+  },
+  {
+    "id": "TC047",
+    "title": "Onboarding page loads with the 3-step structure",
+    "description": "Verifies the onboarding wizard page renders its primary content including a stepper or step sections.",
+    "category": "Onboarding Wizard",
+    "priority": "High",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /auth/signin"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the email field with {{LOGIN_USER}}"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the password field with {{LOGIN_PASSWORD}}"
+      },
+      {
+        "type": "action",
+        "description": "Submit the sign-in form"
+      },
+      {
+        "type": "action",
+        "description": "Navigate to /admin/onboarding"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the onboarding wizard steps are displayed"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify a primary action to continue onboarding is available"
+      }
+    ]
+  },
+  {
+    "id": "TC048",
+    "title": "Persist progress when navigating away and returning to onboarding",
+    "description": "Verifies partial onboarding progress is retained when the user leaves the wizard and comes back in the same session.",
+    "category": "Onboarding Wizard",
+    "priority": "Medium",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /auth/signin"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the email field with {{LOGIN_USER}}"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the password field with {{LOGIN_PASSWORD}}"
+      },
+      {
+        "type": "action",
+        "description": "Submit the sign-in form"
+      },
+      {
+        "type": "action",
+        "description": "Navigate to /admin/onboarding"
+      },
+      {
+        "type": "action",
+        "description": "Proceed through the invoice upload step without uploading a file"
+      },
+      {
+        "type": "action",
+        "description": "Navigate to /admin"
+      },
+      {
+        "type": "action",
+        "description": "Click the link to return to onboarding"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the wizard indicates the invoice step has been completed or progressed past"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the wizard is ready for the sales step or later"
+      }
+    ]
+  },
+  {
+    "id": "TC049",
+    "title": "Cannot advance from invoice step when required inputs are missing",
+    "description": "Verifies the wizard enforces required fields on the invoice step before allowing the user to continue.",
+    "category": "Onboarding Wizard",
+    "priority": "Medium",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /auth/signin"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the email field with {{LOGIN_USER}}"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the password field with {{LOGIN_PASSWORD}}"
+      },
+      {
+        "type": "action",
+        "description": "Submit the sign-in form"
+      },
+      {
+        "type": "action",
+        "description": "Navigate to /admin/onboarding"
+      },
+      {
+        "type": "action",
+        "description": "Attempt to continue past the invoice upload step with all inputs left empty"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify a validation or required-step message is displayed"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the wizard remains on the invoice step"
+      }
+    ]
+  },
+  {
+    "id": "TC050",
+    "title": "Cannot advance from sales step when required inputs are missing",
+    "description": "Verifies the wizard enforces required fields on the sales step before allowing the user to continue.",
+    "category": "Onboarding Wizard",
+    "priority": "Medium",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /auth/signin"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the email field with {{LOGIN_USER}}"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the password field with {{LOGIN_PASSWORD}}"
+      },
+      {
+        "type": "action",
+        "description": "Submit the sign-in form"
+      },
+      {
+        "type": "action",
+        "description": "Navigate to /admin/onboarding"
+      },
+      {
+        "type": "action",
+        "description": "Proceed through the invoice upload step without uploading a file"
+      },
+      {
+        "type": "action",
+        "description": "Attempt to continue past the enter sales step with all inputs left empty"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify a validation or required-step message is displayed"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the wizard remains on the sales step"
+      }
+    ]
+  },
+  {
+    "id": "TC051",
+    "title": "Access control: unauthenticated user is prompted to sign in for onboarding route",
+    "description": "Verifies the onboarding route requires authentication and redirects or prompts for sign-in when not logged in.",
+    "category": "Onboarding Wizard",
+    "priority": "Medium",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /admin/onboarding"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the user is prompted to sign in"
+      }
+    ]
+  },
+  {
+    "id": "TC052",
+    "title": "Finish onboarding from final step without redoing earlier steps",
+    "description": "Verifies a user who reaches the final generate step can trigger completion without being forced back through earlier steps.",
+    "category": "Onboarding Wizard",
+    "priority": "Low",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /auth/signin"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the email field with {{LOGIN_USER}}"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the password field with {{LOGIN_PASSWORD}}"
+      },
+      {
+        "type": "action",
+        "description": "Submit the sign-in form"
+      },
+      {
+        "type": "action",
+        "description": "Navigate to /admin/onboarding"
+      },
+      {
+        "type": "action",
+        "description": "Proceed through the invoice upload step without uploading a file"
+      },
+      {
+        "type": "action",
+        "description": "Proceed through the enter sales step without uploading a file"
+      },
+      {
+        "type": "action",
+        "description": "Attempt to generate the first weekly report"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the wizard shows an onboarding completion outcome such as redirecting away from the wizard or showing a completion state"
+      }
+    ]
+  }
+]

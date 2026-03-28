@@ -10,7 +10,7 @@ import { z } from "zod";
 const FeedbackSchema = z.object({
   weeklyReportId: z.string().min(1, "weeklyReportId required"),
   accuracyRating: z.number().int().min(1).max(5),
-  comment: z.string().optional(),
+  comment: z.string().max(2000).optional(),
 });
 
 export async function POST(request: NextRequest) {

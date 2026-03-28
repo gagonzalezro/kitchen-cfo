@@ -1,0 +1,113 @@
+// src/app/api/restaurants/route.ts
+// POST /api/restaurants — Create a new restaurant (brand) or branch (sucursal).
+//
+// Body:
+//   name     string  — restaurant/branch name (required)
+//   parentId string? — if set, creates a branch under the given restaurant
+//
+// On success:
+//   - Creates Restaurant + UserRestaurant(FOUNDER_ADMIN) in a transaction
+//   - Sets pfl_active_restaurant cookie to the new restaurant
+//   - Returns 201 with the new restaurant data
+
+import { NextRequest, NextResponse } from "next/server";
+import { z } from "zod";
+import { prisma } from "@/lib/db";
+import { auth } from "@/lib/auth";
+import { ACTIVE_RESTAURANT_COOKIE } from "@/lib/tenant";
+import { createRouteLogger } from "@/lib/logger";
+
+const CreateSchema = z.object({
+  name: z.string().min(1).max(100),
+  parentId: z.string().optional(),
+});
+
+const COOKIE_MAX_AGE = 60 * 60 * 24 * 30; // 30 days
+
+export async function POST(request: NextRequest) {
+  const log = createRouteLogger("/api/restaurants", request);
+  log.info("start");
+
+  try {
+    const session = (await auth.getSession()).data;
+    if (!session?.user?.id) {
+      return NextResponse.json({ error: "Not authenticated" }, { status: 401 });
+    }
+
+    const body = await request.json();
+    const parsed = CreateSchema.safeParse(body);
+    if (!parsed.success) {
+      return NextResponse.json(
+        { error: "Validation failed", details: parsed.error.flatten() },
+        { status: 400 }
+      );
+    }
+
+    const { name, parentId } = parsed.data;
+    const userId = session.user.id;
+
+    // If creating a branch, verify user has access to the parent restaurant
+    if (parentId) {
+      const parentAccess = await prisma.userRestaurant.findUnique({
+        where: { userId_restaurantId: { userId, restaurantId: parentId } },
+      });
+      if (!parentAccess) {
+        return NextResponse.json(
+          { error: "Access denied to parent restaurant" },
+          { status: 403 }
+        );
+      }
+
+      // Prevent nesting: branches cannot themselves be parents
+      const parent = await prisma.restaurant.findUnique({
+        where: { id: parentId },
+        select: { parentId: true },
+      });
+      if (parent?.parentId) {
+        return NextResponse.json(
+          { error: "Cannot create a branch of a branch" },
+          { status: 400 }
+        );
+      }
+    }
+
+    // Create restaurant + link user — atomic transaction
+    const restaurant = await prisma.$transaction(async (tx) => {
+      const r = await tx.restaurant.create({
+        data: {
+          name: name.trim(),
+          parentId: parentId ?? null,
+        },
+      });
+      await tx.userRestaurant.create({
+        data: { userId, restaurantId: r.id, role: "FOUNDER_ADMIN" },
+      });
+      return r;
+    });
+
+    const response = NextResponse.json(
+      {
+        id: restaurant.id,
+        name: restaurant.name,
+        parentId: restaurant.parentId,
+        createdAt: restaurant.createdAt,
+      },
+      { status: 201 }
+    );
+
+    // Automatically switch to the newly created restaurant
+    response.cookies.set(ACTIVE_RESTAURANT_COOKIE, restaurant.id, {
+      httpOnly: true,
+      secure: process.env.NODE_ENV === "production",
+      sameSite: "lax",
+      maxAge: COOKIE_MAX_AGE,
+      path: "/",
+    });
+
+    log.done({ restaurantId: restaurant.id, parentId: restaurant.parentId ?? null });
+    return response;
+  } catch (error) {
+    log.error("failed", error);
+    return NextResponse.json({ error: "Internal server error" }, { status: 500 });
+  }
+}

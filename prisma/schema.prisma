@@ -56,9 +56,12 @@ model Restaurant {
   ownerEmail          String?   // for Owner Report email delivery
   chefEmail           String?   // for Chef Report email delivery
   targetCalibratedAt  DateTime? // last calibration of foodCostTargetPct
+  parentId            String?   // null = brand/standalone; set = branch of parent restaurant
   createdAt           DateTime  @default(now())
   updatedAt           DateTime  @updatedAt
 
+  parent             Restaurant?  @relation("RestaurantBranches", fields: [parentId], references: [id])
+  branches           Restaurant[] @relation("RestaurantBranches")
   users              UserRestaurant[]
   suppliers          Supplier[]
   ingredients        Ingredient[]
@@ -68,6 +71,8 @@ model Restaurant {
   purchaseBatches    PurchaseBatch[]
   weeklyReports      WeeklyReport[]
   calibrationHistory CalibrationHistory[]
+
+  @@index([parentId])
 }
 
 model User {

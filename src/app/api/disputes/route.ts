@@ -10,8 +10,8 @@ import { createRouteLogger } from "@/lib/logger";
 const CreateDisputeSchema = z.object({
   weeklyReportId: z.string().min(1),
   field: z.string().min(1).max(100),
-  oldValue: z.string(),
-  newValue: z.string(),
+  oldValue: z.string().max(500),
+  newValue: z.string().max(500),
   reason: z.string().min(1).max(500),
 });
 

@@ -14,6 +14,7 @@ import {
   parseRecordDate,
 } from "@/validators/salesJson";
 import { createRouteLogger } from "@/lib/logger";
+import { MAX_UPLOAD_BYTES } from "@/lib/sanitize";
 
 export async function POST(request: NextRequest) {
   const log = createRouteLogger("/api/sales/upload", request);
@@ -25,6 +26,9 @@ export async function POST(request: NextRequest) {
     const file = formData.get("file") as File | null;
     if (!file) {
       return NextResponse.json({ error: "No file provided" }, { status: 400 });
+    }
+    if (file.size > MAX_UPLOAD_BYTES) {
+      return NextResponse.json({ error: "File too large (max 10 MB)" }, { status: 413 });
     }
 
     const fileBuffer = await file.arrayBuffer();

@@ -162,7 +162,7 @@ function splitCsvLine(line: string): string[] {
 }
 
 function parseXlsx(buffer: ArrayBuffer): Record<string, unknown>[] {
-  const workbook = XLSX.read(buffer, { type: "array" });
+  const workbook = XLSX.read(buffer, { type: "array", cellFormula: false, cellHTML: false });
   const sheetName = workbook.SheetNames[0];
   if (!sheetName) return [];
   const sheet = workbook.Sheets[sheetName];

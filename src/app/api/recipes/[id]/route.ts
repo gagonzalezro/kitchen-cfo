@@ -62,7 +62,7 @@ export async function GET(
       .toDecimalPlaces(2)
       .toNumber();
     const posItemsPreview = await prisma.posItemRecipe.findMany({
-      where: { recipeId: id },
+      where: { recipeId: id, posItem: { restaurantId } },
       select: {
         posItemId: true,
         recipeFactor: true,

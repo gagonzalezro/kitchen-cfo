@@ -1,0 +1,359 @@
+version: "2"
+type: frontend
+tech_stack:
+  - language: TypeScript 5
+  - framework: Next.js 16.1.6 App Router
+  - ui_library: shadcn/ui + Radix UI + Tailwind CSS 4
+  - other: React 19, Recharts, Zod 4, decimal.js, Prisma 6, Neon Auth
+
+routes:
+  - path: /auth/signin
+    file: src/app/(public)/auth/signin/page.tsx
+    auth_required: false
+    description: Sign-in page (Neon Auth)
+  - path: /auth/sign-in
+    file: src/app/(public)/auth/[path]/page.tsx
+    auth_required: false
+    description: Dynamic auth path (sign-in, sign-up, forgot-password)
+  - path: /auth/sign-up
+    file: src/app/(public)/auth/[path]/page.tsx
+    auth_required: false
+    description: Registration page
+  - path: /auth/forgot-password
+    file: src/app/(public)/auth/[path]/page.tsx
+    auth_required: false
+    description: Password reset page
+  - path: /admin
+    file: src/app/admin/page.tsx
+    auth_required: true
+    description: Main dashboard with food cost trend chart and latest report
+  - path: /admin/ingredients
+    file: src/app/admin/ingredients/page.tsx
+    auth_required: true
+    description: Ingredient list and management
+  - path: /admin/ingredients/[id]
+    file: src/app/admin/ingredients/[id]/page.tsx
+    auth_required: true
+    description: Ingredient detail and edit
+  - path: /admin/recipes
+    file: src/app/admin/recipes/page.tsx
+    auth_required: true
+    description: Recipe list and management
+  - path: /admin/recipes/[id]
+    file: src/app/admin/recipes/[id]/page.tsx
+    auth_required: true
+    description: Recipe detail, ingredients composition, and cost
+  - path: /admin/recipes/interview
+    file: src/app/admin/recipes/interview/page.tsx
+    auth_required: true
+    description: Guided recipe creation wizard
+  - path: /admin/suppliers
+    file: src/app/admin/suppliers/page.tsx
+    auth_required: true
+    description: Supplier list and management
+  - path: /admin/purchases
+    file: src/app/admin/purchases/page.tsx
+    auth_required: true
+    description: Purchase batches list and invoice upload
+  - path: /admin/purchases/[id]
+    file: src/app/admin/purchases/[id]/page.tsx
+    auth_required: true
+    description: Purchase batch detail with matched/unmatched lines
+  - path: /admin/purchases/scan
+    file: src/app/admin/purchases/scan/page.tsx
+    auth_required: true
+    description: Invoice photo scan via Claude Vision
+  - path: /admin/sales
+    file: src/app/admin/sales/page.tsx
+    auth_required: true
+    description: Sales batches list and POS upload
+  - path: /admin/sales/[id]
+    file: src/app/admin/sales/[id]/page.tsx
+    auth_required: true
+    description: Sales batch detail with transaction lines
+  - path: /admin/reports
+    file: src/app/admin/reports/page.tsx
+    auth_required: true
+    description: Report list and generate button
+  - path: /admin/import
+    file: src/app/admin/import/page.tsx
+    auth_required: true
+    description: Bulk import of MarketMan items (recipes)
+  - path: /admin/settings
+    file: src/app/admin/settings/page.tsx
+    auth_required: true
+    description: Restaurant settings (name, emails, targets)
+  - path: /admin/onboarding
+    file: src/app/admin/onboarding/page.tsx
+    auth_required: true
+    description: Onboarding wizard for new restaurants
+  - path: /reports/[id]
+    file: src/app/reports/[id]/page.tsx
+    auth_required: true
+    description: Weekly report detail for owners (KPIs, narratives, insights)
+  - path: /chef/[id]
+    file: src/app/chef/[id]/page.tsx
+    auth_required: true
+    description: Weekly report detail for chefs (usage drift, recipe drift, actions)
+
+features:
+  - name: Authentication
+    description: Sign in, sign up, and password reset via Neon Auth
+    files:
+      - src/app/(public)/auth/signin/page.tsx
+      - src/app/(public)/auth/[path]/page.tsx
+      - src/lib/auth.ts
+      - src/lib/auth-client.ts
+    entry_route: /auth/signin
+    user_interactions:
+      - Fill email input field
+      - Fill password input field
+      - Click Sign In button
+      - See error message on invalid credentials
+      - Click Sign Up link to register
+      - Click Forgot Password link
+    api_calls:
+      - method: POST
+        endpoint: /api/auth/[...path]
+    auth_required: false
+
+  - name: Dashboard
+    description: Main overview with food cost trend chart and latest weekly report summary
+    files:
+      - src/app/admin/page.tsx
+    entry_route: /admin
+    user_interactions:
+      - View food cost % trend area chart
+      - View revenue vs variance bar chart
+      - Click link to latest report detail
+      - Switch between restaurants via top nav
+    api_calls:
+      - method: GET
+        endpoint: /api/reports/latest
+    auth_required: true
+
+  - name: Ingredient Management
+    description: Create, read, update, delete ingredients with base units and pricing
+    files:
+      - src/app/admin/ingredients/page.tsx
+      - src/app/admin/ingredients/[id]/page.tsx
+    entry_route: /admin/ingredients
+    user_interactions:
+      - View ingredient list table
+      - Click Add Ingredient button
+      - Fill ingredient name, base unit, yield, price fields
+      - Save ingredient
+      - Click ingredient row to view detail
+      - Edit ingredient fields
+      - Delete ingredient
+    api_calls:
+      - method: GET
+        endpoint: /api/ingredients
+      - method: POST
+        endpoint: /api/ingredients
+      - method: PUT
+        endpoint: /api/ingredients/[id]
+      - method: DELETE
+        endpoint: /api/ingredients/[id]
+    auth_required: true
+
+  - name: Recipe Management
+    description: Create and manage recipes with ingredient compositions and cost calculation
+    files:
+      - src/app/admin/recipes/page.tsx
+      - src/app/admin/recipes/[id]/page.tsx
+      - src/app/admin/recipes/interview/page.tsx
+    entry_route: /admin/recipes
+    user_interactions:
+      - View recipe list with cost per serving
+      - Click Add Recipe button
+      - Add ingredient lines with quantity
+      - View calculated recipe cost
+      - Link recipe to POS item
+      - Use guided Recipe Interview wizard
+      - Edit and delete recipes
+    api_calls:
+      - method: GET
+        endpoint: /api/recipes
+      - method: POST
+        endpoint: /api/recipes
+      - method: PUT
+        endpoint: /api/recipes/[id]
+      - method: DELETE
+        endpoint: /api/recipes/[id]
+      - method: GET
+        endpoint: /api/pos-items
+    auth_required: true
+
+  - name: Supplier Management
+    description: Manage supplier profiles linked to purchase invoices
+    files:
+      - src/app/admin/suppliers/page.tsx
+    entry_route: /admin/suppliers
+    user_interactions:
+      - View supplier list
+      - Add new supplier with name and contact info
+      - Edit supplier details
+      - Delete supplier
+    api_calls:
+      - method: GET
+        endpoint: /api/suppliers
+      - method: POST
+        endpoint: /api/suppliers
+      - method: PUT
+        endpoint: /api/suppliers/[id]
+      - method: DELETE
+        endpoint: /api/suppliers/[id]
+    auth_required: true
+
+  - name: Purchase Invoice Upload
+    description: Upload MarketMan JSON or XLSX invoices, normalize units, match ingredients
+    files:
+      - src/app/admin/purchases/page.tsx
+      - src/app/admin/purchases/[id]/page.tsx
+      - src/app/admin/purchases/scan/page.tsx
+    entry_route: /admin/purchases
+    user_interactions:
+      - Click Upload Invoice button
+      - Select JSON or XLSX file
+      - View upload result with matched and unmatched lines
+      - View purchase batch detail
+      - Click Reprocess for unmatched lines
+      - Use scan page to photograph invoice
+    api_calls:
+      - method: GET
+        endpoint: /api/purchases
+      - method: POST
+        endpoint: /api/purchases/upload
+      - method: POST
+        endpoint: /api/purchases/scan
+      - method: POST
+        endpoint: /api/purchases/[id]/reprocess
+      - method: DELETE
+        endpoint: /api/purchases/[id]
+    auth_required: true
+
+  - name: Sales POS Upload
+    description: Upload POS JSON files or enter sales manually
+    files:
+      - src/app/admin/sales/page.tsx
+      - src/app/admin/sales/[id]/page.tsx
+    entry_route: /admin/sales
+    user_interactions:
+      - Click Upload Sales button
+      - Select POS JSON file
+      - View upload result with sales lines count
+      - View sales batch detail with transaction list
+      - Click Add Manual Sale
+      - Fill manual sale form (item, quantity, price)
+    api_calls:
+      - method: GET
+        endpoint: /api/sales
+      - method: POST
+        endpoint: /api/sales/upload
+      - method: POST
+        endpoint: /api/sales/manual
+      - method: DELETE
+        endpoint: /api/sales/[id]
+    auth_required: true
+
+  - name: Weekly Report Generation
+    description: Generate weekly food cost report with AI narratives for owner and chef
+    files:
+      - src/app/admin/reports/page.tsx
+      - src/app/reports/[id]/page.tsx
+    entry_route: /admin/reports
+    user_interactions:
+      - Click Generate Report button
+      - Select week date range
+      - View generation progress
+      - See report in list once generated
+      - Click report to view full detail
+      - View food cost KPIs (real vs theoretical vs target)
+      - View owner narrative
+      - Rate report (1-5 stars) and leave feedback
+      - Export report as PDF
+      - View DCI badge and confidence reasons
+    api_calls:
+      - method: POST
+        endpoint: /api/reports/generate
+      - method: GET
+        endpoint: /api/reports/[id]
+      - method: GET
+        endpoint: /api/reports/[id]/pdf
+      - method: POST
+        endpoint: /api/report-feedback
+    auth_required: true
+
+  - name: Chef Report View
+    description: Ingredient-level cost breakdown and recipe actions for head chef
+    files:
+      - src/app/chef/[id]/page.tsx
+    entry_route: /chef/[id]
+    user_interactions:
+      - View usage drift signals per ingredient
+      - View recipe drift flags
+      - View chef narrative with concrete actions
+      - View weekly wins section
+    api_calls:
+      - method: GET
+        endpoint: /api/reports/[id]
+    auth_required: true
+
+  - name: Bulk Import
+    description: Import MarketMan item JSON to create or update recipes
+    files:
+      - src/app/admin/import/page.tsx
+    entry_route: /admin/import
+    user_interactions:
+      - Select import type (MarketMan Item)
+      - Upload JSON file
+      - View import results with success and error counts
+    api_calls:
+      - method: POST
+        endpoint: /api/import
+    auth_required: true
+
+  - name: Settings
+    description: Configure restaurant name, concept, owner/chef emails, food cost targets
+    files:
+      - src/app/admin/settings/page.tsx
+    entry_route: /admin/settings
+    user_interactions:
+      - Edit restaurant name and concept
+      - Set owner email and chef email for report distribution
+      - Set target food cost percentage
+      - Save settings
+    api_calls:
+      - method: GET
+        endpoint: /api/restaurant
+      - method: PUT
+        endpoint: /api/restaurant
+    auth_required: true
+
+  - name: Restaurant Switcher
+    description: Switch active restaurant context from the top navigation bar
+    files:
+      - src/components/brand/app-top-nav.tsx
+    entry_route: /admin
+    user_interactions:
+      - Click restaurant name in top nav
+      - Select different restaurant from dropdown
+      - Confirm active restaurant changes throughout the app
+    api_calls:
+      - method: GET
+        endpoint: /api/user/restaurants
+      - method: POST
+        endpoint: /api/user/restaurants/active
+    auth_required: true
+
+known_limitations:
+  - issue: Report generation requires valid sales + purchases data — returns 422 if data is missing
+    location: src/app/api/reports/generate/route.ts
+    impact: Users with empty data cannot generate a report
+  - issue: Invoice scan (Claude Vision) requires ANTHROPIC_API_KEY env var
+    location: src/app/api/purchases/scan/route.ts
+    impact: Scan feature disabled without valid API key
+  - issue: Email sending via Resend requires RESEND_API_KEY and verified domain
+    location: src/services/email/sendReport.ts
+    impact: Report emails not sent without Resend configuration

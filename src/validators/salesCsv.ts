@@ -13,7 +13,11 @@ export const SalesLineSchema = z.object({
     .string()
     .min(1, "Required")
     .refine((v) => !/^[=+\-@]/.test(v), "CSV injection detected"),
-  item_name: z.string().optional().default(""),
+  item_name: z
+    .string()
+    .optional()
+    .default("")
+    .refine((v) => !/^[=+\-@]/.test(v), "CSV injection detected"),
   quantity: z.coerce.number().int("Must be integer").positive("Must be > 0"),
   revenue: z.coerce.number().nonnegative("Must be >= 0"),
 });

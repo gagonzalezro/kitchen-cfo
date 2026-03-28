@@ -34,6 +34,21 @@ export async function POST(request: NextRequest) {
 
     const { weekStart, weekEnd, sendEmail } = parsed.data;
 
+    // ── Step 1b: Cooldown — prevent rapid-fire LLM calls ──
+    const recentReport = await prisma.weeklyReport.findFirst({
+      where: {
+        restaurantId,
+        generatedAt: { gte: new Date(Date.now() - 60_000) },
+      },
+      select: { id: true },
+    });
+    if (recentReport) {
+      return NextResponse.json(
+        { error: "A report was generated recently. Please wait before generating another." },
+        { status: 429 }
+      );
+    }
+
     // ── Step 2: Check for existing SENT report ──
     const existing = await prisma.weeklyReport.findUnique({
       where: {

@@ -7,6 +7,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { requireTenantRestaurantId, handleTenantError } from "@/lib/tenant";
 import { createRouteLogger } from "@/lib/logger";
+import { escapeHtml } from "@/lib/sanitize";
 import type { WeeklyMetricsJSON } from "@/domain/types";
 
 function aud(n: number): string {
@@ -39,7 +40,7 @@ export async function GET(
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <title>ProfitLens Report — ${m.restaurant} — ${m.weekEnd}</title>
+  <title>ProfitLens Report — ${escapeHtml(m.restaurant)} — ${escapeHtml(m.weekEnd)}</title>
   <style>
     * { margin: 0; padding: 0; box-sizing: border-box; }
     body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; color: #1a1a1a; padding: 40px; max-width: 800px; margin: 0 auto; font-size: 13px; line-height: 1.6; }
@@ -67,8 +68,8 @@ export async function GET(
 <body>
   <button class="print-btn no-print" onclick="window.print()">Print / Save PDF</button>
 
-  <h1>${m.restaurant} — Weekly Report</h1>
-  <p class="meta">Week ${m.weekStart} to ${m.weekEnd} · Generated ${new Date(m.generatedAt).toLocaleDateString()} · DCI <span class="badge badge-${m.dci.toLowerCase()}">${m.dciScore}% ${m.dci}</span> · Engine: ${m.engineMode?.replace(/_/g, " ") ?? "FULL VARIANCE"}</p>
+  <h1>${escapeHtml(m.restaurant)} — Weekly Report</h1>
+  <p class="meta">Week ${escapeHtml(m.weekStart)} to ${escapeHtml(m.weekEnd)} · Generated ${new Date(m.generatedAt).toLocaleDateString()} · DCI <span class="badge badge-${escapeHtml(m.dci.toLowerCase())}">${m.dciScore}% ${escapeHtml(m.dci)}</span> · Engine: ${escapeHtml(m.engineMode?.replace(/_/g, " ") ?? "FULL VARIANCE")}</p>
 
   <div class="kpi-grid">
     <div class="kpi">
@@ -84,7 +85,7 @@ export async function GET(
     <div class="kpi">
       <div class="kpi-label">Variance</div>
       <div class="kpi-value">${aud(m.varianceAud)}</div>
-      <div class="kpi-desc">${m.varianceDirection}</div>
+      <div class="kpi-desc">${escapeHtml(m.varianceDirection)}</div>
     </div>
     <div class="kpi">
       <div class="kpi-label">Recoverable</div>
@@ -98,7 +99,7 @@ export async function GET(
   <table>
     <tr><th>Ingredient</th><th>Price Change</th><th>Weekly Impact</th></tr>
     ${m.topMarginDrops.slice(0, 5).map((d) => `
-    <tr><td>${d.ingredientName}</td><td>${pct(d.priceChangePct)}</td><td>${aud(d.weeklyImpactAud)}</td></tr>
+    <tr><td>${escapeHtml(d.ingredientName)}</td><td>${pct(d.priceChangePct)}</td><td>${aud(d.weeklyImpactAud)}</td></tr>
     `).join("")}
   </table>` : ""}
 
@@ -107,23 +108,23 @@ export async function GET(
   <table>
     <tr><th>Ingredient</th><th>Previous</th><th>Current</th><th>Change</th><th>Impact</th></tr>
     ${m.priceVarianceDetails.slice(0, 6).map((pv) => `
-    <tr><td>${pv.ingredientName}</td><td>${aud(pv.expectedPrice)}</td><td>${aud(pv.actualPrice)}</td><td>${pv.priceDeltaPct > 0 ? "+" : ""}${pct(pv.priceDeltaPct)}</td><td>${aud(pv.impactAud)}</td></tr>
+    <tr><td>${escapeHtml(pv.ingredientName)}</td><td>${aud(pv.expectedPrice)}</td><td>${aud(pv.actualPrice)}</td><td>${pv.priceDeltaPct > 0 ? "+" : ""}${pct(pv.priceDeltaPct)}</td><td>${aud(pv.impactAud)}</td></tr>
     `).join("")}
   </table>` : ""}
 
   ${m.suggestedChefActions.length > 0 ? `
   <h2>Recommended Actions</h2>
-  <ol>${m.suggestedChefActions.map((a) => `<li>${a}</li>`).join("")}</ol>` : ""}
+  <ol>${m.suggestedChefActions.map((a) => `<li>${escapeHtml(a)}</li>`).join("")}</ol>` : ""}
 
   ${report.narrativeOwner ? `
   <h2>Owner Brief</h2>
-  <div class="narrative">${report.narrativeOwner}</div>` : ""}
+  <div class="narrative">${escapeHtml(report.narrativeOwner)}</div>` : ""}
 
   ${report.narrativeChef ? `
   <h2>Chef Brief</h2>
-  <div class="narrative">${report.narrativeChef}</div>` : ""}
+  <div class="narrative">${escapeHtml(report.narrativeChef)}</div>` : ""}
 
-  <p class="meta" style="margin-top:24px">ProfitLens · ${m.restaurant} · Confidential</p>
+  <p class="meta" style="margin-top:24px">ProfitLens · ${escapeHtml(m.restaurant)} · Confidential</p>
 </body>
 </html>`;
 

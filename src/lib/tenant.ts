@@ -1,11 +1,16 @@
 // src/lib/tenant.ts
 // Kitchen CFO AI-v2 — Tenant Isolation
-// Extracts restaurantId from authenticated session.
-// Every API route that touches tenant data MUST call this.
+// Resolves the active restaurantId from an HTTP-only cookie.
+// Falls back to the user's first restaurant if no cookie is set.
+// Every API route that touches tenant data MUST call requireTenantRestaurantId().
 
+import { cookies } from "next/headers";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { NextResponse } from "next/server";
+
+/** Cookie name for the currently active restaurant/branch */
+export const ACTIVE_RESTAURANT_COOKIE = "pfl_active_restaurant";
 
 export class TenantError extends Error {
   public status: number;
@@ -17,8 +22,12 @@ export class TenantError extends Error {
 }
 
 /**
- * Resolves the authenticated user's restaurantId.
- * V1: founder has exactly one restaurant. This function enforces that.
+ * Resolves the authenticated user's active restaurantId.
+ *
+ * Resolution order:
+ *  1. `pfl_active_restaurant` cookie — set when user switches restaurant/branch.
+ *     Verified against UserRestaurant to prevent cookie tampering.
+ *  2. First UserRestaurant record (by createdAt) — default for new sessions.
  *
  * Usage in API routes:
  *   const { restaurantId, userId } = await requireTenantRestaurantId();
@@ -45,20 +54,34 @@ export async function requireTenantRestaurantId(): Promise<{
 
   const userId = session.user.id;
 
-  // V1: founder has one restaurant via UserRestaurant
-  const userRestaurant = await prisma.userRestaurant.findFirst({
+  // Check active restaurant cookie
+  const cookieStore = await cookies();
+  const activeId = cookieStore.get(ACTIVE_RESTAURANT_COOKIE)?.value;
+
+  if (activeId) {
+    // Verify user still has access to this restaurant/branch
+    const access = await prisma.userRestaurant.findUnique({
+      where: { userId_restaurantId: { userId, restaurantId: activeId } },
+      select: { restaurantId: true },
+    });
+    if (access) {
+      return { restaurantId: access.restaurantId, userId };
+    }
+    // Cookie is stale (restaurant deleted or access revoked) — fall through
+  }
+
+  // Fall back to first restaurant (oldest, for stable ordering)
+  const first = await prisma.userRestaurant.findFirst({
     where: { userId },
     select: { restaurantId: true },
+    orderBy: { createdAt: "asc" },
   });
 
-  if (!userRestaurant) {
+  if (!first) {
     throw new TenantError("No restaurant associated with this user", 403);
   }
 
-  return {
-    restaurantId: userRestaurant.restaurantId,
-    userId,
-  };
+  return { restaurantId: first.restaurantId, userId };
 }
 
 /**
@@ -72,10 +95,9 @@ export function handleTenantError(error: unknown): NextResponse {
       { status: error.status }
     );
   }
-  const message = error instanceof Error ? error.message : String(error);
   console.error("[API] Unhandled error:", error);
   return NextResponse.json(
-    { error: "Internal server error", detail: message },
+    { error: "Internal server error" },
     { status: 500 }
   );
 }

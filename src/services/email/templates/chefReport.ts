@@ -4,6 +4,7 @@
 
 import type { WeeklyMetricsJSON } from "@/domain/types";
 import { formatAud, formatPct, emailFooter } from "./helpers";
+import { escapeHtml } from "@/lib/sanitize";
 
 export function chefReportHtml(
   metrics: WeeklyMetricsJSON,
@@ -32,8 +33,8 @@ export function chefReportHtml(
 <!-- HEADER -->
 <tr><td style="background:#020617;padding:32px 32px 28px">
   <p style="margin:0 0 8px;color:#22c55e;font-size:11px;letter-spacing:2px;text-transform:uppercase;font-weight:700">ProfitLens &middot; Kitchen Briefing</p>
-  <h1 style="margin:0;color:#ffffff;font-size:22px;font-weight:700;letter-spacing:-0.5px;line-height:1.2">${metrics.restaurant}</h1>
-  <p style="margin:6px 0 0;color:#94a3b8;font-size:13px">Week of ${metrics.weekStart} – ${metrics.weekEnd}</p>
+  <h1 style="margin:0;color:#ffffff;font-size:22px;font-weight:700;letter-spacing:-0.5px;line-height:1.2">${escapeHtml(metrics.restaurant)}</h1>
+  <p style="margin:6px 0 0;color:#94a3b8;font-size:13px">Week of ${escapeHtml(metrics.weekStart)} – ${escapeHtml(metrics.weekEnd)}</p>
 </td></tr>
 
 <!-- QUICK NUMBERS -->
@@ -80,9 +81,9 @@ ${isOver || isUnder ? `
   <p style="margin:0 0 10px;font-size:11px;color:#7a8d87;text-transform:uppercase;letter-spacing:1.5px;font-weight:600">This Week's Briefing</p>
   <div style="border:1px solid #dfe7e4;border-radius:8px;overflow:hidden">
     <div style="padding:16px 18px;background:#f8fbfa;border-bottom:1px solid #dfe7e4">
-      <p style="margin:0;font-size:14px;line-height:1.7;color:#1f2937;font-weight:500">${firstPara}</p>
+      <p style="margin:0;font-size:14px;line-height:1.7;color:#1f2937;font-weight:500">${escapeHtml(firstPara)}</p>
     </div>
-    ${restPara ? `<div style="padding:16px 18px"><p style="margin:0;font-size:14px;line-height:1.7;color:#4b5563;white-space:pre-wrap">${restPara}</p></div>` : ""}
+    ${restPara ? `<div style="padding:16px 18px"><p style="margin:0;font-size:14px;line-height:1.7;color:#4b5563;white-space:pre-wrap">${escapeHtml(restPara)}</p></div>` : ""}
   </div>
 </td></tr>
 
@@ -96,7 +97,7 @@ ${metrics.suggestedChefActions.length > 0 ? `
       <td style="padding:0 0 8px;vertical-align:top">
         <div style="display:flex;padding:12px 14px;border:1px solid #dfe7e4;border-radius:8px;background:#f8fbfa">
           <span style="display:inline-block;min-width:22px;height:22px;border-radius:99px;background:#1f7a6318;text-align:center;line-height:22px;font-size:11px;font-weight:700;color:#1f7a63;margin-right:10px">${i + 1}</span>
-          <span style="font-size:13px;line-height:1.6;color:#374151">${action}</span>
+          <span style="font-size:13px;line-height:1.6;color:#374151">${escapeHtml(action)}</span>
         </div>
       </td>
     </tr>`).join("")}
@@ -109,7 +110,7 @@ ${metrics.wins.length > 0 ? `
   <p style="margin:0 0 10px;font-size:11px;color:#7a8d87;text-transform:uppercase;letter-spacing:1.5px;font-weight:600">What the kitchen got right</p>
   ${metrics.wins.slice(0, 3).map((w) => `
   <div style="margin-bottom:6px;padding:10px 14px;background:#f0fdf4;border:1px solid #86efac;border-radius:8px;font-size:13px;color:#14713a;font-weight:500">
-    ${w.metric}${typeof w.impactAud === "number" ? ` &middot; ${formatAud(w.impactAud)}` : ""}
+    ${escapeHtml(w.metric)}${typeof w.impactAud === "number" ? ` &middot; ${formatAud(w.impactAud)}` : ""}
   </div>`).join("")}
 </td></tr>` : ""}
 

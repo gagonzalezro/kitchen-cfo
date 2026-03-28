@@ -60,20 +60,13 @@ export async function POST(
 
     const storedUnmatched = (batch.unmatchedLines ?? []) as unknown as StoredUnmatchedItem[];
 
-    console.log("[reprocess] batch:", id);
-    console.log("[reprocess] unmatchedLines count:", storedUnmatched.length);
-    storedUnmatched.forEach((u, i) =>
-      console.log(`[reprocess] unmatched[${i}]:`, u.name, "| hasRawItem:", !!u.rawItem),
-    );
+    console.log("[reprocess] batch:", id, "unmatchedLines:", storedUnmatched.length);
 
     // Only reprocess items that have rawItem data (uploaded after sesión 59)
     const reprocessable = storedUnmatched.filter((u) => u.rawItem);
     const noRawData = storedUnmatched.filter((u) => !u.rawItem);
 
-    console.log("[reprocess] reprocessable:", reprocessable.length, "| noRawData:", noRawData.length);
-
     if (reprocessable.length === 0) {
-      console.log("[reprocess] ABORT — no items with rawItem");
       return NextResponse.json(
         {
           error: noRawData.length > 0
@@ -98,9 +91,6 @@ export async function POST(
     }));
 
     console.log("[reprocess] ingredients loaded:", allIngredients.length);
-    allIngredients.forEach((ing) =>
-      console.log(`  - "${ing.name}" (baseUnit=${ing.baseUnit}, conversions=${JSON.stringify(ing.conversions)})`),
-    );
 
     // Re-run matcher + normalizer on each reprocessable item
     type NewLine = {
@@ -120,21 +110,6 @@ export async function POST(
     for (const item of reprocessable) {
       const raw = item.rawItem!;
       const result = resolveIngredientMatch(item.name, allIngredients);
-
-      console.log(`[reprocess] "${item.name}" → ${result.kind}`, {
-        cleanedName: result.cleanedInvoiceName,
-        ...(result.kind === "matched" && {
-          ingredientName: result.ingredientName,
-          score: result.score,
-          method: result.method,
-          confidence: result.confidence,
-          secondBestScore: result.secondBestScore,
-        }),
-        ...(result.kind === "ambiguous" && {
-          candidates: result.candidates.map((c) => `${c.ingredientName}(${c.score})`).join(", "),
-          reason: result.reason,
-        }),
-      });
 
       if (result.kind === "unmatched") {
         stillUnmatched.push({
@@ -165,14 +140,6 @@ export async function POST(
       const ingredient = allIngredients.find(
         (ing) => ing.id === result.ingredientId,
       )!;
-
-      console.log(`[reprocess] "${item.name}" → normalize:`, {
-        quantityRaw: raw.ReceiveQuantity || raw.Quantity,
-        unit: mapMeasureUnit(raw.ItemMeasureTypeName),
-        total: raw.Total,
-        ingredientBaseUnit: ingredient.baseUnit,
-        ingredientConversions: ingredient.conversions,
-      });
 
       const selectedKey =
         raw.ReceiveTypeSelectedID != null
@@ -237,7 +204,6 @@ export async function POST(
         });
 
         if (fallback) {
-          console.log(`[reprocess] "${item.name}" → FALLBACK to "${fallback.ingredientName}" (score: ${fallback.score})`);
           const invoiceUnitCost =
             quantityInMeasureUnit > 0
               ? new Decimal(raw.Total).div(quantityInMeasureUnit).toDecimalPlaces(4)
@@ -257,7 +223,6 @@ export async function POST(
             err instanceof NormalizationError
               ? `${err.message} (matched: "${ingredient.name}")`
               : "Normalization failed";
-          console.log(`[reprocess] "${item.name}" → NORMALIZATION FAILED:`, reason);
           stillUnmatched.push({
             name: item.name,
             cleanedName: result.cleanedInvoiceName,

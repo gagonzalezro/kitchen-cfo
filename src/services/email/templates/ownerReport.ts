@@ -4,6 +4,7 @@
 
 import type { WeeklyMetricsJSON } from "@/domain/types";
 import { formatAud, formatPct, emailFooter } from "./helpers";
+import { escapeHtml } from "@/lib/sanitize";
 
 export function ownerReportHtml(
   metrics: WeeklyMetricsJSON,
@@ -37,8 +38,8 @@ export function ownerReportHtml(
 <!-- HEADER -->
 <tr><td style="background:#020617;padding:32px 32px 28px">
   <p style="margin:0 0 8px;color:#22c55e;font-size:11px;letter-spacing:2px;text-transform:uppercase;font-weight:700">ProfitLens</p>
-  <h1 style="margin:0;color:#ffffff;font-size:22px;font-weight:700;letter-spacing:-0.5px;line-height:1.2">${metrics.restaurant}</h1>
-  <p style="margin:6px 0 0;color:#94a3b8;font-size:13px">Weekly Executive Brief &nbsp;·&nbsp; ${metrics.weekStart} – ${metrics.weekEnd}</p>
+  <h1 style="margin:0;color:#ffffff;font-size:22px;font-weight:700;letter-spacing:-0.5px;line-height:1.2">${escapeHtml(metrics.restaurant)}</h1>
+  <p style="margin:6px 0 0;color:#94a3b8;font-size:13px">Weekly Executive Brief &nbsp;·&nbsp; ${escapeHtml(metrics.weekStart)} – ${escapeHtml(metrics.weekEnd)}</p>
 </td></tr>
 
 <!-- DCI BANNER -->
@@ -48,7 +49,7 @@ export function ownerReportHtml(
       <td>
         <span style="display:inline-block;padding:3px 10px;border-radius:99px;background:${dciColor}18;color:${dciColor};font-size:12px;font-weight:700;letter-spacing:0.3px">DCI ${metrics.dciScore != null ? `${metrics.dciScore}% ` : ""}${dciLabel}</span>
       </td>
-      ${metrics.dciReasons[0] ? `<td style="text-align:right;font-size:12px;color:#7a8d87">${metrics.dciReasons[0]}</td>` : ""}
+      ${metrics.dciReasons[0] ? `<td style="text-align:right;font-size:12px;color:#7a8d87">${escapeHtml(metrics.dciReasons[0])}</td>` : ""}
     </tr>
   </table>
 </td></tr>
@@ -94,9 +95,9 @@ export function ownerReportHtml(
   <p style="margin:0 0 6px;font-size:11px;color:#7a8d87;text-transform:uppercase;letter-spacing:1.5px;font-weight:600">Executive Summary</p>
   <div style="border:1px solid #dfe7e4;border-radius:8px;overflow:hidden">
     <div style="padding:16px 18px;background:#f8fbfa;border-bottom:1px solid #dfe7e4">
-      <p style="margin:0;font-size:14px;line-height:1.7;color:#1f2937;font-weight:500">${firstPara}</p>
+      <p style="margin:0;font-size:14px;line-height:1.7;color:#1f2937;font-weight:500">${escapeHtml(firstPara)}</p>
     </div>
-    ${restPara ? `<div style="padding:16px 18px"><p style="margin:0;font-size:14px;line-height:1.7;color:#4b5563;white-space:pre-wrap">${restPara}</p></div>` : ""}
+    ${restPara ? `<div style="padding:16px 18px"><p style="margin:0;font-size:14px;line-height:1.7;color:#4b5563;white-space:pre-wrap">${escapeHtml(restPara)}</p></div>` : ""}
   </div>
 </td></tr>
 
@@ -111,7 +112,7 @@ ${metrics.topMarginDrops.length > 0 ? `
     </tr>
     ${metrics.topMarginDrops.slice(0, 3).map((d) => `
     <tr style="border-top:1px solid #fcd7c8">
-      <td style="padding:10px 14px;font-size:13px;color:#374151;font-weight:500">${d.ingredientName}</td>
+      <td style="padding:10px 14px;font-size:13px;color:#374151;font-weight:500">${escapeHtml(d.ingredientName)}</td>
       <td style="padding:10px 14px;font-size:13px;font-weight:700;color:#991b1b;text-align:right">+${formatAud(d.weeklyImpactAud)}</td>
     </tr>`).join("")}
   </table>

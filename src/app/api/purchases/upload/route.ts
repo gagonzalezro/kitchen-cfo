@@ -26,6 +26,7 @@ import {
 } from "@/domain/purchases/matcher";
 import { Decimal } from "decimal.js";
 import { createRouteLogger } from "@/lib/logger";
+import { MAX_UPLOAD_BYTES } from "@/lib/sanitize";
 
 export async function POST(request: NextRequest) {
   const log = createRouteLogger("/api/purchases/upload", request);
@@ -37,6 +38,9 @@ export async function POST(request: NextRequest) {
     const file = formData.get("file") as File | null;
     if (!file) {
       return NextResponse.json({ error: "No file provided" }, { status: 400 });
+    }
+    if (file.size > MAX_UPLOAD_BYTES) {
+      return NextResponse.json({ error: "File too large (max 10 MB)" }, { status: 413 });
     }
 
     const fileBuffer = await file.arrayBuffer();
@@ -114,10 +118,7 @@ export async function POST(request: NextRequest) {
       conversions: packsToConversions(ing.packs),
     }));
 
-    console.log("[upload] ingredients loaded:", allIngredients.length);
-    allIngredients.forEach((ing) =>
-      console.log(`  - "${ing.name}" (baseUnit=${ing.baseUnit}, conversions=${JSON.stringify(ing.conversions)})`),
-    );
+    log.info("ingredients loaded", { count: allIngredients.length });
 
     // Match invoice items to ingredients
     type MatchedLine = {
@@ -177,20 +178,6 @@ export async function POST(request: NextRequest) {
       if (!item.Name?.trim()) continue;
 
       const result = resolveIngredientMatch(item.Name, allIngredients);
-
-      console.log(`[upload] "${item.Name}" → ${result.kind}`, {
-        cleanedName: result.cleanedInvoiceName,
-        ...(result.kind === "matched" && {
-          ingredientName: result.ingredientName,
-          score: result.score,
-          method: result.method,
-          confidence: result.confidence,
-          secondBestScore: result.secondBestScore,
-        }),
-        ...(result.kind === "ambiguous" && {
-          candidates: result.candidates.map((c) => `${c.ingredientName}(${c.score})`).join(", "),
-        }),
-      });
 
       if (result.kind === "unmatched") {
         matchSummary.unmatched++;
@@ -300,7 +287,6 @@ export async function POST(request: NextRequest) {
         });
 
         if (fallback) {
-          console.log(`[upload] "${item.Name}" → FALLBACK to "${fallback.ingredientName}" (score: ${fallback.score})`);
           const invoiceUnitCost =
             quantityInMeasureUnit > 0
               ? new Decimal(totalCost).div(quantityInMeasureUnit).toDecimalPlaces(4)
@@ -326,11 +312,6 @@ export async function POST(request: NextRequest) {
             err instanceof NormalizationError
               ? `${err.message} (matched: "${ingredient.name}")`
               : "Normalization failed";
-          console.log(`[upload] "${item.Name}" → NORMALIZATION FAILED:`, reason, {
-            unit,
-            ingredientBaseUnit: ingredient.baseUnit,
-            ingredientConversions: ingredient.conversions,
-          });
           unmatchedItems.push({
             name: item.Name,
             cleanedName: result.cleanedInvoiceName,

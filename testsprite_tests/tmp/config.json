@@ -1,0 +1,18 @@
+{
+  "status": "commited",
+  "type": "frontend",
+  "scope": "codebase",
+  "localEndpoint": "http://localhost:3000/auth/signin",
+  "executionArgs": {
+    "projectName": "kitchen-cfo",
+    "projectPath": "/Users/gustavoa/Downloads/CFO restaurant AI/Code/kitchen-cfo",
+    "testIds": [],
+    "additionalInstruction": "Use LOGIN_USER=test@kitchen-cfo.com and LOGIN_PASSWORD=TestPass123! for all authentication steps. The app is ProfitLens / Kitchen CFO. After login the user lands on /admin (dashboard).",
+    "serverMode": "production",
+    "envs": {
+      "API_KEY": "sk-user-IuYWEaIyiD2xGDLRr7fu_oDF1g011YJ5lbfduMU_92RUzUV30UH3oFlkEoPzXGpMvenO6ZEcMiYaZ6UO18Nb9R-1xcijFRfemEV-qj54ZyDN6CVECBIIvUYou3R5B4ZSAJ8"
+    }
+  },
+  "serverPort": 64393,
+  "proxy": "http://1db1df84-0408-4dae-bfd4-f8b17cc80e99:jCy2WN46sdRLJYUC8FH7nMZ7YfcYLine@tun.testsprite.com:8080"
+}
