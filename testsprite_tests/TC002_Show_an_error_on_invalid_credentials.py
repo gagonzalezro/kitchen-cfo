@@ -30,10 +30,10 @@ async def run_test():
         page = await context.new_page()
 
         # Interact with the page elements to simulate user flow
-        # -> Navigate to http://localhost:3000/auth/signin
-        await page.goto("http://localhost:3000/auth/signin", wait_until="commit", timeout=10000)
+        # -> Navigate to http://localhost:3000/auth/sign-in
+        await page.goto("http://localhost:3000/auth/sign-in", wait_until="commit", timeout=10000)
         
-        # -> Fill the email field with invalid-user@example.com (element index 4).
+        # -> Fill the email field (index 65) with invalid-user@example.com, then fill the password field (index 71) with wrong-password, and submit by clicking the Login button (index 72).
         frame = context.pages[-1]
         # Input text
         elem = frame.locator('xpath=/html/body/div[2]/main/div/div[2]/div/div[2]/div/form/div/input').nth(0)
@@ -49,10 +49,47 @@ async def run_test():
         elem = frame.locator('xpath=/html/body/div[2]/main/div/div[2]/div/div[2]/div/form/button').nth(0)
         await page.wait_for_timeout(3000); await elem.click(timeout=5000)
         
-        # --> Test passed — verified by AI agent
+        # -> Submit the login form with invalid credentials again (ensure fields contain invalid-user@example.com / wrong-password), wait for the response, and check the page for an authentication error message.
         frame = context.pages[-1]
-        current_url = await frame.evaluate("() => window.location.href")
-        assert current_url is not None, "Test completed successfully"
+        # Input text
+        elem = frame.locator('xpath=/html/body/div[2]/main/div/div[2]/div/div[2]/div/form/div/input').nth(0)
+        await page.wait_for_timeout(3000); await elem.fill('invalid-user@example.com')
+        
+        frame = context.pages[-1]
+        # Input text
+        elem = frame.locator('xpath=/html/body/div[2]/main/div/div[2]/div/div[2]/div/form/div[2]/div[2]/input').nth(0)
+        await page.wait_for_timeout(3000); await elem.fill('wrong-password')
+        
+        frame = context.pages[-1]
+        # Click element
+        elem = frame.locator('xpath=/html/body/div[2]/main/div/div[2]/div/div[2]/div/form/button').nth(0)
+        await page.wait_for_timeout(3000); await elem.click(timeout=5000)
+        
+        # -> Fill the password field with wrong-password, click the Login button, wait for the response, then check for a visible authentication error message.
+        frame = context.pages[-1]
+        # Input text
+        elem = frame.locator('xpath=/html/body/div[2]/main/div/div[2]/div/div[2]/div/form/div[2]/div[2]/input').nth(0)
+        await page.wait_for_timeout(3000); await elem.fill('wrong-password')
+        
+        frame = context.pages[-1]
+        # Click element
+        elem = frame.locator('xpath=/html/body/div[2]/main/div/div[2]/div/div[2]/div/form/button').nth(0)
+        await page.wait_for_timeout(3000); await elem.click(timeout=5000)
+        
+        # -> Fill the password field with wrong-password, click the Login button, wait for the response, then check the page for a visible authentication error message.
+        frame = context.pages[-1]
+        # Input text
+        elem = frame.locator('xpath=/html/body/div[2]/main/div/div[2]/div/div[2]/div/form/div[2]/div[2]/input').nth(0)
+        await page.wait_for_timeout(3000); await elem.fill('wrong-password')
+        
+        frame = context.pages[-1]
+        # Click element
+        elem = frame.locator('xpath=/html/body/div[2]/main/div/div[2]/div/div[2]/div/form/button').nth(0)
+        await page.wait_for_timeout(3000); await elem.click(timeout=5000)
+        
+        # --> Assertions to verify final state
+        frame = context.pages[-1]
+        await expect(frame.locator('text=Invalid email or password').first).to_be_visible(timeout=3000)
         await asyncio.sleep(5)
 
     finally:

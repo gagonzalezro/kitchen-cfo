@@ -30,10 +30,10 @@ async def run_test():
         page = await context.new_page()
 
         # Interact with the page elements to simulate user flow
-        # -> Navigate to http://localhost:3000/auth/signin
-        await page.goto("http://localhost:3000/auth/signin", wait_until="commit", timeout=10000)
+        # -> Navigate to http://localhost:3000/auth/sign-in
+        await page.goto("http://localhost:3000/auth/sign-in", wait_until="commit", timeout=10000)
         
-        # -> Fill the email field with test@kitchen-cfo.com and then the password field with TestPass123!, then submit the form.
+        # -> Fill the email field with test@kitchen-cfo.com, fill the password with TestPass123!, then click the Login button (element 72).
         frame = context.pages[-1]
         # Input text
         elem = frame.locator('xpath=/html/body/div[2]/main/div/div[2]/div/div[2]/div/form/div/input').nth(0)
@@ -49,7 +49,7 @@ async def run_test():
         elem = frame.locator('xpath=/html/body/div[2]/main/div/div[2]/div/div[2]/div/form/button').nth(0)
         await page.wait_for_timeout(3000); await elem.click(timeout=5000)
         
-        # -> Re-enter credentials and submit the login form once more, wait for the app to process, and check whether the page redirects to /admin (dashboard).
+        # -> Fill email (index 183) and password (index 184) again, click the Login button (index 185), then wait for the app to process and redirect to /admin (dashboard). If the dashboard appears, stop and report success; if not, report failure.
         frame = context.pages[-1]
         # Input text
         elem = frame.locator('xpath=/html/body/div[2]/main/div/div[2]/div/div[2]/div/form/div/input').nth(0)

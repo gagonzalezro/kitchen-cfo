@@ -48,3 +48,14 @@ node_modules/
 /playwright/.cache/
 /playwright/.auth/
 /e2e/.auth/
+
+# TestSprite (auto-generated tests + runtime artifacts)
+/testsprite_tests/tmp/
+
+# Dev tool configs (local only — Claude Code, agents, tessl)
+.agents/
+.claude/
+certificates/
+tessl.json
+skills-lock.json
+.mcp.json

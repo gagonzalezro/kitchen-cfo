@@ -30,13 +30,13 @@ async def run_test():
         page = await context.new_page()
 
         # Interact with the page elements to simulate user flow
-        # -> Navigate to http://localhost:3000/auth/signin
-        await page.goto("http://localhost:3000/auth/signin", wait_until="commit", timeout=10000)
+        # -> Navigate to http://localhost:3000/auth/sign-in
+        await page.goto("http://localhost:3000/auth/sign-in", wait_until="commit", timeout=10000)
         
-        # -> Click the 'Sign Up' link to navigate to the registration flow and verify the registration form appears.
+        # -> Click the 'Sign Up' button/link (interactive element index 112) to navigate to the registration flow.
         frame = context.pages[-1]
         # Click element
-        elem = frame.locator('xpath=/html/body/div[2]/main/div/div[2]/div/div[4]/a').nth(0)
+        elem = frame.locator('xpath=/html/body/div[2]/main/div/div[2]/div/div[4]/a/button').nth(0)
         await page.wait_for_timeout(3000); await elem.click(timeout=5000)
         
         # --> Test passed — verified by AI agent
