@@ -1,7 +1,7 @@
 "use client";
 
 import { Suspense, useDeferredValue, useEffect, useMemo, useState } from "react";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { Plus } from "lucide-react";
 import { useSession } from "@/lib/auth-client";
 import { formatAud, formatDateLabel } from "@/lib/format";
