@@ -164,6 +164,7 @@
   body {
     @apply bg-background text-foreground;
     font-family: var(--font-manrope), sans-serif;
+    font-variant-numeric: tabular-nums;
   }
 
   h1,
@@ -221,7 +222,7 @@
 
   /* Eyebrow label — small caps section identifier */
   .eyebrow {
-    @apply text-[0.68rem] font-semibold uppercase tracking-[0.2em] text-muted-foreground/84;
+    @apply text-[0.68rem] font-semibold uppercase tracking-[0.2em] text-muted-foreground/55;
   }
 
   /* Muted inner card / form section container */
@@ -235,7 +236,7 @@
   }
 
   .metric-value {
-    @apply mt-1 text-xl font-semibold tracking-[-0.03em] text-foreground;
+    @apply mt-1 text-2xl font-semibold tracking-[-0.03em] text-foreground;
   }
 
   .metric-meta {

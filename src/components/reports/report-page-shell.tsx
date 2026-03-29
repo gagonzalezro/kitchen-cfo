@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { BackLink } from "@/components/admin/back-link";
 import { AppTopNav } from "@/components/brand/app-top-nav";
-import { APP_NAV_ITEMS } from "@/components/brand/nav-items";
+import { APP_NAV_ITEMS, APP_NAV_MORE_ITEMS } from "@/components/brand/nav-items";
 import { Separator } from "@/components/ui/separator";
 import { cn } from "@/lib/utils";
 
@@ -26,7 +26,7 @@ export function ReportPageShell({
 }: ReportPageShellProps) {
   return (
     <div className="min-h-screen bg-background">
-      <AppTopNav navItems={APP_NAV_ITEMS} />
+      <AppTopNav navItems={APP_NAV_ITEMS} moreItems={APP_NAV_MORE_ITEMS} />
 
       <main className="mx-auto max-w-[96rem] px-4 py-5 sm:px-5 md:px-8 md:py-10">
         <div className={cn("flex flex-col gap-10 md:gap-12", className)}>

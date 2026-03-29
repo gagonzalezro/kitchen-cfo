@@ -273,10 +273,10 @@ function IngredientsPageContent() {
                     <SortableTableHead column="baseUnit" label="Base Unit" sort={sort} onSort={toggleSort}>
                       Base Unit
                     </SortableTableHead>
-                    <SortableTableHead column="yield" label="Yield" sort={sort} onSort={toggleSort}>
+                    <SortableTableHead column="yield" label="Yield" sort={sort} onSort={toggleSort} align="right">
                       Yield
                     </SortableTableHead>
-                    <SortableTableHead column="price" label="Price AP" sort={sort} onSort={toggleSort}>
+                    <SortableTableHead column="price" label="Price AP" sort={sort} onSort={toggleSort} align="right">
                       Price AP
                     </SortableTableHead>
                     <SortableTableHead column="status" label="Status" sort={sort} onSort={toggleSort}>
@@ -310,18 +310,22 @@ function IngredientsPageContent() {
                         titleClassName="uppercase text-muted-foreground"
                       />
                     </TableCell>
-                    <TableCell>
+                    <TableCell className="text-right">
                       <AdminTableCellStack
                         title={`${Number(ingredient.defaultYieldPct)}%`}
                         description="Default edible yield"
                         titleClassName="tabular-nums"
+                        className="items-end"
+                        descriptionClassName="text-right"
                       />
                     </TableCell>
-                    <TableCell>
+                    <TableCell className="text-right">
                       <AdminTableCellStack
                         title={formatAud(Number(ingredient.currentPriceAP))}
                         description={`Updated ${formatDateLabel(ingredient.priceUpdatedAt)}`}
                         titleClassName="tabular-nums"
+                        className="items-end"
+                        descriptionClassName="text-right"
                       />
                     </TableCell>
                     <TableCell

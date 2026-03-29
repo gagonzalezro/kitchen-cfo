@@ -15,7 +15,9 @@ import { formatAud, formatPct, formatDateLabel } from "@/lib/format";
 import { AdminPageHeader } from "@/components/admin/page-header";
 import { AdminRailNote } from "@/components/admin/rail-note";
 import { AdminSummaryCard } from "@/components/admin/summary-card";
+import { InsightPulse } from "@/components/admin/insight-pulse";
 import { FcTrendChart, RevenueVarianceChart, type TrendDataPoint } from "@/components/admin/dashboard-charts";
+import type { MetricHealth } from "@/components/admin/metric-card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import {
@@ -107,6 +109,21 @@ export default function DashboardPage() {
     ? ((latest.salesTotal - prior.salesTotal) / prior.salesTotal) * 100
     : null;
 
+  // Health indicators for metric cards
+  const fcHealth: MetricHealth | undefined = latest
+    ? latest.foodCostRealPct <= (latest.foodCostTargetPct ?? 30)
+      ? "healthy"
+      : latest.foodCostRealPct <= (latest.foodCostTargetPct ?? 30) + 3
+        ? "watch"
+        : "critical"
+    : undefined;
+
+  const savingsHealth: MetricHealth | undefined = totalSavings > 0
+    ? "watch"
+    : reports.length > 0
+      ? "healthy"
+      : undefined;
+
   return (
     <div className="flex flex-col gap-8">
       <AdminPageHeader
@@ -133,20 +150,46 @@ export default function DashboardPage() {
             value: reports.length > 0 ? formatPct(avgFcPct) : "—",
             description: "rolling 4-week food cost average",
             emphasis: "primary",
+            health: fcHealth,
+            ...(fcTrend !== null && Math.abs(fcTrend) >= 0.5 && {
+              trend: {
+                label: `${fcTrend > 0 ? "+" : ""}${fcTrend.toFixed(1)}pp`,
+                direction: fcTrend > 0 ? "up" as const : "down" as const,
+                positiveDirection: "down" as const,
+              },
+            }),
           },
           {
             label: "Cumulative Savings",
             value: formatAud(totalSavings),
-            description: "total recoverable identified",
+            description: totalSavings > 0
+              ? `~${formatAud(totalSavings * 4)} projected monthly if sustained`
+              : "total recoverable identified",
+            health: savingsHealth,
           },
           {
             label: "Latest DCI",
             value: latest?.dataConfidence ?? "—",
             description: latest ? `week of ${formatDateLabel(latest.weekStart)}` : "no reports yet",
             emphasis: "secondary",
+            health: latest?.dataConfidence === "HIGH" ? "healthy" : latest?.dataConfidence === "MEDIUM" ? "watch" : latest ? "critical" : undefined,
           },
         ]}
       />
+
+      {/* Insight pulse — contextual one-liner about the latest week */}
+      {latest && !loading && (
+        <InsightPulse
+          salesTotal={latest.salesTotal}
+          foodCostRealPct={latest.foodCostRealPct}
+          foodCostTargetPct={latest.foodCostTargetPct ?? 30}
+          varianceAud={latest.varianceAud}
+          varianceDirection={latest.varianceAud > 0 ? "OVER" : "UNDER"}
+          potentialSavingsAud={Number(latest.savingsEstimated)}
+          priorFcPct={prior?.foodCostRealPct ?? null}
+          priorSalesTotal={prior?.salesTotal ?? null}
+        />
+      )}
 
       {loading ? (
         <TableSkeleton columns={4} />
@@ -285,6 +328,20 @@ export default function DashboardPage() {
                       <ArrowRight data-icon="inline-end" />
                     </Link>
                   </Button>
+                </CardContent>
+              </Card>
+            )}
+
+            {/* Monthly projection card */}
+            {latest && Number(latest.savingsEstimated) > 0 && (
+              <Card className="gap-0 py-0 rounded-xl border-amber-500/20 bg-amber-500/5 shadow-none backdrop-blur-sm">
+                <CardContent className="flex flex-col gap-2 px-5 py-4">
+                  <p className="eyebrow text-amber-400/80">If you fix it</p>
+                  <p className="text-sm leading-6 text-amber-200/90">
+                    Closing this week&apos;s leaks would save{" "}
+                    <span className="font-semibold tabular-nums">{formatAud(Number(latest.savingsEstimated) * 4)}/month</span>{" "}
+                    based on current patterns.
+                  </p>
                 </CardContent>
               </Card>
             )}

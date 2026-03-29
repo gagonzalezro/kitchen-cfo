@@ -24,6 +24,7 @@ import {
   VarianceBreakdownPanel,
   PrepLossPanel,
 } from "@/components/reports/report-detector-panels";
+import { CollapsibleSection } from "@/components/reports/collapsible-section";
 import { ReportDisputes } from "@/components/reports/report-disputes";
 import { Button } from "@/components/ui/button";
 import { deriveInsights } from "@/domain/insights/derive";
@@ -187,72 +188,18 @@ export default async function ReportDetailPage({ params }: PageProps) {
       <section className="flex flex-col gap-4">
         <ReportSectionHeader
           eyebrow="Performance"
-          title="Commercial result."
-          description="Revenue, food cost and recoverable profit in one view."
+          title="How did your week land?"
+          description="Revenue, food cost and recoverable profit at a glance."
         />
         <ReportKpiGrid metrics={metrics} />
       </section>
 
+      {/* Narratives first — the story before the evidence */}
       <section className="flex flex-col gap-4">
         <ReportSectionHeader
-          eyebrow="Analysis"
-          title="Where profit moved."
-          description="Margin pressure, waste exposure and the next operator moves."
-        />
-        <ReportInsightLists metrics={metrics} />
-      </section>
-
-      {/* Detector Panels: price variance, anomalies, usage drift, recipe drift, variance breakdown */}
-      {(metrics.priceVarianceDetails?.length > 0 ||
-        metrics.purchaseAnomalies?.length > 0 ||
-        metrics.usageVarianceDetails?.length > 0 ||
-        metrics.recipeDriftFlags?.length > 0 ||
-        metrics.prepLossSignals?.length > 0 ||
-        metrics.actionFollowUp?.length ||
-        metrics.varianceBreakdown) && (
-        <section className="flex flex-col gap-4">
-          <ReportSectionHeader
-            eyebrow="Operations"
-            title="Detection signals."
-            description="Supplier price changes, purchase anomalies, usage drift, and variance decomposition from the engine."
-          />
-          <div className="grid gap-4 xl:grid-cols-2">
-            {metrics.actionFollowUp && metrics.actionFollowUp.length > 0 && (
-              <ActionFollowUpPanel items={metrics.actionFollowUp} />
-            )}
-            {metrics.varianceBreakdown && (
-              <VarianceBreakdownPanel
-                breakdown={metrics.varianceBreakdown}
-                totalVarianceAud={metrics.varianceAud}
-              />
-            )}
-            <PriceVariancePanel items={metrics.priceVarianceDetails ?? []} />
-            <PurchaseAnomalyPanel items={metrics.purchaseAnomalies ?? []} />
-            <UsageDriftPanel items={metrics.usageVarianceDetails ?? []} />
-            <RecipeDriftPanel items={metrics.recipeDriftFlags ?? []} />
-            <PrepLossPanel items={metrics.prepLossSignals ?? []} />
-          </div>
-        </section>
-      )}
-
-      {insights.filter(
-        (i) => i.type !== "variance_summary" && i.type !== "positive_trend",
-      ).length > 0 ? (
-        <section className="flex flex-col gap-4">
-          <ReportSectionHeader
-            eyebrow="Intelligence"
-            title="Signals worth watching next."
-            description="Cross-week patterns, compound issues and ingredient drift derived from the model."
-          />
-          <ReportTrendCards insights={insights} />
-        </section>
-      ) : null}
-
-      <section className="flex flex-col gap-4">
-        <ReportSectionHeader
-          eyebrow="Briefings"
-          title="Ownership and kitchen briefings."
-          description="Two short narratives: one for commercial direction, one for execution."
+          eyebrow="Executive Summary"
+          title="What happened and what to do next."
+          description="Two short briefs: one for ownership decisions, one for kitchen execution."
         />
         <ReportNarratives
           ownerNarrative={report.narrativeOwner}
@@ -262,9 +209,75 @@ export default async function ReportDetailPage({ params }: PageProps) {
 
       <section className="flex flex-col gap-4">
         <ReportSectionHeader
+          eyebrow="Analysis"
+          title="Where is margin escaping?"
+          description="Margin pressure, waste exposure and recommended next moves."
+        />
+        <ReportInsightLists metrics={metrics} />
+      </section>
+
+      {/* Detector Panels: progressive disclosure — evidence behind the story */}
+      {(metrics.priceVarianceDetails?.length > 0 ||
+        metrics.purchaseAnomalies?.length > 0 ||
+        metrics.usageVarianceDetails?.length > 0 ||
+        metrics.recipeDriftFlags?.length > 0 ||
+        metrics.prepLossSignals?.length > 0 ||
+        metrics.actionFollowUp?.length ||
+        metrics.varianceBreakdown) && (
+        <section className="flex flex-col gap-4">
+          <ReportSectionHeader
+            eyebrow="Deep Dive"
+            title="Evidence behind the numbers."
+            description="Supplier price changes, unusual purchases, usage drift, and cost breakdown by ingredient."
+          />
+          <CollapsibleSection
+            triggerLabel="Show detailed detection panels"
+            itemCount={
+              (metrics.priceVarianceDetails?.length ?? 0) +
+              (metrics.purchaseAnomalies?.length ?? 0) +
+              (metrics.usageVarianceDetails?.length ?? 0) +
+              (metrics.recipeDriftFlags?.length ?? 0) +
+              (metrics.prepLossSignals?.length ?? 0)
+            }
+          >
+            <div className="grid gap-4 xl:grid-cols-2">
+              {metrics.actionFollowUp && metrics.actionFollowUp.length > 0 && (
+                <ActionFollowUpPanel items={metrics.actionFollowUp} />
+              )}
+              {metrics.varianceBreakdown && (
+                <VarianceBreakdownPanel
+                  breakdown={metrics.varianceBreakdown}
+                  totalVarianceAud={metrics.varianceAud}
+                />
+              )}
+              <PriceVariancePanel items={metrics.priceVarianceDetails ?? []} />
+              <PurchaseAnomalyPanel items={metrics.purchaseAnomalies ?? []} />
+              <UsageDriftPanel items={metrics.usageVarianceDetails ?? []} />
+              <RecipeDriftPanel items={metrics.recipeDriftFlags ?? []} />
+              <PrepLossPanel items={metrics.prepLossSignals ?? []} />
+            </div>
+          </CollapsibleSection>
+        </section>
+      )}
+
+      {insights.filter(
+        (i) => i.type !== "variance_summary" && i.type !== "positive_trend",
+      ).length > 0 ? (
+        <section className="flex flex-col gap-4">
+          <ReportSectionHeader
+            eyebrow="Trends"
+            title="Patterns worth watching."
+            description="Cross-week signals and compound issues the engine detected across your recent data."
+          />
+          <ReportTrendCards insights={insights} />
+        </section>
+      ) : null}
+
+      <section className="flex flex-col gap-4">
+        <ReportSectionHeader
           eyebrow="Corrections"
-          title="Dispute log."
-          description="Flag field-level corrections or data issues found in this report."
+          title="Flag something wrong?"
+          description="Report data issues or field-level corrections you spot in this report."
         />
         <ReportDisputes reportId={id} />
       </section>

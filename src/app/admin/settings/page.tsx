@@ -3,9 +3,10 @@
 // /admin/settings — Restaurant settings (concept, emails, FC% target)
 
 import { useCallback, useEffect, useState } from "react";
-import { History, Save, Settings, Loader2 } from "lucide-react";
+import { History, Save, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { useSession } from "@/lib/auth-client";
+import { AdminPageHeader } from "@/components/admin/page-header";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -123,7 +124,11 @@ export default function SettingsPage() {
   if (loading) {
     return (
       <div className="flex flex-col gap-6">
-        <h1 className="text-xl font-semibold tracking-tight">Settings</h1>
+        <AdminPageHeader
+          eyebrow="Configuration"
+          title="Settings"
+          description="Restaurant profile, food cost target and email delivery configuration."
+        />
         <Card className="rounded-xl border border-border/70 bg-secondary/50 shadow-none">
           <CardContent className="flex flex-col gap-4 px-6 py-6">
             {Array.from({ length: 5 }).map((_, i) => (
@@ -137,10 +142,11 @@ export default function SettingsPage() {
 
   return (
     <div className="flex flex-col gap-6">
-      <div className="flex items-center gap-3">
-        <Settings className="size-5 text-muted-foreground" />
-        <h1 className="text-xl font-semibold tracking-tight">Restaurant Settings</h1>
-      </div>
+      <AdminPageHeader
+        eyebrow="Configuration"
+        title="Settings"
+        description="Restaurant profile, food cost target and email delivery configuration."
+      />
 
       <Card className="rounded-xl border border-border/70 bg-secondary/50 shadow-none">
         <CardContent className="flex flex-col gap-5 px-6 py-6">

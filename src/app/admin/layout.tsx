@@ -1,8 +1,9 @@
 "use client";
 
+import { useMemo } from "react";
 import { AdminCommandPalette } from "@/components/admin/app-command-palette";
 import { AppTopNav } from "@/components/brand/app-top-nav";
-import { APP_NAV_ITEMS } from "@/components/brand/nav-items";
+import { APP_NAV_ITEMS, APP_NAV_MORE_ITEMS } from "@/components/brand/nav-items";
 import { PaletteSelector } from "@/components/brand/palette-selector";
 import { RestaurantSwitcher } from "@/components/brand/restaurant-switcher";
 import { LogoutButton } from "@/components/admin/logout-button";
@@ -13,15 +14,22 @@ export default function AdminLayout({
 }: {
   children: React.ReactNode;
 }) {
+  // Command palette searches all items (primary + secondary)
+  const allNavItems = useMemo(
+    () => [...APP_NAV_ITEMS, ...APP_NAV_MORE_ITEMS],
+    [],
+  );
+
   return (
     <div className="min-h-screen bg-background">
       <AppTopNav
         navItems={APP_NAV_ITEMS}
+        moreItems={APP_NAV_MORE_ITEMS}
         utilityAction={
           <div className="flex items-center gap-2">
             <RestaurantSwitcher />
             <PaletteSelector />
-            <AdminCommandPalette navItems={APP_NAV_ITEMS} />
+            <AdminCommandPalette navItems={allNavItems} />
           </div>
         }
         trailingAction={<LogoutButton />}

@@ -84,19 +84,19 @@ export function FcTrendChart({ data, targetPct }: { data: TrendDataPoint[]; targ
           <AreaChart data={data} margin={{ top: 5, right: 10, left: 0, bottom: 5 }}>
             <defs>
               <linearGradient id="fcGradient" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="5%" stopColor="hsl(var(--primary))" stopOpacity={0.3} />
-                <stop offset="95%" stopColor="hsl(var(--primary))" stopOpacity={0} />
+                <stop offset="5%" stopColor="var(--primary)" stopOpacity={0.3} />
+                <stop offset="95%" stopColor="var(--primary)" stopOpacity={0} />
               </linearGradient>
             </defs>
-            <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" strokeOpacity={0.3} />
+            <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" strokeOpacity={0.3} />
             <XAxis
               dataKey="weekLabel"
-              tick={{ fontSize: 10, fill: "hsl(var(--muted-foreground))" }}
+              tick={{ fontSize: 10, fill: "var(--muted-foreground)" }}
               tickLine={false}
               axisLine={false}
             />
             <YAxis
-              tick={{ fontSize: 10, fill: "hsl(var(--muted-foreground))" }}
+              tick={{ fontSize: 10, fill: "var(--muted-foreground)" }}
               tickLine={false}
               axisLine={false}
               tickFormatter={(v: number) => `${v}%`}
@@ -107,19 +107,19 @@ export function FcTrendChart({ data, targetPct }: { data: TrendDataPoint[]; targ
             {targetPct && (
               <ReferenceLine
                 y={targetPct}
-                stroke="hsl(var(--destructive))"
+                stroke="var(--destructive)"
                 strokeDasharray="4 4"
                 strokeOpacity={0.5}
-                label={{ value: `Target ${targetPct}%`, position: "right", fontSize: 9, fill: "hsl(var(--muted-foreground))" }}
+                label={{ value: `Target ${targetPct}%`, position: "right", fontSize: 9, fill: "var(--muted-foreground)" }}
               />
             )}
             <Area
               type="monotone"
               dataKey="fcPct"
-              stroke="hsl(var(--primary))"
+              stroke="var(--primary)"
               strokeWidth={2}
               fill="url(#fcGradient)"
-              dot={{ r: 3, fill: "hsl(var(--primary))" }}
+              dot={{ r: 3, fill: "var(--primary)" }}
               activeDot={{ r: 5 }}
             />
           </AreaChart>
@@ -149,23 +149,23 @@ export function RevenueVarianceChart({ data }: { data: TrendDataPoint[] }) {
       <CardContent className="px-4 pb-4 pt-0">
         <ResponsiveContainer width="100%" height={200}>
           <BarChart data={data} margin={{ top: 5, right: 10, left: 0, bottom: 5 }}>
-            <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" strokeOpacity={0.3} />
+            <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" strokeOpacity={0.3} />
             <XAxis
               dataKey="weekLabel"
-              tick={{ fontSize: 10, fill: "hsl(var(--muted-foreground))" }}
+              tick={{ fontSize: 10, fill: "var(--muted-foreground)" }}
               tickLine={false}
               axisLine={false}
             />
             <YAxis
-              tick={{ fontSize: 10, fill: "hsl(var(--muted-foreground))" }}
+              tick={{ fontSize: 10, fill: "var(--muted-foreground)" }}
               tickLine={false}
               axisLine={false}
               tickFormatter={(v: number) => `$${(v / 1000).toFixed(0)}k`}
               width={45}
             />
             <Tooltip content={<RevenueTooltip />} />
-            <Bar dataKey="revenue" name="Revenue" fill="hsl(var(--primary))" radius={[4, 4, 0, 0]} opacity={0.7} />
-            <Bar dataKey="variance" name="Variance" fill="hsl(var(--destructive))" radius={[4, 4, 0, 0]} opacity={0.5} />
+            <Bar dataKey="revenue" name="Revenue" fill="var(--primary)" radius={[4, 4, 0, 0]} opacity={0.7} />
+            <Bar dataKey="variance" name="Variance" fill="var(--destructive)" radius={[4, 4, 0, 0]} opacity={0.5} />
           </BarChart>
         </ResponsiveContainer>
       </CardContent>

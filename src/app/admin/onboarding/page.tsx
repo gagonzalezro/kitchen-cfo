@@ -102,7 +102,7 @@ export default function OnboardingPage() {
             <ChefHat className="size-5" />
           </div>
           <div>
-            <h1 className="text-xl font-semibold tracking-tight">Get started with ProfitLens</h1>
+            <h1 className="text-2xl font-bold tracking-[-0.025em]">Get started with ProfitLens</h1>
             <p className="text-sm text-muted-foreground">
               Three steps to your first weekly profit report. Takes under 15 minutes.
             </p>

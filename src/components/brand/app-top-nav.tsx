@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { MoreHorizontal } from "lucide-react";
 import { ProfitLensLogo } from "@/components/brand/profitlens-logo";
 import { useSession } from "@/lib/auth-client";
 import { cn } from "@/lib/utils";
@@ -11,11 +12,18 @@ import {
   NavigationMenuItem,
   NavigationMenuLink,
 } from "@/components/ui/navigation-menu";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { Separator } from "@/components/ui/separator";
 import type { AppNavItem } from "@/components/brand/nav-items";
 
 type AppTopNavProps = {
   navItems: AppNavItem[];
+  moreItems?: AppNavItem[];
   utilityAction?: React.ReactNode;
   trailingAction?: React.ReactNode;
   className?: string;
@@ -23,6 +31,7 @@ type AppTopNavProps = {
 
 export function AppTopNav({
   navItems,
+  moreItems,
   utilityAction,
   trailingAction,
   className,
@@ -53,7 +62,7 @@ export function AppTopNav({
       <div className="mx-auto flex w-full max-w-7xl items-center gap-6 py-3">
         {/* Logo */}
         <Link
-          href="/admin/ingredients"
+          href="/admin"
           className="shrink-0 rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40"
         >
           <ProfitLensLogo theme="dark" className="h-7" />
@@ -92,6 +101,49 @@ export function AppTopNav({
                     </NavigationMenuItem>
                   );
                 })}
+
+                {/* More dropdown for secondary nav items */}
+                {moreItems && moreItems.length > 0 && (
+                  <NavigationMenuItem>
+                    <DropdownMenu>
+                      <DropdownMenuTrigger
+                        className={cn(
+                          "inline-flex h-8 items-center gap-1 rounded-md px-3 text-[0.8125rem] font-medium text-white/60 transition-all duration-150 outline-none",
+                          "hover:bg-white/8 hover:text-white/90",
+                          moreItems.some((item) => {
+                            const prefixes = item.matchPrefixes ?? [item.href];
+                            return prefixes.some(
+                              (prefix) =>
+                                pathname === prefix || pathname.startsWith(`${prefix}/`)
+                            );
+                          }) && "bg-white/12 text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]"
+                        )}
+                      >
+                        More
+                        <MoreHorizontal className="size-3.5" />
+                      </DropdownMenuTrigger>
+                      <DropdownMenuContent align="start" className="min-w-36">
+                        {moreItems.map((item) => {
+                          const prefixes = item.matchPrefixes ?? [item.href];
+                          const active = prefixes.some(
+                            (prefix) =>
+                              pathname === prefix || pathname.startsWith(`${prefix}/`)
+                          );
+                          return (
+                            <DropdownMenuItem key={item.href} asChild>
+                              <Link
+                                href={item.href}
+                                className={cn(active && "font-medium")}
+                              >
+                                {item.label}
+                              </Link>
+                            </DropdownMenuItem>
+                          );
+                        })}
+                      </DropdownMenuContent>
+                    </DropdownMenu>
+                  </NavigationMenuItem>
+                )}
               </NavigationMenuList>
             </NavigationMenu>
           </div>

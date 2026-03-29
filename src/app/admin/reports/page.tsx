@@ -162,10 +162,24 @@ export default function ReportsPage() {
     direction: "desc",
   });
 
+  // Smart date defaults — pre-fill last completed week (Mon–Sun)
+  const defaultWeek = useMemo(() => {
+    const now = new Date();
+    const day = now.getDay(); // 0=Sun, 1=Mon, ...
+    // Go back to last Monday: if today is Mon, go back 7 days
+    const daysToLastMon = day === 0 ? 6 : day - 1 + 7;
+    const lastMon = new Date(now);
+    lastMon.setDate(now.getDate() - daysToLastMon);
+    const lastSun = new Date(lastMon);
+    lastSun.setDate(lastMon.getDate() + 6);
+    const fmt = (d: Date) => d.toISOString().slice(0, 10);
+    return { start: fmt(lastMon), end: fmt(lastSun) };
+  }, []);
+
   // Generate form state
   const [generateOpen, setGenerateOpen] = useState(false);
-  const [weekStart, setWeekStart] = useState("");
-  const [weekEnd, setWeekEnd] = useState("");
+  const [weekStart, setWeekStart] = useState(defaultWeek.start);
+  const [weekEnd, setWeekEnd] = useState(defaultWeek.end);
   const [sendEmail, setSendEmail] = useState(false);
   const [generating, setGenerating] = useState(false);
   const [genResult, setGenResult] = useState<GenerateResult | null>(null);
@@ -281,8 +295,8 @@ export default function ReportsPage() {
 
   function openGenerateForm() {
     setGenResult(null);
-    setWeekStart("");
-    setWeekEnd("");
+    setWeekStart(defaultWeek.start);
+    setWeekEnd(defaultWeek.end);
     setSendEmail(false);
     setGenerateOpen(true);
   }
@@ -567,6 +581,7 @@ export default function ReportsPage() {
                         label="Estimated Savings"
                         sort={sort}
                         onSort={toggleSort}
+                        align="right"
                       >
                         Est. Savings
                       </SortableTableHead>
@@ -634,11 +649,13 @@ export default function ReportsPage() {
                             titleClassName="w-fit"
                           />
                         </TableCell>
-                        <TableCell>
+                        <TableCell className="text-right">
                           <AdminTableCellStack
                             title={formatAud(Number(report.savingsEstimated))}
                             description={`Sales ${formatAud(report.salesTotal)} · Variance ${formatAud(report.varianceAud)}`}
                             titleClassName="tabular-nums"
+                            className="items-end"
+                            descriptionClassName="text-right"
                           />
                         </TableCell>
                         <TableCell>

@@ -1522,7 +1522,7 @@ export default function RecipeDetailPage() {
                                 <Badge
                                   key={`${index}-${issue}`}
                                   variant="outline"
-                                  className="rounded-full px-2.5 py-1 text-[0.68rem] whitespace-normal break-words"
+                                  className="rounded-full px-2.5 py-1 text-[0.68rem] whitespace-normal wrap-break-word"
                                 >
                                   {issue}
                                 </Badge>
@@ -1807,7 +1807,7 @@ export default function RecipeDetailPage() {
                                   <Badge
                                     key={`${index}-${issue}`}
                                     variant="outline"
-                                    className="rounded-full px-2.5 py-1 text-[0.68rem] whitespace-normal break-words"
+                                    className="rounded-full px-2.5 py-1 text-[0.68rem] whitespace-normal wrap-break-word"
                                   >
                                     {issue}
                                   </Badge>

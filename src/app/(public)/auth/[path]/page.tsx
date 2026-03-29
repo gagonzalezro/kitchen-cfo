@@ -44,13 +44,13 @@ export default async function AuthPage({
               header: "gap-3 border-b border-border/60 px-6 pb-5 pt-6",
               content: "gap-5 px-6 pb-6 pt-5",
               title:
-                "text-xl font-semibold tracking-[-0.02em] text-foreground",
+                "text-2xl font-bold tracking-[-0.025em] text-foreground",
               description: "text-sm leading-6 text-muted-foreground",
               continueWith: "gap-3",
             }}
             cardHeader={
               <div className="flex flex-col gap-1.5">
-                <h2 className="text-xl font-semibold tracking-[-0.02em] text-foreground">
+                <h2 className="text-2xl font-bold tracking-[-0.025em] text-foreground">
                   Sign in to ProfitLens
                 </h2>
                 <p className="text-sm leading-6 text-muted-foreground">

@@ -144,7 +144,7 @@ export default function RecipeInterviewPage() {
             Recipes
           </Link>
         </Button>
-        <h1 className="text-xl font-semibold tracking-tight">Recipe Builder</h1>
+        <h1 className="text-2xl font-bold tracking-[-0.025em]">Recipe Builder</h1>
       </div>
 
       {/* Progress bar */}

@@ -294,10 +294,10 @@ function RecipesPageContent() {
                   <SortableTableHead column="name" label="Recipe" sort={sort} onSort={toggleSort}>
                     Recipe
                   </SortableTableHead>
-                  <SortableTableHead column="servings" label="Servings" sort={sort} onSort={toggleSort}>
+                  <SortableTableHead column="servings" label="Servings" sort={sort} onSort={toggleSort} align="right">
                     Servings
                   </SortableTableHead>
-                  <SortableTableHead column="cost" label="Theoretical Cost" sort={sort} onSort={toggleSort}>
+                  <SortableTableHead column="cost" label="Theoretical Cost" sort={sort} onSort={toggleSort} align="right">
                     Theoretical Cost
                   </SortableTableHead>
                   <SortableTableHead column="ingredients" label="Lines" sort={sort} onSort={toggleSort}>
@@ -342,18 +342,22 @@ function RecipesPageContent() {
                           }
                         />
                       </TableCell>
-                      <TableCell>
+                      <TableCell className="text-right">
                         <AdminTableCellStack
                           title={Number(recipe.yieldServings)}
                           description="Servings per batch"
                           titleClassName="tabular-nums text-muted-foreground"
+                          className="items-end"
+                          descriptionClassName="text-right"
                         />
                       </TableCell>
-                      <TableCell>
+                      <TableCell className="text-right">
                         <AdminTableCellStack
                           title={formatAud(Number(recipe.theoreticalCostAud))}
                           description={`Batch ${formatAud(Number(recipe.batchCostAud))}`}
                           titleClassName="tabular-nums"
+                          className="items-end"
+                          descriptionClassName="text-right"
                         />
                       </TableCell>
                       <TableCell>

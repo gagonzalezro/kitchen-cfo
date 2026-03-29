@@ -103,10 +103,10 @@ export function AdminReadinessCard({
                 className={cn(
                   "mt-1.5 tracking-[-0.03em]",
                   row.emphasis === "primary"
-                    ? "text-2xl font-semibold text-foreground"
+                    ? "text-3xl font-semibold text-foreground"
                     : row.emphasis === "secondary"
                       ? "text-base font-medium text-muted-foreground"
-                      : "text-xl font-semibold",
+                      : "text-2xl font-semibold",
                   row.valueClassName,
                 )}
               >

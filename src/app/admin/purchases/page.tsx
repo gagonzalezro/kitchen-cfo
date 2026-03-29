@@ -278,7 +278,7 @@ function ManualPurchaseLineEditor({
               searchPlaceholder="Type ingredient name..."
               emptyText="No ingredient found."
               ariaLabel={`Select ingredient for invoice line ${index + 1}`}
-              className="h-11 rounded-[1rem] border-border/55 bg-background/42 px-[var(--control-inline-padding)] font-normal shadow-none transition-[border-color,background-color,transform] duration-200 hover:bg-background/52"
+              className="h-11 rounded-[1rem] border-border/55 bg-background/42 px-(--control-inline-padding) font-normal shadow-none transition-[border-color,background-color,transform] duration-200 hover:bg-background/52"
             />
           </div>
 

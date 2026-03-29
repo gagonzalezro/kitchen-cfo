@@ -29,7 +29,7 @@ export function AdminDetailHeader({
       <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
         <div className="flex min-w-0 flex-col gap-1.5">
           <div className="flex flex-wrap items-center gap-2.5">
-            <h1 className="text-xl font-semibold tracking-[-0.02em] text-foreground">
+            <h1 className="text-2xl font-bold tracking-[-0.025em] text-foreground">
               {title}
             </h1>
             {badge}

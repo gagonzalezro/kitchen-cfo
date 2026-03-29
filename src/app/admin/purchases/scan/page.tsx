@@ -107,7 +107,7 @@ export default function InvoiceScanPage() {
             Purchases
           </Link>
         </Button>
-        <h1 className="text-xl font-semibold tracking-tight">Scan Invoice</h1>
+        <h1 className="text-2xl font-bold tracking-[-0.025em]">Scan Invoice</h1>
       </div>
 
       {/* Step 1: Upload */}

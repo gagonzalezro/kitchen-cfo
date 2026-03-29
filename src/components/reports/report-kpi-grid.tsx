@@ -1,13 +1,21 @@
 import {
   AlertTriangle,
+  CheckCircle2,
   CircleDollarSign,
+  Info,
   ShieldCheck,
   TrendingDown,
   TrendingUp,
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 import { formatAud, formatPct } from "@/lib/format";
+import { getTooltip } from "@/lib/glossary";
 import type { WeeklyMetricsJSON } from "@/domain/types";
 
 type Props = {
@@ -52,6 +60,8 @@ function KpiCard({
   emphasis?: "default" | "primary" | "secondary";
   className?: string;
 }) {
+  const tipText = getTooltip(label);
+
   return (
     <article
       className={cn(
@@ -70,7 +80,25 @@ function KpiCard({
       <div className="flex items-start justify-between gap-4">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
-            <p className="metric-label">{label}</p>
+            <p className="metric-label flex items-center gap-1.5">
+              {label}
+              {tipText && (
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <button
+                      type="button"
+                      className="inline-flex rounded-full text-muted-foreground/40 transition-colors hover:text-muted-foreground"
+                      aria-label={`What is ${label}?`}
+                    >
+                      <Info className="size-3" />
+                    </button>
+                  </TooltipTrigger>
+                  <TooltipContent side="top" className="max-w-60 text-left text-xs leading-5">
+                    {tipText}
+                  </TooltipContent>
+                </Tooltip>
+              )}
+            </p>
             {badge ? (
               <Badge
                 variant="outline"
@@ -203,16 +231,20 @@ export function ReportKpiGrid({ metrics }: Props) {
       />
       <KpiCard
         label="Recoverable profit"
-        value={formatRoundedAud(metrics.potentialSavingsAud)}
+        value={
+          metrics.potentialSavingsAud > 0
+            ? formatRoundedAud(metrics.potentialSavingsAud)
+            : "No leaks"
+        }
         description={
           metrics.potentialSavingsAud > 0
-            ? "Margin that can still be recovered by tightening the current leaks."
-            : "Current margin opportunities are already being captured."
+            ? `${formatAud(metrics.potentialSavingsAud)} recoverable this week. ~${formatRoundedAud(metrics.potentialSavingsAud * 4)}/month if sustained.`
+            : "No margin leaks detected — current operations are within plan."
         }
-        icon={TrendingUp}
+        icon={metrics.potentialSavingsAud > 0 ? TrendingUp : CheckCircle2}
         tone={metrics.potentialSavingsAud > 0 ? "warning" : "success"}
-        badge={metrics.potentialSavingsAud > 0 ? "Opportunity" : "Captured"}
-        emphasis="primary"
+        badge={metrics.potentialSavingsAud > 0 ? "Opportunity" : "On track"}
+        emphasis={metrics.potentialSavingsAud > 0 ? "primary" : "secondary"}
         className="xl:col-span-3"
       />
     </section>

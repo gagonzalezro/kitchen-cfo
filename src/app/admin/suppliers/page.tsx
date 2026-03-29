@@ -483,10 +483,10 @@ export default function SuppliersPage() {
                     <SortableTableHead column="email" label="Email" sort={sort} onSort={toggleSort}>
                       Email
                     </SortableTableHead>
-                    <SortableTableHead column="leadTime" label="Lead Time" sort={sort} onSort={toggleSort}>
+                    <SortableTableHead column="leadTime" label="Lead Time" sort={sort} onSort={toggleSort} align="right">
                       Lead Time
                     </SortableTableHead>
-                    <SortableTableHead column="purchases" label="Purchases" sort={sort} onSort={toggleSort}>
+                    <SortableTableHead column="purchases" label="Purchases" sort={sort} onSort={toggleSort} align="right">
                       Purchases
                     </SortableTableHead>
                     <TableHead className="w-40 text-right">Actions</TableHead>
@@ -514,14 +514,16 @@ export default function SuppliersPage() {
                           titleClassName={supplier.email ? "text-muted-foreground font-normal" : ""}
                         />
                       </TableCell>
-                      <TableCell>
+                      <TableCell className="text-right">
                         <AdminTableCellStack
                           title={`${supplier.leadTimeDays}d`}
                           description={describeLeadTime(supplier.leadTimeDays)}
                           titleClassName="tabular-nums"
+                          className="items-end"
+                          descriptionClassName="text-right"
                         />
                       </TableCell>
-                      <TableCell>
+                      <TableCell className="text-right">
                         <AdminTableCellStack
                           title={
                             <Badge variant={supplier._count.purchases > 0 ? "default" : "outline"}>
@@ -530,6 +532,8 @@ export default function SuppliersPage() {
                           }
                           description={`${supplier._count.ingredientPacks} pack${supplier._count.ingredientPacks === 1 ? "" : "s"} configured`}
                           titleClassName="w-fit"
+                          className="items-end"
+                          descriptionClassName="text-right"
                         />
                       </TableCell>
                       <TableCell className="text-right">

@@ -1,6 +1,6 @@
 "use client";
 
-import { MetricCard } from "@/components/admin/metric-card";
+import { MetricCard, type MetricTrend, type MetricHealth } from "@/components/admin/metric-card";
 import { cn } from "@/lib/utils";
 
 type HeaderMetric = {
@@ -8,6 +8,8 @@ type HeaderMetric = {
   value: React.ReactNode;
   description: string;
   emphasis?: "default" | "primary" | "secondary";
+  trend?: MetricTrend;
+  health?: MetricHealth;
 };
 
 type AdminPageHeaderProps = {
@@ -34,7 +36,7 @@ export function AdminPageHeader({
       <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
         <div className="flex max-w-3xl flex-col gap-1.5">
           {eyebrow ? <p className="eyebrow">{eyebrow}</p> : null}
-          <h1 className="text-xl font-semibold tracking-[-0.02em] text-foreground">{title}</h1>
+          <h1 className="text-2xl font-bold tracking-[-0.025em] text-foreground">{title}</h1>
           <p className="text-sm leading-6 text-muted-foreground max-w-2xl">{description}</p>
         </div>
         {action ? (
@@ -56,6 +58,8 @@ export function AdminPageHeader({
               value={metric.value}
               description={metric.description}
               emphasis={metric.emphasis}
+              trend={metric.trend}
+              health={metric.health}
             />
           ))}
         </div>
