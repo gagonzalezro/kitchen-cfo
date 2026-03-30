@@ -115,6 +115,7 @@ const REALISTIC_INPUT: EngineInput = {
     foodCostRealPct: 38,
     varianceAud: 350,
     salesTotal: 4200,
+    salesDaysCount: 7,
   },
 };
 

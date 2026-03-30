@@ -1,5 +1,10 @@
-import type { ActionMemoryKind, ActionMemoryStatus, Prisma } from "@prisma/client";
-import { prisma } from "@/lib/db";
+import type {
+  ActionMemory,
+  ActionMemoryKind,
+  ActionMemoryStatus,
+  Prisma,
+} from "@prisma/client";
+import { getOptionalPrismaDelegate, missingPrismaClientError } from "@/lib/prisma-compat";
 import { toActionMemorySnapshot } from "@/services/intelligence/shared";
 
 export interface UpsertActionMemoryInput {
@@ -21,7 +26,15 @@ export async function listActionMemories(
   restaurantId: string,
   kind?: ActionMemoryKind,
 ) {
-  const rows = await prisma.actionMemory.findMany({
+  const actionMemory = getOptionalPrismaDelegate<{
+    findMany: (args: unknown) => Promise<ActionMemory[]>;
+  }>("actionMemory", "Action Memory");
+
+  if (!actionMemory?.findMany) {
+    return [];
+  }
+
+  const rows = await actionMemory.findMany({
     where: {
       restaurantId,
       ...(kind ? { kind } : {}),
@@ -33,7 +46,15 @@ export async function listActionMemories(
 }
 
 export async function upsertActionMemory(input: UpsertActionMemoryInput) {
-  const row = await prisma.actionMemory.upsert({
+  const actionMemory = getOptionalPrismaDelegate<{
+    upsert: (args: unknown) => Promise<ActionMemory>;
+  }>("actionMemory", "Action Memory");
+
+  if (!actionMemory?.upsert) {
+    throw missingPrismaClientError("Action Memory");
+  }
+
+  const row = await actionMemory.upsert({
     where: {
       restaurantId_memoryKey: {
         restaurantId: input.restaurantId,
@@ -76,7 +97,16 @@ export async function updateActionMemoryStatus(params: {
   status: ActionMemoryStatus;
   note?: string | null;
 }) {
-  const existing = await prisma.actionMemory.findFirst({
+  const actionMemory = getOptionalPrismaDelegate<{
+    findFirst: (args: unknown) => Promise<{ id: string } | null>;
+    update: (args: unknown) => Promise<ActionMemory>;
+  }>("actionMemory", "Action Memory");
+
+  if (!actionMemory?.findFirst || !actionMemory?.update) {
+    throw missingPrismaClientError("Action Memory");
+  }
+
+  const existing = await actionMemory.findFirst({
     where: { id: params.id, restaurantId: params.restaurantId },
     select: { id: true },
   });
@@ -85,7 +115,7 @@ export async function updateActionMemoryStatus(params: {
     throw new Error("Action memory entry not found");
   }
 
-  const row = await prisma.actionMemory.update({
+  const row = await actionMemory.update({
     where: { id: params.id },
     data: {
       status: params.status,

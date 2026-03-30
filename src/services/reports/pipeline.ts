@@ -16,6 +16,7 @@
 
 import { prisma } from "@/lib/db";
 import { createRouteLogger } from "@/lib/logger";
+import { getOptionalPrismaDelegate } from "@/lib/prisma-compat";
 import { Prisma } from "@prisma/client";
 import {
   calculateWeeklyMetrics,
@@ -134,36 +135,53 @@ export async function runReportPipeline(input: PipelineInput): Promise<PipelineR
   const log = createRouteLogger(`pipeline/${restaurantId}/${weekStart}`, requestId);
   log.info("start", { triggeredBy });
 
+  const reportRun = getOptionalPrismaDelegate<{
+    findFirst: (args: unknown) => Promise<{ id: string } | null>;
+    create: (args: unknown) => Promise<{ id: string }>;
+    update: (args: unknown) => Promise<unknown>;
+  }>("reportRun", "Report run tracking");
+
   // ── Guard: block concurrent runs (same restaurant + week, RUNNING < 2 min) ──
-  const activeRun = await prisma.reportRun.findFirst({
-    where: {
-      restaurantId,
-      weekStart: new Date(weekStart),
-      status: "RUNNING",
-      startedAt: { gte: new Date(Date.now() - 2 * 60 * 1000) },
-    },
-    select: { id: true },
-  });
+  const activeRun = reportRun?.findFirst
+    ? await reportRun.findFirst({
+        where: {
+          restaurantId,
+          weekStart: new Date(weekStart),
+          status: "RUNNING",
+          startedAt: { gte: new Date(Date.now() - 2 * 60 * 1000) },
+        },
+        select: { id: true },
+      })
+    : null;
   if (activeRun) throw new ConcurrentRunError();
 
   // ── Create ReportRun for observability ──
-  const run = await prisma.reportRun.create({
-    data: {
-      restaurantId,
-      weekStart: new Date(weekStart),
-      triggeredBy,
-      status: "RUNNING",
-      step: "init",
-    },
-  });
+  const run = reportRun?.create
+    ? await reportRun.create({
+        data: {
+          restaurantId,
+          weekStart: new Date(weekStart),
+          triggeredBy,
+          status: "RUNNING",
+          step: "init",
+        },
+      })
+    : null;
 
   async function step(name: string) {
-    await prisma.reportRun.update({ where: { id: run.id }, data: { step: name } });
+    if (!run || !reportRun?.update) return;
+    await reportRun.update({ where: { id: run.id }, data: { step: name } });
+  }
+
+  async function updateRun(data: Record<string, unknown>) {
+    if (!run || !reportRun?.update) return;
+    await reportRun.update({ where: { id: run.id }, data });
   }
 
   async function failRun(error: unknown, status: "FAILED_RETRYABLE" | "FAILED_FINAL") {
+    if (!run || !reportRun?.update) return;
     // Only update if still RUNNING / METRICS_DONE (not already handled)
-    await prisma.reportRun
+    await reportRun
       .update({
         where: {
           id: run.id,
@@ -186,9 +204,10 @@ export async function runReportPipeline(input: PipelineInput): Promise<PipelineR
     });
 
     if (existing?.status === "SENT") {
-      await prisma.reportRun.update({
-        where: { id: run.id },
-        data: { status: "FAILED_FINAL", error: "Report already sent", finishedAt: new Date() },
+      await updateRun({
+        status: "FAILED_FINAL",
+        error: "Report already sent",
+        finishedAt: new Date(),
       });
       throw new ReportAlreadySentError(existing.id);
     }
@@ -247,10 +266,7 @@ export async function runReportPipeline(input: PipelineInput): Promise<PipelineR
         : buildPriceSnapshot(engineInput.ingredients)
       : Prisma.DbNull;
 
-    await prisma.reportRun.update({
-      where: { id: run.id },
-      data: { status: "METRICS_DONE", step: "persist_draft" },
-    });
+    await updateRun({ status: "METRICS_DONE", step: "persist_draft" });
 
     // ── Step 3: Persist DRAFT (atomic: check SENT again before writing) ──
     const upsertResult = await prisma.$transaction(async (tx) => {
@@ -286,9 +302,10 @@ export async function runReportPipeline(input: PipelineInput): Promise<PipelineR
     });
 
     if ("sentId" in upsertResult) {
-      await prisma.reportRun.update({
-        where: { id: run.id },
-        data: { status: "FAILED_FINAL", error: "Report already sent (race)", finishedAt: new Date() },
+      await updateRun({
+        status: "FAILED_FINAL",
+        error: "Report already sent (race)",
+        finishedAt: new Date(),
       });
       throw new ReportAlreadySentError(upsertResult.sentId!);
     }
@@ -296,10 +313,7 @@ export async function runReportPipeline(input: PipelineInput): Promise<PipelineR
     const report = upsertResult.report;
 
     // Link ReportRun → WeeklyReport
-    await prisma.reportRun.update({
-      where: { id: run.id },
-      data: { reportId: report.id, step: "generate_narratives" },
-    });
+    await updateRun({ reportId: report.id, step: "generate_narratives" });
 
     // ── Step 4: Generate narratives (non-fatal) ──
     log.info("generating narratives");
@@ -324,9 +338,9 @@ export async function runReportPipeline(input: PipelineInput): Promise<PipelineR
         data: { narrativeOwner, narrativeChef, status: "GENERATED" },
       });
 
-      await prisma.reportRun.update({
-        where: { id: run.id },
-        data: { status: "NARRATIVE_DONE", step: sendEmail ? "send_email" : "done" },
+      await updateRun({
+        status: "NARRATIVE_DONE",
+        step: sendEmail ? "send_email" : "done",
       });
     } catch (llmError) {
       log.error("narrative failed", llmError);
@@ -340,14 +354,11 @@ export async function runReportPipeline(input: PipelineInput): Promise<PipelineR
         },
       });
 
-      await prisma.reportRun.update({
-        where: { id: run.id },
-        data: {
+      await updateRun({
           status: "FAILED_RETRYABLE",
           error: "Narrative generation failed",
           step: "narrative_failed",
           finishedAt: new Date(),
-        },
       });
 
       return {
@@ -407,10 +418,7 @@ export async function runReportPipeline(input: PipelineInput): Promise<PipelineR
       select: { status: true },
     });
 
-    await prisma.reportRun.update({
-      where: { id: run.id },
-      data: { status: "DONE", step: "done", finishedAt: new Date() },
-    });
+    await updateRun({ status: "DONE", step: "done", finishedAt: new Date() });
 
     log.done({ reportId: report.id, status: finalReport.status, dci: metricsJson.dci });
 

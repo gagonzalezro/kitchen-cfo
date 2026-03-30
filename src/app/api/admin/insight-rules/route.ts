@@ -1,4 +1,4 @@
-import {
+import type {
   InsightRuleMetric,
   InsightRuleScope,
   InsightRuleSeverity,
@@ -14,11 +14,22 @@ import {
   updateInsightRule,
 } from "@/services/intelligence/insight-rules";
 
+const INSIGHT_RULE_METRICS = [
+  "RECURRING_INGREDIENT_LEAKAGE",
+  "RECURRENT_WASTE",
+  "PURCHASE_SURGE",
+  "SUPPLIER_PRICE_VOLATILITY",
+  "BRANCH_VARIANCE",
+] as const satisfies readonly InsightRuleMetric[];
+
+const INSIGHT_RULE_SCOPES = ["RESTAURANT", "BRAND"] as const satisfies readonly InsightRuleScope[];
+const INSIGHT_RULE_SEVERITIES = ["INFO", "WATCH", "CRITICAL"] as const satisfies readonly InsightRuleSeverity[];
+
 const CreateRuleSchema = z.object({
   name: z.string().min(1).max(140),
-  metric: z.nativeEnum(InsightRuleMetric),
-  scope: z.nativeEnum(InsightRuleScope).optional(),
-  severity: z.nativeEnum(InsightRuleSeverity).optional(),
+  metric: z.enum(INSIGHT_RULE_METRICS),
+  scope: z.enum(INSIGHT_RULE_SCOPES).optional(),
+  severity: z.enum(INSIGHT_RULE_SEVERITIES).optional(),
   threshold: z.number().nonnegative(),
   minOccurrences: z.number().int().positive().optional(),
   note: z.string().nullable().optional(),
@@ -27,9 +38,9 @@ const CreateRuleSchema = z.object({
 const UpdateRuleSchema = z.object({
   id: z.string().min(1),
   name: z.string().min(1).max(140).optional(),
-  metric: z.nativeEnum(InsightRuleMetric).optional(),
-  scope: z.nativeEnum(InsightRuleScope).optional(),
-  severity: z.nativeEnum(InsightRuleSeverity).optional(),
+  metric: z.enum(INSIGHT_RULE_METRICS).optional(),
+  scope: z.enum(INSIGHT_RULE_SCOPES).optional(),
+  severity: z.enum(INSIGHT_RULE_SEVERITIES).optional(),
   threshold: z.number().nonnegative().optional(),
   minOccurrences: z.number().int().positive().optional(),
   note: z.string().nullable().optional(),

@@ -1,5 +1,4 @@
-import { ActionMemoryKind, ActionMemoryStatus } from "@prisma/client";
-import type { Prisma } from "@prisma/client";
+import type { ActionMemoryKind, ActionMemoryStatus, Prisma } from "@prisma/client";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { requirePermission } from "@/lib/route-guards";
@@ -10,8 +9,16 @@ import {
   updateActionMemoryStatus,
 } from "@/services/intelligence/action-memory";
 
+const ACTION_MEMORY_KINDS = ["INGREDIENT", "SUPPLIER", "HQ"] as const satisfies readonly ActionMemoryKind[];
+const ACTION_MEMORY_STATUSES = [
+  "WATCH",
+  "ACCEPTED",
+  "RESOLVED",
+  "FALSE_POSITIVE",
+] as const satisfies readonly ActionMemoryStatus[];
+
 const CreateMemorySchema = z.object({
-  kind: z.nativeEnum(ActionMemoryKind),
+  kind: z.enum(ACTION_MEMORY_KINDS),
   memoryKey: z.string().min(1),
   title: z.string().min(1).max(140),
   entityId: z.string().nullable().optional(),
@@ -26,7 +33,7 @@ const CreateMemorySchema = z.object({
 
 const UpdateMemorySchema = z.object({
   id: z.string().min(1),
-  status: z.nativeEnum(ActionMemoryStatus),
+  status: z.enum(ACTION_MEMORY_STATUSES),
   note: z.string().nullable().optional(),
 });
 
@@ -34,7 +41,7 @@ export async function GET(request: NextRequest) {
   try {
     const { restaurantId } = await requirePermission("reports:view");
     const kindParam = request.nextUrl.searchParams.get("kind");
-    const kind = kindParam && Object.values(ActionMemoryKind).includes(kindParam as ActionMemoryKind)
+    const kind = kindParam && ACTION_MEMORY_KINDS.includes(kindParam as ActionMemoryKind)
       ? (kindParam as ActionMemoryKind)
       : undefined;
 

@@ -356,7 +356,7 @@ describe("calculateWeeklyMetrics — WoW trend", () => {
     // wowVarianceAudChange = 80 - 40 = +40
     const input: EngineInput = {
       ...BASE_INPUT,
-      previousReport: { salesTotal: 800, foodCostRealPct: 30, varianceAud: 40 },
+      previousReport: { salesTotal: 800, foodCostRealPct: 30, varianceAud: 40, salesDaysCount: 7 },
     };
     const result = calculateWeeklyMetrics(input);
     expect(result.wowSalesChangePct).toBeCloseTo(25, 1);

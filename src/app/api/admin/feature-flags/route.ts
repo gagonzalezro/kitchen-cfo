@@ -12,7 +12,6 @@ import {
   setFlagOverride,
   resetFlagOverride,
 } from "@/services/feature-flags/feature-flag-service";
-import { prisma } from "@/lib/db";
 
 const SetFlagSchema = z.object({
   flagId: z.string().min(1),
@@ -24,15 +23,8 @@ export async function GET() {
   try {
     const { restaurantId } = await requirePermission("admin:all");
 
-    const [{ flags }, overrideRows] = await Promise.all([
-      resolveFlags(restaurantId),
-      prisma.restaurantFeatureFlag.findMany({
-        where: { restaurantId },
-        select: { flagId: true, enabled: true },
-      }),
-    ]);
-
-    const overrideMap = new Map(overrideRows.map((r) => [r.flagId, r.enabled]));
+    const { flags, overrides } = await resolveFlags(restaurantId);
+    const overrideMap = new Map(Object.entries(overrides));
 
     const result = FLAG_DEFINITIONS.map((def) => ({
       id: def.id,

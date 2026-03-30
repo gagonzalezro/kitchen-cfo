@@ -1,4 +1,6 @@
+import type { ActionMemory } from "@prisma/client";
 import { prisma } from "@/lib/db";
+import { getOptionalPrismaDelegate } from "@/lib/prisma-compat";
 import type { WeeklyMetricsJSON } from "@/domain/types";
 import {
   buildTrendDirection,
@@ -67,10 +69,20 @@ export async function getIngredientIntelligence(
       select: { metricsJson: true },
       orderBy: { weekStart: "asc" },
     }),
-    prisma.actionMemory.findMany({
-      where: { restaurantId, kind: "INGREDIENT" },
-      orderBy: { updatedAt: "desc" },
-    }),
+    (() => {
+      const actionMemory = getOptionalPrismaDelegate<{
+        findMany: (args: unknown) => Promise<ActionMemory[]>;
+      }>("actionMemory", "Ingredient intelligence");
+
+      if (!actionMemory?.findMany) {
+        return Promise.resolve([]);
+      }
+
+      return actionMemory.findMany({
+        where: { restaurantId, kind: "INGREDIENT" },
+        orderBy: { updatedAt: "desc" },
+      });
+    })(),
   ]);
 
   const memoryMap = new Map<string, ActionMemorySnapshot>(

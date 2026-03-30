@@ -1,9 +1,10 @@
 import type {
+  InsightRule,
   InsightRuleMetric,
   InsightRuleScope,
   InsightRuleSeverity,
 } from "@prisma/client";
-import { prisma } from "@/lib/db";
+import { getOptionalPrismaDelegate, missingPrismaClientError } from "@/lib/prisma-compat";
 import { getHqOverview } from "@/services/intelligence/hq-overview";
 import { getIngredientIntelligence } from "@/services/intelligence/ingredient-intelligence";
 import { getSupplierScorecards } from "@/services/intelligence/supplier-scorecards";
@@ -27,7 +28,15 @@ export interface CreateInsightRuleInput {
 }
 
 export async function createInsightRule(input: CreateInsightRuleInput) {
-  return prisma.insightRule.create({
+  const insightRule = getOptionalPrismaDelegate<{
+    create: (args: unknown) => Promise<InsightRule>;
+  }>("insightRule", "Insight rules");
+
+  if (!insightRule?.create) {
+    throw missingPrismaClientError("Insight rules");
+  }
+
+  return insightRule.create({
     data: {
       restaurantId: input.restaurantId,
       name: input.name.trim(),
@@ -53,7 +62,16 @@ export async function updateInsightRule(params: {
   note?: string | null;
   isActive?: boolean;
 }) {
-  const existing = await prisma.insightRule.findFirst({
+  const insightRule = getOptionalPrismaDelegate<{
+    findFirst: (args: unknown) => Promise<{ id: string } | null>;
+    update: (args: unknown) => Promise<InsightRule>;
+  }>("insightRule", "Insight rules");
+
+  if (!insightRule?.findFirst || !insightRule?.update) {
+    throw missingPrismaClientError("Insight rules");
+  }
+
+  const existing = await insightRule.findFirst({
     where: { id: params.id, restaurantId: params.restaurantId },
     select: { id: true },
   });
@@ -62,7 +80,7 @@ export async function updateInsightRule(params: {
     throw new Error("Insight rule not found");
   }
 
-  return prisma.insightRule.update({
+  return insightRule.update({
     where: { id: params.id },
     data: {
       ...(params.name !== undefined ? { name: params.name.trim() } : {}),
@@ -80,7 +98,16 @@ export async function updateInsightRule(params: {
 }
 
 export async function deleteInsightRule(restaurantId: string, id: string) {
-  const existing = await prisma.insightRule.findFirst({
+  const insightRule = getOptionalPrismaDelegate<{
+    findFirst: (args: unknown) => Promise<{ id: string } | null>;
+    delete: (args: unknown) => Promise<unknown>;
+  }>("insightRule", "Insight rules");
+
+  if (!insightRule?.findFirst || !insightRule?.delete) {
+    throw missingPrismaClientError("Insight rules");
+  }
+
+  const existing = await insightRule.findFirst({
     where: { id, restaurantId },
     select: { id: true },
   });
@@ -89,7 +116,7 @@ export async function deleteInsightRule(restaurantId: string, id: string) {
     throw new Error("Insight rule not found");
   }
 
-  await prisma.insightRule.delete({ where: { id } });
+  await insightRule.delete({ where: { id } });
 }
 
 function evaluateIngredientRule(
@@ -178,7 +205,15 @@ export async function getInsightRuleEvaluations(params: {
   brandId: string;
   userId: string;
 }) {
-  const rules = await prisma.insightRule.findMany({
+  const insightRule = getOptionalPrismaDelegate<{
+    findMany: (args: unknown) => Promise<InsightRule[]>;
+  }>("insightRule", "Insight rules");
+
+  if (!insightRule?.findMany) {
+    return [] satisfies InsightRuleEvaluation[];
+  }
+
+  const rules = await insightRule.findMany({
     where: { restaurantId: params.restaurantId },
     orderBy: [{ isActive: "desc" }, { updatedAt: "desc" }],
   });

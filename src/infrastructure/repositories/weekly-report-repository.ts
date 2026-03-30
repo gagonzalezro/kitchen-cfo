@@ -4,6 +4,19 @@
 
 import { prisma } from "@/lib/db";
 import type { ReportStatus } from "@prisma/client";
+import { getOptionalPrismaDelegate } from "@/lib/prisma-compat";
+
+type RunHistoryRow = {
+  id: string;
+  weekStart: Date;
+  triggeredBy: string;
+  status: string;
+  step: string | null;
+  error: string | null;
+  startedAt: Date;
+  finishedAt: Date | null;
+  reportId: string | null;
+};
 
 export const weeklyReportRepository = {
   /** Latest generated or sent report for a restaurant. */
@@ -51,7 +64,15 @@ export const weeklyReportRepository = {
 
   /** Recent runs for a restaurant (for engine health panel). */
   listRunHistory(restaurantId: string, take = 20) {
-    return prisma.reportRun.findMany({
+    const reportRun = getOptionalPrismaDelegate<{
+      findMany: (args: unknown) => Promise<RunHistoryRow[]>;
+    }>("reportRun", "Engine health");
+
+    if (!reportRun?.findMany) {
+      return Promise.resolve([]);
+    }
+
+    return reportRun.findMany({
       where: { restaurantId },
       orderBy: { startedAt: "desc" },
       take,

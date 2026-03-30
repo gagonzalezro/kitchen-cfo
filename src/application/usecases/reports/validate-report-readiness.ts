@@ -28,7 +28,7 @@ export async function validateReportReadiness(
   const startDate = new Date(weekStart);
   const endDate = new Date(weekEnd);
 
-  const [salesDates, purchaseCount, posItemCount, mappedPosCount, activeIngCount] =
+  const [salesDates, purchaseCount, soldPosItemIds, activeIngCount] =
     await Promise.all([
       // Distinct sales days in range
       prisma.salesLine.findMany({
@@ -48,18 +48,15 @@ export async function validateReportReadiness(
         },
       }),
 
-      // Active POS items for the brand
-      prisma.posItem.count({
-        where: { restaurantId: brandId, isActive: true },
-      }),
-
-      // POS items with at least one recipe
-      prisma.posItem.count({
+      // Distinct POS item IDs actually sold in this period
+      prisma.salesLine.findMany({
         where: {
-          restaurantId: brandId,
-          isActive: true,
-          recipes: { some: {} },
+          salesBatch: { restaurantId },
+          date: { gte: startDate, lte: endDate },
+          revenue: { gt: 0 },
         },
+        select: { posItemId: true },
+        distinct: ["posItemId"],
       }),
 
       // Active ingredients
@@ -67,6 +64,20 @@ export async function validateReportReadiness(
         where: { restaurantId: brandId, isActive: true },
       }),
     ]);
+
+  // Recipe coverage: of POS items sold this week, how many have recipes?
+  const posItemCount = soldPosItemIds.length;
+  const soldIds = soldPosItemIds.map((r) => r.posItemId);
+  const mappedPosCount =
+    posItemCount > 0
+      ? await prisma.posItem.count({
+          where: {
+            id: { in: soldIds },
+            isActive: true,
+            recipes: { some: {} },
+          },
+        })
+      : 0;
 
   const errors: string[] = [];
   const warnings: string[] = [];

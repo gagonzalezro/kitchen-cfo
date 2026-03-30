@@ -50,6 +50,7 @@ export interface EngineInput {
     foodCostRealPct: number;
     varianceAud: number;
     salesTotal: number;
+    salesDaysCount?: number;
     suggestedChefActions?: string[];
   } | null;
 
@@ -610,8 +611,12 @@ export function calculateWeeklyMetrics(input: EngineInput): WeeklyMetricsJSON {
 
   const prev = input.previousReport;
   if (prev) {
+    // Suppress WoW metrics when prior week had too few sales days to be a meaningful baseline
+    const priorHasSufficientData =
+      (prev.salesDaysCount ?? 0) >= RULES.WOW_MIN_PRIOR_SALES_DAYS;
+
     const prevSales = new Decimal(prev.salesTotal);
-    if (!prevSales.isZero()) {
+    if (priorHasSufficientData && !prevSales.isZero()) {
       wowSalesChangePct = salesTotal
         .minus(prevSales)
         .div(prevSales)
@@ -619,11 +624,13 @@ export function calculateWeeklyMetrics(input: EngineInput): WeeklyMetricsJSON {
         .toDecimalPlaces(1)
         .toNumber();
     }
-    wowFoodCostPtChange = foodCostRealPct
-      .minus(prev.foodCostRealPct)
-      .toDecimalPlaces(1)
-      .toNumber();
-    if (!degradedMode) {
+    if (priorHasSufficientData) {
+      wowFoodCostPtChange = foodCostRealPct
+        .minus(prev.foodCostRealPct)
+        .toDecimalPlaces(1)
+        .toNumber();
+    }
+    if (priorHasSufficientData && !degradedMode) {
       wowVarianceAudChange = varianceAud
         .minus(prev.varianceAud)
         .toDecimalPlaces(2)

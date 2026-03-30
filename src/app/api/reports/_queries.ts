@@ -196,6 +196,7 @@ export async function fetchReportData(
       foodCostRealPct: (prev.foodCostRealPct as number) ?? 0,
       varianceAud: (prev.varianceAud as number) ?? 0,
       salesTotal: (prev.salesTotal as number) ?? 0,
+      salesDaysCount: (prev.salesDaysCount as number) ?? 0,
       suggestedChefActions: (prev.suggestedChefActions as string[]) ?? [],
     };
   }

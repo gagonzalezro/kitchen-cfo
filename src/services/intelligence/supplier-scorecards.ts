@@ -1,4 +1,6 @@
+import type { ActionMemory } from "@prisma/client";
 import { prisma } from "@/lib/db";
+import { getOptionalPrismaDelegate } from "@/lib/prisma-compat";
 import { toActionMemorySnapshot } from "@/services/intelligence/shared";
 import type {
   ActionMemorySnapshot,
@@ -91,10 +93,20 @@ export async function getSupplierScorecards(
         },
       },
     }),
-    prisma.actionMemory.findMany({
-      where: { restaurantId, kind: "SUPPLIER" },
-      orderBy: { updatedAt: "desc" },
-    }),
+    (() => {
+      const actionMemory = getOptionalPrismaDelegate<{
+        findMany: (args: unknown) => Promise<ActionMemory[]>;
+      }>("actionMemory", "Supplier scorecards");
+
+      if (!actionMemory?.findMany) {
+        return Promise.resolve([]);
+      }
+
+      return actionMemory.findMany({
+        where: { restaurantId, kind: "SUPPLIER" },
+        orderBy: { updatedAt: "desc" },
+      });
+    })(),
   ]);
 
   const memoryMap = new Map<string, ActionMemorySnapshot>(

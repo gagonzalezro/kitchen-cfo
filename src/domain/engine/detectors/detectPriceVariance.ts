@@ -34,6 +34,10 @@ export function detectPriceVariance(input: PriceVarianceInput): PriceVarianceDet
 
     if (previousUnitCost.isZero()) continue;
 
+    // Skip if previous price looks like a bad placeholder (< $0.10/unit)
+    // Prevents absurd % changes when an ingredient was first imported with a near-zero price
+    if (previousUnitCost.lessThan(0.1)) continue;
+
     const priceDelta = currentUnitCost.minus(previousUnitCost);
     const priceDeltaPct = priceDelta.div(previousUnitCost).mul(100);
 
