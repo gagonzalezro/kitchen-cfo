@@ -6,13 +6,18 @@ import * as XLSX from "xlsx";
 
 export type FileFormat = "json" | "csv" | "xlsx";
 
-export type ImportType = "inventory" | "menuitems" | "subrecipes" | "suppliers" | "mmitem" | "menuprofit";
+export type ImportType = "inventory" | "menuitems" | "subrecipes" | "suppliers" | "mmitem" | "menuprofit" | "sales";
 
 /**
  * Auto-detect the import type from a parsed JSON object by examining top-level keys.
  * Returns null if the structure is unrecognizable.
  */
 export function detectImportType(data: unknown): ImportType | null {
+  // POS sales export { Transactions: [...] } — not a catalog import
+  if (data && typeof data === "object" && !Array.isArray(data)) {
+    if (Array.isArray((data as Record<string, unknown>).Transactions)) return "sales";
+  }
+
   // Array of MarketMan item-detail objects → mmitem (batch)
   if (Array.isArray(data) && data.length > 0) {
     const first = data[0];

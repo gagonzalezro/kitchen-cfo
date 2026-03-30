@@ -1,0 +1,144 @@
+// src/application/usecases/reports/validate-report-readiness.ts
+// Richer pre-flight check before running the report pipeline.
+//
+// Returns:
+//  - errors: fatal blockers (pipeline will not run)
+//  - warnings: non-fatal signals (DCI will be LOW/MEDIUM but engine runs)
+//  - dciEstimate: estimated DCI given current data coverage
+
+import { prisma } from "@/lib/db";
+import { RULES } from "@/domain/config/rules";
+
+export interface ReadinessResult {
+  canGenerate: boolean;
+  errors: string[];
+  warnings: string[];
+  salesDaysCount: number;
+  purchaseCoverage: number; // 0-100
+  recipeCoveragePct: number; // 0-100
+  dciEstimate: "HIGH" | "MEDIUM" | "LOW";
+}
+
+export async function validateReportReadiness(
+  restaurantId: string,
+  brandId: string,
+  weekStart: string,
+  weekEnd: string
+): Promise<ReadinessResult> {
+  const startDate = new Date(weekStart);
+  const endDate = new Date(weekEnd);
+
+  const [salesDates, purchaseCount, posItemCount, mappedPosCount, activeIngCount] =
+    await Promise.all([
+      // Distinct sales days in range
+      prisma.salesLine.findMany({
+        where: {
+          salesBatch: { restaurantId },
+          date: { gte: startDate, lte: endDate },
+        },
+        select: { date: true },
+        distinct: ["date"],
+      }),
+
+      // Purchase batches in range (any purchase counts)
+      prisma.purchaseBatch.count({
+        where: {
+          restaurantId,
+          invoiceDate: { gte: startDate, lte: endDate },
+        },
+      }),
+
+      // Active POS items for the brand
+      prisma.posItem.count({
+        where: { restaurantId: brandId, isActive: true },
+      }),
+
+      // POS items with at least one recipe
+      prisma.posItem.count({
+        where: {
+          restaurantId: brandId,
+          isActive: true,
+          recipes: { some: {} },
+        },
+      }),
+
+      // Active ingredients
+      prisma.ingredient.count({
+        where: { restaurantId: brandId, isActive: true },
+      }),
+    ]);
+
+  const errors: string[] = [];
+  const warnings: string[] = [];
+  const salesDaysCount = salesDates.length;
+
+  // ── Fatal checks ──────────────────────────────────────────────────────────
+  if (salesDaysCount === 0) {
+    errors.push(`No sales data for ${weekStart} → ${weekEnd}`);
+  }
+
+  if (activeIngCount === 0) {
+    errors.push("No active ingredients found. Add ingredients before generating a report.");
+  }
+
+  // ── Recipe coverage ──────────────────────────────────────────────────────
+  const recipeCoveragePct =
+    posItemCount > 0 ? Math.round((mappedPosCount / posItemCount) * 100) : 0;
+
+  if (
+    posItemCount > 0 &&
+    recipeCoveragePct < RULES.RECIPE_COVERAGE_ABORT_PCT
+  ) {
+    errors.push(
+      `Recipe coverage ${recipeCoveragePct}% is below the minimum threshold (${RULES.RECIPE_COVERAGE_ABORT_PCT}%). ` +
+        `Map at least ${RULES.RECIPE_COVERAGE_ABORT_PCT}% of active POS items to recipes.`
+    );
+  } else if (
+    posItemCount > 0 &&
+    recipeCoveragePct < RULES.RECIPE_COVERAGE_WARNING_PCT
+  ) {
+    warnings.push(
+      `Recipe coverage is ${recipeCoveragePct}% — engine will run in ` +
+        (recipeCoveragePct >= RULES.MODE_RECIPE_COVERAGE_LIGHT
+          ? "RECIPE_LIGHT"
+          : "INGREDIENT_INTELLIGENCE") +
+        " mode with limited variance analysis."
+    );
+  }
+
+  // ── Purchase coverage warnings ────────────────────────────────────────────
+  const purchaseCoverage = purchaseCount > 0 ? 100 : 0;
+
+  if (purchaseCount === 0) {
+    warnings.push(
+      "No purchase invoices uploaded for this week — food cost will be based on prior pricing only. DCI will be LOW."
+    );
+  }
+
+  // ── Sales days warning ────────────────────────────────────────────────────
+  if (salesDaysCount > 0 && salesDaysCount < 5) {
+    warnings.push(
+      `Only ${salesDaysCount} of 7 sales days have data — DCI may be MEDIUM or LOW.`
+    );
+  }
+
+  // ── DCI estimate ──────────────────────────────────────────────────────────
+  let dciEstimate: ReadinessResult["dciEstimate"];
+  if (salesDaysCount >= 7 && purchaseCoverage >= 90) {
+    dciEstimate = "HIGH";
+  } else if (salesDaysCount >= 5 && purchaseCoverage >= 70) {
+    dciEstimate = "MEDIUM";
+  } else {
+    dciEstimate = "LOW";
+  }
+
+  return {
+    canGenerate: errors.length === 0,
+    errors,
+    warnings,
+    salesDaysCount,
+    purchaseCoverage,
+    recipeCoveragePct,
+    dciEstimate,
+  };
+}

@@ -7,6 +7,7 @@ import {
   AlertCircle,
   CalendarDays,
   ChevronsUpDown,
+  CheckCircle2,
   Eye,
   Loader2,
   PenLine,
@@ -116,6 +117,24 @@ interface UploadResult {
   detail?: string;
 }
 
+interface ValidationResult {
+  ok: boolean;
+  format?: string;
+  totalRows?: number;
+  validRows?: number;
+  mappedRows?: number;
+  linesRejected?: number;
+  weekStart?: string;
+  weekEnd?: string;
+  duplicateBatch?: { id: string; importedAt: string } | null;
+  unmappedItems?: Array<{
+    posCode: string;
+    itemName?: string;
+    occurrences?: number;
+  }>;
+  error?: string;
+}
+
 interface SalesBatchDetail {
   id: string;
   weekStart: string;
@@ -190,9 +209,12 @@ export default function SalesPage() {
   const [batches, setBatches] = useState<SalesBatch[]>([]);
   const [loading, setLoading] = useState(true);
   const [file, setFile] = useState<File | null>(null);
+  const [validating, setValidating] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [deleting, setDeleting] = useState<string | null>(null);
   const [result, setResult] = useState<UploadResult | null>(null);
+  const [validationResult, setValidationResult] =
+    useState<ValidationResult | null>(null);
   const [previewBatchId, setPreviewBatchId] = useState<string | null>(null);
   const [previewBatch, setPreviewBatch] = useState<SalesBatchDetail | null>(
     null,
@@ -351,6 +373,41 @@ export default function SalesPage() {
     if (selected) {
       setFile(selected);
       setResult(null);
+      setValidationResult(null);
+    }
+  }
+
+  async function handleValidate() {
+    if (!file) {
+      setValidationResult({ ok: false, error: "Select a file before validating." });
+      return;
+    }
+
+    setValidating(true);
+    setValidationResult(null);
+
+    try {
+      const formData = new FormData();
+      formData.append("file", file);
+
+      const res = await fetch("/api/sales/upload/validate", {
+        method: "POST",
+        body: formData,
+      });
+
+      const data = await res
+        .json()
+        .catch(() => ({ error: `Server error (${res.status})` }));
+
+      if (res.ok) {
+        setValidationResult({ ok: true, ...data });
+      } else {
+        setValidationResult({ ok: false, ...data });
+      }
+    } catch {
+      setValidationResult({ ok: false, error: "Network error. Please try again." });
+    } finally {
+      setValidating(false);
     }
   }
 
@@ -377,6 +434,7 @@ export default function SalesPage() {
 
       if (res.ok || res.status === 201) {
         setResult({ ok: true, ...data });
+        setValidationResult(null);
         void refresh();
       } else if (res.status === 409) {
         toast.error(data.message || "This file was already uploaded");
@@ -821,29 +879,82 @@ export default function SalesPage() {
                   <ArrowUpRight data-icon="inline-end" />
                 </Button>
               ) : (
-                <Button
-                  onClick={handleUpload}
-                  disabled={uploading || !file}
-                  className="w-full"
-                >
-                  {uploading ? (
-                    <>
-                      <Loader2
-                        data-icon="inline-start"
-                        className="animate-spin"
-                      />
-                      Uploading sales
-                    </>
-                  ) : (
-                    <>
-                      <Upload data-icon="inline-start" />
-                      Upload file
-                    </>
-                  )}
-                </Button>
+                <div className="flex w-full flex-col gap-2">
+                  <Button
+                    variant="outline"
+                    onClick={handleValidate}
+                    disabled={validating || uploading || !file}
+                    className="w-full"
+                  >
+                    {validating ? (
+                      <>
+                        <Loader2
+                          data-icon="inline-start"
+                          className="animate-spin"
+                        />
+                        Validating file
+                      </>
+                    ) : (
+                      "Validate file"
+                    )}
+                  </Button>
+                  <Button
+                    onClick={handleUpload}
+                    disabled={uploading || validating || !file}
+                    className="w-full"
+                  >
+                    {uploading ? (
+                      <>
+                        <Loader2
+                          data-icon="inline-start"
+                          className="animate-spin"
+                        />
+                        Uploading sales
+                      </>
+                    ) : (
+                      <>
+                        <Upload data-icon="inline-start" />
+                        Upload file
+                      </>
+                    )}
+                  </Button>
+                </div>
               )
             }
           />
+
+          {validationResult?.ok && !result?.ok ? (
+            <Alert className="rounded-[1.35rem] border-border/60 bg-background/45 shadow-none">
+              <CheckCircle2 className="h-4 w-4 text-(--tone-success-foreground)" />
+              <AlertTitle>Validation ready</AlertTitle>
+              <AlertDescription className="text-sm leading-6">
+                {validationResult.format?.toUpperCase()} ·{" "}
+                {validationResult.mappedRows ?? 0} mapped line
+                {validationResult.mappedRows === 1 ? "" : "s"} ready for import
+                {" · "}
+                {validationResult.linesRejected ?? 0} unmapped
+                {validationResult.weekStart && validationResult.weekEnd
+                  ? ` · ${formatSalesWeekRange(validationResult.weekStart, validationResult.weekEnd)}`
+                  : ""}
+                {validationResult.duplicateBatch
+                  ? ` · duplicate of ${validationResult.duplicateBatch.importedAt.slice(0, 10)}`
+                  : ""}
+              </AlertDescription>
+            </Alert>
+          ) : null}
+
+          {validationResult && !validationResult.ok ? (
+            <Alert
+              variant="destructive"
+              className="rounded-[1.35rem] border-destructive/35 bg-destructive/6 shadow-none"
+            >
+              <AlertCircle className="h-4 w-4" />
+              <AlertTitle>Validation failed</AlertTitle>
+              <AlertDescription>
+                {validationResult.error ?? "The server rejected the file."}
+              </AlertDescription>
+            </Alert>
+          ) : null}
 
           {result && !result.ok ? (
             <Alert

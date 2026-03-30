@@ -13,11 +13,11 @@ export async function GET(
   { params }: { params: Promise<{ id: string }> },
 ) {
   try {
-    const { restaurantId } = await requireTenantRestaurantId();
+    const { restaurantId, brandId } = await requireTenantRestaurantId();
     const { id } = await params;
     const [ingredient, latestPurchaseBatch] = await Promise.all([
       prisma.ingredient.findFirst({
-        where: { id, restaurantId },
+        where: { id, restaurantId: brandId },
         include: {
           packs: {
             include: {
@@ -77,12 +77,12 @@ export async function PUT(
   { params }: { params: Promise<{ id: string }> },
 ) {
   try {
-    const { restaurantId } = await requireTenantRestaurantId();
+    const { brandId } = await requireTenantRestaurantId();
     const { id } = await params;
 
     // Verify ownership
     const existing = await prisma.ingredient.findFirst({
-      where: { id, restaurantId },
+      where: { id, restaurantId: brandId },
     });
     if (!existing) {
       return NextResponse.json(
@@ -144,11 +144,11 @@ export async function DELETE(
   { params }: { params: Promise<{ id: string }> },
 ) {
   try {
-    const { restaurantId } = await requireTenantRestaurantId();
+    const { brandId } = await requireTenantRestaurantId();
     const { id } = await params;
 
     const existing = await prisma.ingredient.findFirst({
-      where: { id, restaurantId },
+      where: { id, restaurantId: brandId },
       include: {
         _count: { select: { recipeLines: true, purchaseLines: true } },
       },

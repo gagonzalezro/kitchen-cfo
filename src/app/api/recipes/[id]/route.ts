@@ -26,11 +26,11 @@ export async function GET(
   { params }: { params: Promise<{ id: string }> },
 ) {
   try {
-    const { restaurantId } = await requireTenantRestaurantId();
+    const { brandId } = await requireTenantRestaurantId();
     const { id } = await params;
 
     const recipe = await prisma.recipe.findFirst({
-      where: { id, restaurantId },
+      where: { id, restaurantId: brandId },
       include: {
         ingredients: { include: { ingredient: true } },
         subRecipes: { select: SUB_RECIPE_SELECT },
@@ -44,9 +44,9 @@ export async function GET(
       return NextResponse.json({ error: "Recipe not found" }, { status: 404 });
     }
 
-    // Build cost map from all restaurant recipes for recursive computation
+    // Build cost map from all brand recipes for recursive computation
     const allRecipes = await prisma.recipe.findMany({
-      where: { restaurantId },
+      where: { restaurantId: brandId },
       include: {
         ingredients: { include: { ingredient: true } },
         subRecipes: { select: { subRecipeId: true, quantity: true } },
@@ -62,7 +62,7 @@ export async function GET(
       .toDecimalPlaces(2)
       .toNumber();
     const posItemsPreview = await prisma.posItemRecipe.findMany({
-      where: { recipeId: id, posItem: { restaurantId } },
+      where: { recipeId: id, posItem: { restaurantId: brandId } },
       select: {
         posItemId: true,
         recipeFactor: true,
@@ -108,11 +108,11 @@ export async function PUT(
   { params }: { params: Promise<{ id: string }> },
 ) {
   try {
-    const { restaurantId } = await requireTenantRestaurantId();
+    const { brandId } = await requireTenantRestaurantId();
     const { id } = await params;
 
     const existing = await prisma.recipe.findFirst({
-      where: { id, restaurantId },
+      where: { id, restaurantId: brandId },
     });
     if (!existing) {
       return NextResponse.json({ error: "Recipe not found" }, { status: 404 });
@@ -142,7 +142,7 @@ export async function PUT(
       }
 
       const dbSubRecipes = await prisma.recipe.findMany({
-        where: { id: { in: subRecipeIds }, restaurantId },
+        where: { id: { in: subRecipeIds }, restaurantId: brandId },
       });
       if (dbSubRecipes.length !== subRecipeIds.length) {
         return NextResponse.json(
@@ -152,7 +152,7 @@ export async function PUT(
       }
 
       const existingRelations = await prisma.recipeSubRecipe.findMany({
-        where: { recipe: { restaurantId } },
+        where: { recipe: { restaurantId: brandId } },
         select: { recipeId: true, subRecipeId: true },
       });
       if (wouldCreateCycle(id, subRecipeIds, existingRelations)) {
@@ -175,7 +175,7 @@ export async function PUT(
         if (ingredients.length > 0) {
           const ingredientIds = ingredients.map((i) => i.ingredientId);
           const dbIngredients = await tx.ingredient.findMany({
-            where: { id: { in: ingredientIds }, restaurantId },
+            where: { id: { in: ingredientIds }, restaurantId: brandId },
           });
           if (dbIngredients.length !== ingredientIds.length) {
             throw new Error("One or more ingredients not found");
@@ -234,11 +234,11 @@ export async function DELETE(
   { params }: { params: Promise<{ id: string }> },
 ) {
   try {
-    const { restaurantId } = await requireTenantRestaurantId();
+    const { brandId } = await requireTenantRestaurantId();
     const { id } = await params;
 
     const existing = await prisma.recipe.findFirst({
-      where: { id, restaurantId },
+      where: { id, restaurantId: brandId },
       include: {
         _count: {
           select: { posItems: true, salesLines: true, usedAsSubRecipeIn: true },

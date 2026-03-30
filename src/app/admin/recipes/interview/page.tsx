@@ -220,7 +220,7 @@ export default function RecipeInterviewPage() {
             <div>
               <h2 className="text-base font-semibold">What goes into {recipeName}?</h2>
               <p className="text-sm text-muted-foreground">
-                Pick each ingredient and how much per serving. Don't worry about being exact — a rough estimate is enough.
+                Pick each ingredient and how much per serving. Don&apos;t worry about being exact — a rough estimate is enough.
               </p>
             </div>
 

@@ -9,11 +9,11 @@ import { DAILY_TOTAL_POS_CODE } from "@/app/api/sales/manual/route";
 
 export async function GET() {
   try {
-    const { restaurantId } = await requireTenantRestaurantId();
+    const { brandId } = await requireTenantRestaurantId();
 
     const posItems = await prisma.posItem.findMany({
       where: {
-        restaurantId,
+        restaurantId: brandId,
         isActive: true,
         posCode: { not: DAILY_TOTAL_POS_CODE }, // exclude sentinel
       },

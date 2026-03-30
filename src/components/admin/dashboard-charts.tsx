@@ -3,7 +3,6 @@
 // Dashboard charts using Recharts — FC% trend area + Revenue bar chart.
 // Shared data shape: { weekLabel, fcPct, revenue, variance, savings, id }
 
-import Link from "next/link";
 import {
   AreaChart,
   Area,
@@ -17,7 +16,7 @@ import {
   ReferenceLine,
 } from "recharts";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { formatAud, formatPct, formatDateLabel } from "@/lib/format";
+import { formatAud, formatPct } from "@/lib/format";
 
 export type TrendDataPoint = {
   weekLabel: string;

@@ -38,7 +38,7 @@ export async function POST(request: NextRequest) {
   const log = createRouteLogger("/api/import", request);
   log.info("start");
   try {
-    const { restaurantId } = await requireTenantRestaurantId();
+    const { brandId } = await requireTenantRestaurantId();
 
     const formData = await request.formData();
     const file = formData.get("file") as File | null;
@@ -72,28 +72,35 @@ export async function POST(request: NextRequest) {
         );
       }
 
+      if (detected === "sales") {
+        return NextResponse.json(
+          { error: "Este archivo contiene datos de ventas del POS. Usa la sección Sales para importar ventas." },
+          { status: 400 }
+        );
+      }
+
       // Buffer reused across primary + optional secondary processing
       const buffer = new TextEncoder().encode(pastedText).buffer;
 
       let primaryRes: NextResponse;
       if (detected === "mmitem") {
-        primaryRes = await importMarketManItem(raw, restaurantId);
+        primaryRes = await importMarketManItem(raw, brandId);
       } else {
         switch (detected) {
           case "inventory":
-            primaryRes = await importInventory("paste.json", buffer, restaurantId);
+            primaryRes = await importInventory("paste.json", buffer, brandId);
             break;
           case "menuitems":
-            primaryRes = await importMenuItems("paste.json", buffer, restaurantId);
+            primaryRes = await importMenuItems("paste.json", buffer, brandId);
             break;
           case "subrecipes":
-            primaryRes = await importSubRecipes("paste.json", buffer, restaurantId);
+            primaryRes = await importSubRecipes("paste.json", buffer, brandId);
             break;
           case "suppliers":
             log.done({ detected: "suppliers", source: "paste" });
-            return importSuppliers("paste.json", buffer, restaurantId);
+            return importSuppliers("paste.json", buffer, brandId);
           case "menuprofit":
-            primaryRes = await importMenuProfit("paste.json", buffer, restaurantId);
+            primaryRes = await importMenuProfit("paste.json", buffer, brandId);
             break;
           default:
             return NextResponse.json({ error: "Unexpected import type" }, { status: 400 });
@@ -105,7 +112,7 @@ export async function POST(request: NextRequest) {
       const obj = raw as Record<string, unknown>;
       if (Array.isArray(obj.Vendors) && (obj.Vendors as unknown[]).length > 0) {
         try {
-          const supRes = await importSuppliers("paste.json", buffer, restaurantId);
+          const supRes = await importSuppliers("paste.json", buffer, brandId);
           const [primaryData, supData] = await Promise.all([
             primaryRes.json() as Promise<Record<string, unknown>>,
             supRes.json() as Promise<Record<string, unknown>>,
@@ -147,7 +154,7 @@ export async function POST(request: NextRequest) {
         return NextResponse.json({ error: "Invalid JSON file" }, { status: 400 });
       }
       log.done({ type: "mmitem", source: "file" });
-      return importMarketManItem(raw, restaurantId);
+      return importMarketManItem(raw, brandId);
     }
 
     // All other types support JSON/CSV/XLSX
@@ -156,19 +163,19 @@ export async function POST(request: NextRequest) {
     let result: Response;
     switch (type as ImportType) {
       case "inventory":
-        result = await importInventory(file!.name, buffer, restaurantId);
+        result = await importInventory(file!.name, buffer, brandId);
         break;
       case "menuitems":
-        result = await importMenuItems(file!.name, buffer, restaurantId);
+        result = await importMenuItems(file!.name, buffer, brandId);
         break;
       case "subrecipes":
-        result = await importSubRecipes(file!.name, buffer, restaurantId);
+        result = await importSubRecipes(file!.name, buffer, brandId);
         break;
       case "suppliers":
-        result = await importSuppliers(file!.name, buffer, restaurantId);
+        result = await importSuppliers(file!.name, buffer, brandId);
         break;
       case "menuprofit":
-        result = await importMenuProfit(file!.name, buffer, restaurantId);
+        result = await importMenuProfit(file!.name, buffer, brandId);
         break;
       default:
         return NextResponse.json({ error: "Unsupported import type" }, { status: 400 });

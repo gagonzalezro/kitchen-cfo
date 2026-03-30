@@ -1,0 +1,433 @@
+// src/services/reports/pipeline.ts
+// Kitchen CFO AI-v2 — Shared Report Generation Pipeline
+//
+// Single source of truth for the 5-step report pipeline.
+// Used by both manual trigger (/api/reports/generate)
+// and the weekly cron (/api/cron/weekly-reports).
+//
+// Responsibilities:
+//   1. Guard against concurrent runs for the same restaurant+week
+//   2. Create + update ReportRun for step-level observability
+//   3. Fetch data (uses price snapshot on re-generation to prevent drift)
+//   4. Run the deterministic domain engine
+//   5. Persist WeeklyReport as DRAFT with immutable metricsJson + snapshotJson
+//   6. Generate narratives via Claude API (non-fatal)
+//   7. Send emails if requested (non-fatal)
+
+import { prisma } from "@/lib/db";
+import { createRouteLogger } from "@/lib/logger";
+import { Prisma } from "@prisma/client";
+import {
+  calculateWeeklyMetrics,
+  EngineGuardrailError,
+  type EngineInput,
+} from "@/domain/engine/calculateWeeklyMetrics";
+import { fetchReportData } from "@/app/api/reports/_queries";
+import { generateNarrative } from "@/services/llm/generateNarrative";
+import { sendOwnerReport, sendChefReport } from "@/services/email/sendReport";
+import { resolveFlags } from "@/services/feature-flags/feature-flag-service";
+import type { WeeklyMetricsJSON } from "@/domain/types";
+
+// Re-export so callers can catch it without importing from engine
+export { EngineGuardrailError };
+
+// ── Types ──────────────────────────────────────────────────────────────────
+
+export interface PipelineInput {
+  restaurantId: string;
+  brandId: string;
+  weekStart: string;  // YYYY-MM-DD
+  weekEnd: string;    // YYYY-MM-DD
+  sendEmail?: boolean;
+  triggeredBy?: "manual" | "cron";
+  requestId?: string | null;
+}
+
+export interface PipelineResult {
+  reportId: string;
+  status: string;
+  dci: string;
+  salesTotal: number;
+  foodCostRealPct: number;
+  varianceAud: number;
+  potentialSavingsAud: number;
+}
+
+type PriceSnapshot = Record<string, { name: string; priceAP: number }>;
+
+/** Thrown when another run is already in progress for the same week. */
+export class ConcurrentRunError extends Error {
+  constructor() {
+    super("Report generation already in progress. Please wait.");
+    this.name = "ConcurrentRunError";
+  }
+}
+
+/** Thrown when the report was already sent and cannot be regenerated. */
+export class ReportAlreadySentError extends Error {
+  public readonly reportId: string;
+  constructor(reportId: string) {
+    super("Report already sent for this week");
+    this.name = "ReportAlreadySentError";
+    this.reportId = reportId;
+  }
+}
+
+// ── Helpers ────────────────────────────────────────────────────────────────
+
+function buildPriceSnapshot(ingredients: EngineInput["ingredients"]): {
+  ingredientPrices: PriceSnapshot;
+  capturedAt: string;
+} {
+  return {
+    ingredientPrices: Object.fromEntries(
+      ingredients.map((i) => [i.id, { name: i.name, priceAP: i.currentPriceAP }])
+    ),
+    capturedAt: new Date().toISOString(),
+  };
+}
+
+function buildNarrativeContext(priorReports: Array<{ metricsJson: unknown }>) {
+  const priorMetrics = priorReports[0]?.metricsJson
+    ? (priorReports[0].metricsJson as unknown as WeeklyMetricsJSON)
+    : null;
+
+  const priorWeeksIngredientUsage: Map<
+    string,
+    { expectedQty: number; actualQty: number }
+  >[] = [];
+
+  for (const pr of priorReports) {
+    const m = pr.metricsJson as unknown as WeeklyMetricsJSON;
+    if (m?.ingredientBreakdown) {
+      const weekMap = new Map<string, { expectedQty: number; actualQty: number }>();
+      for (const ib of m.ingredientBreakdown) {
+        weekMap.set(ib.ingredientId, {
+          expectedQty: ib.theoreticalConsumptionAP,
+          actualQty: ib.actualPurchasedAP,
+        });
+      }
+      priorWeeksIngredientUsage.push(weekMap);
+    }
+  }
+
+  const priorWeeks = priorReports
+    .slice(1)
+    .map((r) => r.metricsJson as unknown as WeeklyMetricsJSON);
+
+  return { priorMetrics, priorWeeks, priorWeeksIngredientUsage };
+}
+
+// ── Main Pipeline ──────────────────────────────────────────────────────────
+
+export async function runReportPipeline(input: PipelineInput): Promise<PipelineResult> {
+  const {
+    restaurantId,
+    brandId,
+    weekStart,
+    weekEnd,
+    sendEmail = false,
+    triggeredBy = "manual",
+    requestId = null,
+  } = input;
+
+  const log = createRouteLogger(`pipeline/${restaurantId}/${weekStart}`, requestId);
+  log.info("start", { triggeredBy });
+
+  // ── Guard: block concurrent runs (same restaurant + week, RUNNING < 2 min) ──
+  const activeRun = await prisma.reportRun.findFirst({
+    where: {
+      restaurantId,
+      weekStart: new Date(weekStart),
+      status: "RUNNING",
+      startedAt: { gte: new Date(Date.now() - 2 * 60 * 1000) },
+    },
+    select: { id: true },
+  });
+  if (activeRun) throw new ConcurrentRunError();
+
+  // ── Create ReportRun for observability ──
+  const run = await prisma.reportRun.create({
+    data: {
+      restaurantId,
+      weekStart: new Date(weekStart),
+      triggeredBy,
+      status: "RUNNING",
+      step: "init",
+    },
+  });
+
+  async function step(name: string) {
+    await prisma.reportRun.update({ where: { id: run.id }, data: { step: name } });
+  }
+
+  async function failRun(error: unknown, status: "FAILED_RETRYABLE" | "FAILED_FINAL") {
+    // Only update if still RUNNING / METRICS_DONE (not already handled)
+    await prisma.reportRun
+      .update({
+        where: {
+          id: run.id,
+          status: { in: ["RUNNING", "METRICS_DONE"] },
+        },
+        data: {
+          status,
+          error: error instanceof Error ? error.message : String(error),
+          finishedAt: new Date(),
+        },
+      })
+      .catch(() => undefined); // ignore if already updated
+  }
+
+  try {
+    // ── Load existing report (for SENT guard + snapshot) ──
+    const existing = await prisma.weeklyReport.findUnique({
+      where: { restaurantId_weekStart: { restaurantId, weekStart: new Date(weekStart) } },
+      select: { id: true, status: true, snapshotJson: true },
+    });
+
+    if (existing?.status === "SENT") {
+      await prisma.reportRun.update({
+        where: { id: run.id },
+        data: { status: "FAILED_FINAL", error: "Report already sent", finishedAt: new Date() },
+      });
+      throw new ReportAlreadySentError(existing.id);
+    }
+
+    const { flags, disabledDetectors } = await resolveFlags(restaurantId);
+    const shouldUseSnapshotPrices = flags["engine.snapshotPrices"] !== false;
+    const shouldUseClaudeNarrative = flags["narrative.claude"] === true;
+    const shouldIncludeChefFocus = flags["narrative.chefFocus"] !== false;
+
+    // Use stored snapshot prices on re-generation only when the feature is enabled.
+    const priceSnapshot: PriceSnapshot | undefined =
+      shouldUseSnapshotPrices && existing?.snapshotJson
+        ? (existing.snapshotJson as { ingredientPrices: PriceSnapshot }).ingredientPrices
+        : undefined;
+
+    // ── Step 1: Fetch data ──
+    await step("fetch_data");
+    log.info("fetching data");
+
+    const [engineInput, priorReports] = await Promise.all([
+      fetchReportData(restaurantId, brandId, weekStart, weekEnd, priceSnapshot),
+      prisma.weeklyReport.findMany({
+        where: {
+          restaurantId,
+          weekStart: { lt: new Date(weekStart) },
+          status: { in: ["GENERATED", "SENT"] },
+        },
+        orderBy: { weekStart: "desc" },
+        take: 4,
+        select: { metricsJson: true },
+      }),
+    ]);
+
+    const { priorMetrics, priorWeeks, priorWeeksIngredientUsage } =
+      buildNarrativeContext(priorReports);
+
+    if (priorWeeksIngredientUsage.length > 0) {
+      engineInput.priorWeeksIngredientUsage = priorWeeksIngredientUsage;
+    }
+
+    if (disabledDetectors.size > 0) {
+      engineInput.disabledDetectors = disabledDetectors;
+    }
+
+    // ── Step 2: Run domain engine (deterministic, zero I/O) ──
+    await step("calculate_metrics");
+    log.info("running engine");
+
+    const metricsJson = calculateWeeklyMetrics(engineInput);
+
+    // Build snapshot only on first generation; preserve original on re-gen
+    const snapshotToStore: Prisma.InputJsonValue | Prisma.NullableJsonNullValueInput =
+      shouldUseSnapshotPrices
+      ? priceSnapshot
+        ? (existing!.snapshotJson as Prisma.InputJsonValue)
+        : buildPriceSnapshot(engineInput.ingredients)
+      : Prisma.DbNull;
+
+    await prisma.reportRun.update({
+      where: { id: run.id },
+      data: { status: "METRICS_DONE", step: "persist_draft" },
+    });
+
+    // ── Step 3: Persist DRAFT (atomic: check SENT again before writing) ──
+    const upsertResult = await prisma.$transaction(async (tx) => {
+      const current = await tx.weeklyReport.findUnique({
+        where: { restaurantId_weekStart: { restaurantId, weekStart: new Date(weekStart) } },
+        select: { id: true, status: true },
+      });
+      if (current?.status === "SENT") return { sentId: current.id };
+
+      return {
+        report: await tx.weeklyReport.upsert({
+          where: { restaurantId_weekStart: { restaurantId, weekStart: new Date(weekStart) } },
+          update: {
+            metricsJson: metricsJson as object,
+            snapshotJson: snapshotToStore,
+            dataConfidence: metricsJson.dci,
+            savingsEstimated: metricsJson.potentialSavingsAud,
+            status: "DRAFT",
+            generatedAt: new Date(),
+          },
+          create: {
+            restaurantId,
+            weekStart: new Date(weekStart),
+            weekEnd: new Date(weekEnd),
+            metricsJson: metricsJson as object,
+            snapshotJson: snapshotToStore,
+            dataConfidence: metricsJson.dci,
+            savingsEstimated: metricsJson.potentialSavingsAud,
+            status: "DRAFT",
+          },
+        }),
+      };
+    });
+
+    if ("sentId" in upsertResult) {
+      await prisma.reportRun.update({
+        where: { id: run.id },
+        data: { status: "FAILED_FINAL", error: "Report already sent (race)", finishedAt: new Date() },
+      });
+      throw new ReportAlreadySentError(upsertResult.sentId!);
+    }
+
+    const report = upsertResult.report;
+
+    // Link ReportRun → WeeklyReport
+    await prisma.reportRun.update({
+      where: { id: run.id },
+      data: { reportId: report.id, step: "generate_narratives" },
+    });
+
+    // ── Step 4: Generate narratives (non-fatal) ──
+    log.info("generating narratives");
+    const narrativeCtx = { priorMetrics, priorWeeks };
+
+    let narrativeOwner: string | null = null;
+    let narrativeChef: string | null = null;
+
+    try {
+      narrativeOwner = await generateNarrative(metricsJson, "owner", narrativeCtx, {
+        mode: shouldUseClaudeNarrative ? "claude" : "deterministic",
+      });
+
+      narrativeChef = shouldIncludeChefFocus
+        ? await generateNarrative(metricsJson, "chef", narrativeCtx, {
+            mode: shouldUseClaudeNarrative ? "claude" : "deterministic",
+          })
+        : narrativeOwner;
+
+      await prisma.weeklyReport.update({
+        where: { id: report.id },
+        data: { narrativeOwner, narrativeChef, status: "GENERATED" },
+      });
+
+      await prisma.reportRun.update({
+        where: { id: run.id },
+        data: { status: "NARRATIVE_DONE", step: sendEmail ? "send_email" : "done" },
+      });
+    } catch (llmError) {
+      log.error("narrative failed", llmError);
+
+      await prisma.weeklyReport.update({
+        where: { id: report.id },
+        data: {
+          status: "FAILED",
+          narrativeOwner: "[Narrative generation failed. Metrics are still valid.]",
+          narrativeChef: "[Narrative generation failed. Metrics are still valid.]",
+        },
+      });
+
+      await prisma.reportRun.update({
+        where: { id: run.id },
+        data: {
+          status: "FAILED_RETRYABLE",
+          error: "Narrative generation failed",
+          step: "narrative_failed",
+          finishedAt: new Date(),
+        },
+      });
+
+      return {
+        reportId: report.id,
+        status: "FAILED",
+        dci: metricsJson.dci,
+        salesTotal: metricsJson.salesTotal,
+        foodCostRealPct: metricsJson.foodCostRealPct,
+        varianceAud: metricsJson.varianceAud,
+        potentialSavingsAud: metricsJson.potentialSavingsAud,
+      };
+    }
+
+    // ── Step 5: Send emails (non-fatal, report stays GENERATED on failure) ──
+    if (sendEmail) {
+      log.info("sending emails");
+      try {
+        const { restaurant } = engineInput;
+        const chefMetrics = shouldIncludeChefFocus
+          ? metricsJson
+          : {
+              ...metricsJson,
+              suggestedChefActions: [],
+            };
+        await Promise.all([
+          restaurant.ownerEmail
+            ? sendOwnerReport(
+                metricsJson,
+                narrativeOwner ?? "",
+                restaurant.ownerEmail,
+                report.id
+              )
+            : Promise.resolve(),
+          restaurant.chefEmail
+            ? sendChefReport(
+                chefMetrics,
+                narrativeChef ?? "",
+                restaurant.chefEmail,
+                report.id
+              )
+            : Promise.resolve(),
+        ]);
+
+        await prisma.weeklyReport.update({
+          where: { id: report.id },
+          data: { status: "SENT" },
+        });
+      } catch (emailError) {
+        log.error("email failed — report stays GENERATED", emailError);
+        // Non-fatal: report status stays GENERATED
+      }
+    }
+
+    // ── Finalize ──
+    const finalReport = await prisma.weeklyReport.findUniqueOrThrow({
+      where: { id: report.id },
+      select: { status: true },
+    });
+
+    await prisma.reportRun.update({
+      where: { id: run.id },
+      data: { status: "DONE", step: "done", finishedAt: new Date() },
+    });
+
+    log.done({ reportId: report.id, status: finalReport.status, dci: metricsJson.dci });
+
+    return {
+      reportId: report.id,
+      status: finalReport.status,
+      dci: metricsJson.dci,
+      salesTotal: metricsJson.salesTotal,
+      foodCostRealPct: metricsJson.foodCostRealPct,
+      varianceAud: metricsJson.varianceAud,
+      potentialSavingsAud: metricsJson.potentialSavingsAud,
+    };
+  } catch (error) {
+    if (error instanceof ConcurrentRunError || error instanceof ReportAlreadySentError) {
+      throw error;
+    }
+    await failRun(error, "FAILED_FINAL");
+    throw error;
+  }
+}

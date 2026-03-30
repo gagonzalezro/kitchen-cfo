@@ -44,6 +44,7 @@ interface ImportConfig {
 interface ImportResult {
   ok: boolean;
   type?: ImportType;
+  detectedType?: ImportType;
   subtype?: string;
   format?: string;
   total?: number;
@@ -57,6 +58,7 @@ interface ImportResult {
   posItemsLinked?: number;
   suppliersCreated?: number;
   suppliersUpdated?: number;
+  archivedCount?: number;
   error?: string;
 }
 
@@ -168,10 +170,81 @@ const TYPE_LABELS: Record<string, string> = {
   menuprofit: "Menu Profit Report → PosItem",
 };
 
+function formatImportSummary(result: ImportResult) {
+  const resolvedType = result.detectedType ?? result.type ?? "";
+  const label = (TYPE_LABELS[resolvedType] ?? resolvedType) || "Import";
+
+  const segments = [
+    label,
+    result.format ? result.format.toUpperCase() : null,
+    result.total != null ? `${result.total} total` : null,
+    result.created != null ? `${result.created} created` : null,
+    result.updated != null ? `${result.updated} updated` : null,
+    (result.skipped ?? 0) > 0 ? `${result.skipped} skipped` : null,
+    (result.filteredNoPosCode ?? 0) > 0
+      ? `${result.filteredNoPosCode} without POS code`
+      : null,
+    (result.ingredientsLinked ?? 0) > 0
+      ? `${result.ingredientsLinked} ingredients linked`
+      : null,
+    (result.ingredientsAutoCreated ?? 0) > 0
+      ? `${result.ingredientsAutoCreated} ingredients auto-created`
+      : null,
+    (result.posItemsLinked ?? 0) > 0
+      ? `${result.posItemsLinked} POS links`
+      : null,
+    (result.suppliersCreated ?? 0) > 0
+      ? `${result.suppliersCreated} suppliers created`
+      : null,
+    (result.suppliersUpdated ?? 0) > 0
+      ? `${result.suppliersUpdated} suppliers already present`
+      : null,
+    (result.archivedCount ?? 0) > 0
+      ? `${result.archivedCount} archived`
+      : null,
+  ].filter(Boolean);
+
+  return segments.join(" · ");
+}
+
 function PasteImportCard() {
   const [text, setText] = useState("");
+  const [previewing, setPreviewing] = useState(false);
   const [uploading, setUploading] = useState(false);
+  const [preview, setPreview] = useState<ImportResult | null>(null);
   const [result, setResult] = useState<ImportResult | null>(null);
+
+  async function handleValidate() {
+    const trimmed = text.trim();
+    if (!trimmed) return;
+
+    setPreviewing(true);
+    setPreview(null);
+
+    const formData = new FormData();
+    formData.append("text", trimmed);
+
+    try {
+      const res = await fetch("/api/import/validate", {
+        method: "POST",
+        body: formData,
+      });
+
+      const data = await res.json().catch(() => ({
+        error: `Server error (${res.status})`,
+      }));
+
+      if (res.ok) {
+        setPreview({ ok: true, ...data });
+      } else {
+        setPreview({ ok: false, ...data });
+      }
+    } catch {
+      setPreview({ ok: false, error: "Network error" });
+    }
+
+    setPreviewing(false);
+  }
 
   async function handleImport() {
     const trimmed = text.trim();
@@ -195,6 +268,7 @@ function PasteImportCard() {
 
       if (res.ok || res.status === 201) {
         setResult({ ok: true, ...data });
+        setPreview(null);
         toast.success(
           `${TYPE_LABELS[data.type] ?? data.type}: ${data.created ?? 0} new, ${data.updated ?? 0} updated`
         );
@@ -238,14 +312,31 @@ function PasteImportCard() {
           onChange={(e) => {
             setText(e.target.value);
             setResult(null);
+            setPreview(null);
           }}
           rows={6}
           className="font-mono text-xs"
         />
 
         <Button
+          variant="outline"
+          onClick={handleValidate}
+          disabled={!text.trim() || uploading || previewing}
+          className="w-full"
+          size="sm"
+        >
+          {previewing ? (
+            <>
+              <Loader2 className="size-4 animate-spin" />
+              Validating…
+            </>
+          ) : (
+            "Validate JSON"
+          )}
+        </Button>
+        <Button
           onClick={handleImport}
-          disabled={!text.trim() || uploading}
+          disabled={!text.trim() || uploading || previewing}
           className="w-full"
           size="sm"
         >
@@ -262,6 +353,25 @@ function PasteImportCard() {
           )}
         </Button>
 
+        {preview &&
+          (preview.ok ? (
+            <Alert>
+              <CheckCircle2 className="size-4 text-(--tone-success-foreground)" />
+              <AlertTitle>Preview ready</AlertTitle>
+              <AlertDescription className="text-xs">
+                {formatImportSummary(preview)}
+              </AlertDescription>
+            </Alert>
+          ) : (
+            <Alert variant="destructive">
+              <AlertCircle className="size-4" />
+              <AlertTitle>Validation failed</AlertTitle>
+              <AlertDescription className="text-xs">
+                {preview.error}
+              </AlertDescription>
+            </Alert>
+          ))}
+
         {result &&
           (result.ok ? (
             <Alert>
@@ -270,25 +380,7 @@ function PasteImportCard() {
                 {TYPE_LABELS[result.type ?? ""] ?? "Import"} complete
               </AlertTitle>
               <AlertDescription className="text-xs">
-                {result.total} total · {result.created} created ·{" "}
-                {result.updated} updated
-                {(result.skipped ?? 0) > 0 && ` · ${result.skipped} skipped`}
-                {(result.filteredNoPosCode ?? 0) > 0 &&
-                  ` · ${result.filteredNoPosCode} without POS code`}
-                {(result.subtype === "sub-recipe" || result.subtype === "menu-item") && (
-                  <>
-                    {" "}
-                    · {result.ingredientsLinked ?? 0} ingredients linked
-                    {(result.ingredientsAutoCreated ?? 0) > 0 &&
-                      ` · ${result.ingredientsAutoCreated} ingredients auto-created`}
-                    {(result.posItemsLinked ?? 0) > 0 &&
-                      ` · ${result.posItemsLinked} POS code${result.posItemsLinked === 1 ? "" : "s"} linked`}
-                  </>
-                )}
-                {(result.suppliersCreated ?? 0) > 0 &&
-                  ` · ${result.suppliersCreated} supplier${result.suppliersCreated === 1 ? "" : "s"} created`}
-                {(result.suppliersUpdated ?? 0) > 0 &&
-                  ` · ${result.suppliersUpdated} supplier${result.suppliersUpdated === 1 ? "" : "s"} already exist`}
+                {formatImportSummary(result)}
               </AlertDescription>
             </Alert>
           ) : (
@@ -307,7 +399,9 @@ function PasteImportCard() {
 
 function ImportCard({ config }: { config: ImportConfig }) {
   const [file, setFile] = useState<File | null>(null);
+  const [previewing, setPreviewing] = useState(false);
   const [uploading, setUploading] = useState(false);
+  const [preview, setPreview] = useState<ImportResult | null>(null);
   const [result, setResult] = useState<ImportResult | null>(null);
 
   const Icon = config.icon;
@@ -316,7 +410,40 @@ function ImportCard({ config }: { config: ImportConfig }) {
     if (selected) {
       setFile(selected);
       setResult(null);
+      setPreview(null);
     }
+  }
+
+  async function handleValidate() {
+    if (!file) return;
+
+    setPreviewing(true);
+    setPreview(null);
+
+    const formData = new FormData();
+    formData.append("file", file);
+    formData.append("type", config.type);
+
+    try {
+      const res = await fetch("/api/import/validate", {
+        method: "POST",
+        body: formData,
+      });
+
+      const data = await res.json().catch(() => ({
+        error: `Server error (${res.status})`,
+      }));
+
+      if (res.ok) {
+        setPreview({ ok: true, ...data });
+      } else {
+        setPreview({ ok: false, ...data });
+      }
+    } catch {
+      setPreview({ ok: false, error: "Network error" });
+    }
+
+    setPreviewing(false);
   }
 
   async function handleUpload() {
@@ -341,6 +468,7 @@ function ImportCard({ config }: { config: ImportConfig }) {
 
       if (res.ok || res.status === 201) {
         setResult({ ok: true, ...data });
+        setPreview(null);
         toast.success(
           `Imported ${data.created ?? 0} new, updated ${data.updated ?? 0}`
         );
@@ -385,8 +513,25 @@ function ImportCard({ config }: { config: ImportConfig }) {
         />
 
         <Button
+          variant="outline"
+          onClick={handleValidate}
+          disabled={!file || uploading || previewing}
+          className="w-full"
+          size="sm"
+        >
+          {previewing ? (
+            <>
+              <Loader2 className="size-4 animate-spin" />
+              Validating…
+            </>
+          ) : (
+            "Validate"
+          )}
+        </Button>
+
+        <Button
           onClick={handleUpload}
-          disabled={!file || uploading}
+          disabled={!file || uploading || previewing}
           className="w-full"
           size="sm"
         >
@@ -403,6 +548,25 @@ function ImportCard({ config }: { config: ImportConfig }) {
           )}
         </Button>
 
+        {preview &&
+          (preview.ok ? (
+            <Alert>
+              <CheckCircle2 className="size-4 text-(--tone-success-foreground)" />
+              <AlertTitle>Preview ready</AlertTitle>
+              <AlertDescription className="text-xs">
+                {formatImportSummary(preview)}
+              </AlertDescription>
+            </Alert>
+          ) : (
+            <Alert variant="destructive">
+              <AlertCircle className="size-4" />
+              <AlertTitle>Validation failed</AlertTitle>
+              <AlertDescription className="text-xs">
+                {preview.error}
+              </AlertDescription>
+            </Alert>
+          ))}
+
         {/* Result */}
         {result &&
           (result.ok ? (
@@ -410,14 +574,7 @@ function ImportCard({ config }: { config: ImportConfig }) {
               <CheckCircle2 className="size-4 text-(--tone-success-foreground)" />
               <AlertTitle>Import complete</AlertTitle>
               <AlertDescription className="text-xs">
-                {result.format && (
-                  <span className="uppercase">{result.format} · </span>
-                )}
-                {result.total} total · {result.created} created ·{" "}
-                {result.updated} updated
-                {(result.skipped ?? 0) > 0 && ` · ${result.skipped} skipped`}
-                {(result.filteredNoPosCode ?? 0) > 0 &&
-                  ` · ${result.filteredNoPosCode} without POS code`}
+                {formatImportSummary(result)}
               </AlertDescription>
             </Alert>
           ) : (

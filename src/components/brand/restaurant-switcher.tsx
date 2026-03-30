@@ -10,7 +10,6 @@
 // cookie read by requireTenantRestaurantId() on every API route.
 
 import { useEffect, useState, useTransition } from "react";
-import { useRouter } from "next/navigation";
 import { Building2, Check, ChevronDown, GitBranch, Loader2, Plus, Store } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -49,7 +48,6 @@ type ApiResponse = {
 type DialogMode = "restaurant" | "branch";
 
 export function RestaurantSwitcher() {
-  const router = useRouter();
   const [items, setItems] = useState<RestaurantItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [switching, startSwitch] = useTransition();
@@ -92,13 +90,10 @@ export function RestaurantSwitcher() {
         toast.error("Failed to switch restaurant");
         return;
       }
-      // Optimistic update
-      setItems((prev) =>
-        prev.map((r) => ({ ...r, isActive: r.id === restaurantId }))
-      );
-      // Navigate to dashboard to avoid stale data from previous restaurant
-      router.push("/admin");
-      router.refresh();
+      // Full page reload — resets all client state so every useEffect re-fetches
+      // with the new restaurant cookie. Soft navigation (router.push+refresh)
+      // preserves React state across the switch, causing stale data.
+      window.location.assign("/admin");
     });
   }
 
@@ -125,13 +120,11 @@ export function RestaurantSwitcher() {
 
       setDialogMode(null);
       setNewName("");
-      loadRestaurants();
-      // Navigate to dashboard for the new restaurant context
-      router.push("/admin");
-      router.refresh();
       toast.success(
         dialogMode === "branch" ? "Branch created" : "Restaurant created"
       );
+      // Full page reload to the new restaurant context
+      window.location.assign("/admin");
     } catch {
       toast.error("Network error");
     } finally {

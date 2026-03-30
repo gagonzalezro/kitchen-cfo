@@ -5,7 +5,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ChefHat, FileText, Printer } from "lucide-react";
-import { Badge } from "@/components/ui/badge";
 import { AdminRailNote } from "@/components/admin/rail-note";
 import { AdminSummaryCard } from "@/components/admin/summary-card";
 import { ReportInsightLists } from "@/components/reports/report-insight-lists";
@@ -31,7 +30,7 @@ import { deriveInsights } from "@/domain/insights/derive";
 import type { WeeklyMetricsJSON } from "@/domain/types";
 import { prisma } from "@/lib/db";
 import { formatAud, formatPct } from "@/lib/format";
-import { requireTenantRestaurantId, TenantError } from "@/lib/tenant";
+import { requireTenantRestaurantId } from "@/lib/tenant";
 
 type PageProps = {
   params: Promise<{ id: string }>;

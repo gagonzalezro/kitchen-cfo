@@ -46,7 +46,7 @@ export async function POST(
   { params }: { params: Promise<{ id: string }> },
 ) {
   try {
-    const { restaurantId } = await requireTenantRestaurantId();
+    const { restaurantId, brandId } = await requireTenantRestaurantId();
     const { id } = await params;
 
     const batch = await prisma.purchaseBatch.findFirst({
@@ -77,10 +77,10 @@ export async function POST(
       );
     }
 
-    // Load current ingredients (with updated packs)
+    // Load current brand ingredients (with updated packs)
     const allIngredients: IngredientLite[] = (
       await prisma.ingredient.findMany({
-        where: { restaurantId },
+        where: { restaurantId: brandId },
         select: { id: true, name: true, baseUnit: true, packs: { select: { packName: true, factor: true } } },
       })
     ).map((ing) => ({

@@ -190,7 +190,7 @@ export default function OnboardingPage() {
             <div className="flex items-center gap-3">
               <CheckCircle2 className="size-5 text-(--tone-success-foreground)" />
               <div>
-                <p className="text-sm font-semibold text-(--tone-success-foreground)">You're all set</p>
+                <p className="text-sm font-semibold text-(--tone-success-foreground)">You&apos;re all set</p>
                 <p className="text-xs text-muted-foreground">Your weekly reports are ready. Head to the dashboard for the overview.</p>
               </div>
             </div>

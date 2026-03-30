@@ -22,12 +22,12 @@ const INGREDIENTS = [
 
 describe("detectPrepLoss", () => {
   it("flags ingredient with unexplained prep loss >5%", () => {
-    // Purchased 10 kg, yield 80%, consumed EP = 6 kg
-    // theoreticalAP = 6 / 0.8 = 7.5 kg → unexplained = 10 - 7.5 = 2.5 kg (25% loss)
+    // Purchased 10 kg AP, recipe needs 7.5 kg AP (= 6 kg EP / 0.8 yield)
+    // unexplained = 10 - 7.5 = 2.5 kg (25% loss)
     const result = detectPrepLoss({
       ingredients: INGREDIENTS,
       purchasedByIngredient: makePurchased([["ing-1", 10]]),
-      expectedConsumption: makeExpected([["ing-1", 6]]),
+      expectedConsumption: makeExpected([["ing-1", 7.5]]), // AP: 6 EP / 0.8
     });
     expect(result).toHaveLength(1);
     expect(result[0].ingredientName).toBe("Chicken");
@@ -36,32 +36,32 @@ describe("detectPrepLoss", () => {
   });
 
   it("does not flag when purchased matches theoretical AP need", () => {
-    // Purchased 10, yield 80%, consumed EP = 8 → theoreticalAP = 8/0.8 = 10 → 0 unexplained
+    // Purchased 10 kg AP, recipe needs 10 kg AP (= 8 EP / 0.8) → 0 unexplained
     const result = detectPrepLoss({
       ingredients: INGREDIENTS,
       purchasedByIngredient: makePurchased([["ing-1", 10]]),
-      expectedConsumption: makeExpected([["ing-1", 8]]),
+      expectedConsumption: makeExpected([["ing-1", 10]]), // AP: 8 EP / 0.8
     });
     expect(result).toHaveLength(0);
   });
 
   it("does not flag when loss is below 5% threshold", () => {
-    // Purchased 100, yield 80%, consumed EP = 77 → theoreticalAP = 77/0.8 = 96.25
-    // unexplained = 100 - 96.25 = 3.75, lossPct = 3.75% (below 5%)
+    // Purchased 100 kg AP, recipe needs 96.25 kg AP (= 77 EP / 0.8)
+    // unexplained = 3.75, lossPct = 3.75% (below 5%)
     const result = detectPrepLoss({
       ingredients: INGREDIENTS,
       purchasedByIngredient: makePurchased([["ing-1", 100]]),
-      expectedConsumption: makeExpected([["ing-1", 77]]),
+      expectedConsumption: makeExpected([["ing-1", 96.25]]), // AP: 77 EP / 0.8
     });
     expect(result).toHaveLength(0);
   });
 
   it("does not flag when 100% yield ingredient has no loss", () => {
-    // Rice: yield 100%, purchased 10, consumed EP = 10 → theoreticalAP = 10 → 0 unexplained
+    // Rice: yield 100%, purchased 10 AP, recipe needs 10 AP → 0 unexplained
     const result = detectPrepLoss({
       ingredients: INGREDIENTS,
       purchasedByIngredient: makePurchased([["ing-3", 10]]),
-      expectedConsumption: makeExpected([["ing-3", 10]]),
+      expectedConsumption: makeExpected([["ing-3", 10]]), // AP = EP when yield 100%
     });
     expect(result).toHaveLength(0);
   });
@@ -70,7 +70,7 @@ describe("detectPrepLoss", () => {
     const result = detectPrepLoss({
       ingredients: INGREDIENTS,
       purchasedByIngredient: new Map(),
-      expectedConsumption: makeExpected([["ing-1", 10]]),
+      expectedConsumption: makeExpected([["ing-1", 12.5]]), // AP: 10 EP / 0.8
     });
     expect(result).toHaveLength(0);
   });
@@ -85,14 +85,12 @@ describe("detectPrepLoss", () => {
   });
 
   it("sorts by impact descending", () => {
-    // Chicken: purchased 20, yield 80%, consumed EP = 6
-    //   theoreticalAP = 6/0.8 = 7.5, unexplained = 12.5, impact = $250
-    // Beef: purchased 20, yield 75%, consumed EP = 6
-    //   theoreticalAP = 6/0.75 = 8, unexplained = 12, impact = $300
+    // Chicken: purchased 20 AP, recipe needs 7.5 AP (6 EP / 0.8) → unexplained 12.5, impact $250
+    // Beef:    purchased 20 AP, recipe needs 8   AP (6 EP / 0.75)→ unexplained 12,   impact $300
     const result = detectPrepLoss({
       ingredients: INGREDIENTS,
       purchasedByIngredient: makePurchased([["ing-1", 20], ["ing-2", 20]]),
-      expectedConsumption: makeExpected([["ing-1", 6], ["ing-2", 6]]),
+      expectedConsumption: makeExpected([["ing-1", 7.5], ["ing-2", 8]]), // AP values
     });
     expect(result).toHaveLength(2);
     expect(result[0].ingredientName).toBe("Beef"); // higher impact ($300 vs $250)
@@ -100,12 +98,12 @@ describe("detectPrepLoss", () => {
   });
 
   it("respects custom threshold", () => {
-    // Purchased 10, yield 80%, consumed EP = 6 → theoreticalAP = 7.5
-    // unexplained = 2.5, lossPct = 25%. With threshold 30%: 25% < 30% → no flag
+    // Purchased 10 AP, recipe needs 7.5 AP → unexplained 2.5, lossPct 25%
+    // With threshold 30%: 25% < 30% → no flag
     const result = detectPrepLoss({
       ingredients: INGREDIENTS,
       purchasedByIngredient: makePurchased([["ing-1", 10]]),
-      expectedConsumption: makeExpected([["ing-1", 6]]),
+      expectedConsumption: makeExpected([["ing-1", 7.5]]), // AP: 6 EP / 0.8
       thresholdPct: 30,
     });
     expect(result).toHaveLength(0);

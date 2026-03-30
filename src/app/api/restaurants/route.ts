@@ -13,9 +13,13 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/db";
-import { auth } from "@/lib/auth";
-import { ACTIVE_RESTAURANT_COOKIE } from "@/lib/tenant";
+import {
+  ACTIVE_RESTAURANT_COOKIE,
+  getAuthUserId,
+  handleTenantError,
+} from "@/lib/tenant";
 import { createRouteLogger } from "@/lib/logger";
+import { requirePermission } from "@/lib/route-guards";
 
 const CreateSchema = z.object({
   name: z.string().min(1).max(100),
@@ -29,10 +33,15 @@ export async function POST(request: NextRequest) {
   log.info("start");
 
   try {
-    const session = (await auth.getSession()).data;
-    if (!session?.user?.id) {
-      return NextResponse.json({ error: "Not authenticated" }, { status: 401 });
-    }
+    const authUserId = await getAuthUserId();
+    const membershipCount = await prisma.userRestaurant.count({
+      where: { userId: authUserId },
+    });
+
+    const userId =
+      membershipCount === 0
+        ? authUserId
+        : (await requirePermission("settings:write")).userId;
 
     const body = await request.json();
     const parsed = CreateSchema.safeParse(body);
@@ -44,7 +53,6 @@ export async function POST(request: NextRequest) {
     }
 
     const { name, parentId } = parsed.data;
-    const userId = session.user.id;
 
     // If creating a branch, verify user has access to the parent restaurant
     if (parentId) {
@@ -108,6 +116,10 @@ export async function POST(request: NextRequest) {
     return response;
   } catch (error) {
     log.error("failed", error);
-    return NextResponse.json({ error: "Internal server error" }, { status: 500 });
+    try {
+      return handleTenantError(error);
+    } catch {
+      return NextResponse.json({ error: "Internal server error" }, { status: 500 });
+    }
   }
 }

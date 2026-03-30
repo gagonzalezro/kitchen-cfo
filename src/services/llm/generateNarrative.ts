@@ -15,12 +15,17 @@ export interface NarrativeContext {
   priorWeeks?: WeeklyMetricsJSON[];
 }
 
+export interface NarrativeOptions {
+  mode?: "deterministic" | "claude";
+}
+
 export async function generateNarrative(
   metrics: WeeklyMetricsJSON,
   type: "owner" | "chef",
   ctx?: NarrativeContext,
+  options?: NarrativeOptions,
 ): Promise<string> {
-  const mode = process.env.NARRATIVE_MODE ?? "deterministic";
+  const mode = options?.mode ?? process.env.NARRATIVE_MODE ?? "deterministic";
 
   if (mode === "claude") {
     try {

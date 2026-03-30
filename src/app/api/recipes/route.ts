@@ -4,6 +4,7 @@
 
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
+import { requirePermission } from "@/lib/route-guards";
 import { requireTenantRestaurantId, handleTenantError } from "@/lib/tenant";
 import { CreateRecipeSchema } from "@/domain/schemas/recipes";
 import { computeRecipeBatchCost, type RecipeForCost } from "./_cost";
@@ -31,10 +32,10 @@ const RECIPE_INCLUDE = {
 
 export async function GET() {
   try {
-    const { restaurantId } = await requireTenantRestaurantId();
+    const { brandId } = await requireTenantRestaurantId();
 
     const recipes = await prisma.recipe.findMany({
-      where: { restaurantId },
+      where: { restaurantId: brandId },
       include: {
         ...RECIPE_INCLUDE,
         posItems: {
@@ -91,7 +92,7 @@ export async function GET() {
 
 export async function POST(request: NextRequest) {
   try {
-    const { restaurantId } = await requireTenantRestaurantId();
+    const { brandId } = await requirePermission("recipes:write");
 
     const body = await request.json();
     const parsed = CreateRecipeSchema.safeParse(body);
@@ -111,11 +112,11 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Verify ingredients belong to this restaurant
+    // Verify ingredients belong to this brand
     if (ingredients.length > 0) {
       const ingredientIds = ingredients.map((i) => i.ingredientId);
       const dbIngredients = await prisma.ingredient.findMany({
-        where: { id: { in: ingredientIds }, restaurantId },
+        where: { id: { in: ingredientIds }, restaurantId: brandId },
       });
       if (dbIngredients.length !== ingredientIds.length) {
         return NextResponse.json(
@@ -125,11 +126,11 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    // Verify sub-recipes belong to this restaurant + cycle detection
+    // Verify sub-recipes belong to this brand + cycle detection
     if (subRecipes.length > 0) {
       const subRecipeIds = subRecipes.map((s) => s.subRecipeId);
       const dbSubRecipes = await prisma.recipe.findMany({
-        where: { id: { in: subRecipeIds }, restaurantId },
+        where: { id: { in: subRecipeIds }, restaurantId: brandId },
       });
       if (dbSubRecipes.length !== subRecipeIds.length) {
         return NextResponse.json(
@@ -141,7 +142,7 @@ export async function POST(request: NextRequest) {
 
     const recipe = await prisma.recipe.create({
       data: {
-        restaurantId,
+        restaurantId: brandId,
         name,
         yieldServings,
         isActive,

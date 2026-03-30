@@ -12,11 +12,11 @@ export async function PUT(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    const { restaurantId } = await requireTenantRestaurantId();
+    const { brandId } = await requireTenantRestaurantId();
     const { id } = await params;
 
     const existing = await prisma.supplier.findFirst({
-      where: { id, restaurantId },
+      where: { id, restaurantId: brandId },
     });
     if (!existing) {
       return NextResponse.json({ error: "Supplier not found" }, { status: 404 });
@@ -47,11 +47,11 @@ export async function DELETE(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    const { restaurantId } = await requireTenantRestaurantId();
+    const { brandId } = await requireTenantRestaurantId();
     const { id } = await params;
 
     const existing = await prisma.supplier.findFirst({
-      where: { id, restaurantId },
+      where: { id, restaurantId: brandId },
       include: { _count: { select: { purchases: true } } },
     });
     if (!existing) {

@@ -4,6 +4,7 @@
 
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
+import { requirePermission } from "@/lib/route-guards";
 import { requireTenantRestaurantId, handleTenantError } from "@/lib/tenant";
 import { CreatePurchaseBatchSchema } from "@/domain/schemas/purchases";
 import {
@@ -105,7 +106,7 @@ export async function GET() {
 
 export async function POST(request: NextRequest) {
   try {
-    const { restaurantId } = await requireTenantRestaurantId();
+    const { restaurantId, brandId } = await requirePermission("purchases:write");
 
     const body = await request.json();
     const parsed = CreatePurchaseBatchSchema.safeParse(body);
@@ -135,9 +136,9 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Verify supplier belongs to restaurant
+    // Supplier and ingredients are brand-level entities — use brandId
     const supplier = await prisma.supplier.findFirst({
-      where: { id: supplierId, restaurantId },
+      where: { id: supplierId, restaurantId: brandId },
     });
     if (!supplier) {
       return NextResponse.json(
@@ -146,10 +147,10 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Verify all ingredients exist and belong to restaurant
+    // Verify all ingredients exist and belong to the brand
     const ingredientIds = [...new Set(lines.map((l) => l.ingredientId))];
     const ingredients = await prisma.ingredient.findMany({
-      where: { id: { in: ingredientIds }, restaurantId },
+      where: { id: { in: ingredientIds }, restaurantId: brandId },
       include: { packs: { select: { packName: true, factor: true } } },
     });
     const ingredientMap = new Map(ingredients.map((i) => [i.id, i]));

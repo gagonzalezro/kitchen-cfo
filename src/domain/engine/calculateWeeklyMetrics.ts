@@ -68,6 +68,13 @@ export interface EngineInput {
    * Only needed for RECIPE_LIGHT + FULL_VARIANCE modes.
    */
   priorWeeksIngredientUsage?: Map<string, { expectedQty: number; actualQty: number }>[];
+
+  /**
+   * Detectors to skip (from feature flags). If a detector's flag id is in this
+   * set, the detector call is bypassed and an empty result is returned.
+   * E.g. new Set(["detector.priceVariance", "detector.prepLoss"])
+   */
+  disabledDetectors?: Set<string>;
 }
 
 export interface SalesLineData {
@@ -417,13 +424,17 @@ export function calculateWeeklyMetrics(input: EngineInput): WeeklyMetricsJSON {
   // ─── Detectors (all modes — only need purchases) ───
   const currentPurchaseAgg = aggregatePurchases(purchaseLines, ingredientMap);
 
+  const disabled = input.disabledDetectors ?? new Set<string>();
+
   // Price variance: compare with previous week's purchases
-  let priceVarianceDetails = detectPriceVariance({
-    currentPurchases: currentPurchaseAgg,
-    previousPurchases: input.previousPurchaseLines
-      ? aggregatePurchases(input.previousPurchaseLines, ingredientMap)
-      : new Map(),
-  });
+  const priceVarianceDetails = !disabled.has("detector.priceVariance")
+    ? detectPriceVariance({
+        currentPurchases: currentPurchaseAgg,
+        previousPurchases: input.previousPurchaseLines
+          ? aggregatePurchases(input.previousPurchaseLines, ingredientMap)
+          : new Map(),
+      })
+    : [];
 
   // Purchase anomalies: compare with baseline from prior weeks
   const priorWeeksPurchaseAggs = (input.priorWeeksPurchaseLines ?? []).map(
@@ -445,13 +456,15 @@ export function calculateWeeklyMetrics(input: EngineInput): WeeklyMetricsJSON {
     }
   );
 
-  const purchaseAnomalies = detectPurchaseAnomalies({
-    currentPurchases: currentPurchaseAgg,
-    priorWeeksPurchases: priorWeeksPurchaseAggs,
-  });
+  const purchaseAnomalies = !disabled.has("detector.purchaseAnomalies")
+    ? detectPurchaseAnomalies({
+        currentPurchases: currentPurchaseAgg,
+        priorWeeksPurchases: priorWeeksPurchaseAggs,
+      })
+    : [];
 
   // ─── V1.1 Detectors (RECIPE_LIGHT + FULL_VARIANCE only) ───
-  const usageVarianceDetails = !degradedMode
+  const usageVarianceDetails = !degradedMode && !disabled.has("detector.usageDrift")
     ? detectUsageDrift({
         expectedConsumption: ingredientConsumption,
         actualPurchases: currentPurchaseAgg,
@@ -459,7 +472,7 @@ export function calculateWeeklyMetrics(input: EngineInput): WeeklyMetricsJSON {
     : [];
 
   // Recipe drift: needs prior weeks' ingredient-level expected vs actual
-  const recipeDriftFlags = !degradedMode && input.priorWeeksIngredientUsage
+  const recipeDriftFlags = !degradedMode && !disabled.has("detector.recipeDrift") && input.priorWeeksIngredientUsage
     ? (() => {
         const history = new Map<string, {
           name: string;
@@ -498,7 +511,7 @@ export function calculateWeeklyMetrics(input: EngineInput): WeeklyMetricsJSON {
     : [];
 
   // ─── Prep Loss Signals (FULL_VARIANCE only, V1.2) ───
-  const prepLossSignals = engineMode === "FULL_VARIANCE"
+  const prepLossSignals = engineMode === "FULL_VARIANCE" && !disabled.has("detector.prepLoss")
     ? detectPrepLoss({
         ingredients: ingredients.map((ing) => ({
           id: ing.id,
@@ -634,7 +647,6 @@ export function calculateWeeklyMetrics(input: EngineInput): WeeklyMetricsJSON {
         // Find in previous metrics (from previousReport's ingredient breakdown if available)
         // We use variance as a proxy: if variance improved, the action worked
         if (currIng) {
-          const prevVariance = prev.varianceAud; // total, not per-ingredient
           const improvementAud = -currIng.varianceAud; // negative variance = saved
 
           const outcome: ActionFollowUp["outcome"] =

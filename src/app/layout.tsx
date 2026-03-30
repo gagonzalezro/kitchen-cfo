@@ -27,11 +27,21 @@ export const metadata: Metadata = {
 
 type NeonAuthUIProviderProps = React.ComponentProps<typeof NeonAuthUIProvider>;
 
+const isDevBypass = process.env.DEV_AUTH_BYPASS === "true";
+
 export default function RootLayout({
   children,
 }: Readonly<{
   children: React.ReactNode;
 }>) {
+  const inner = (
+    <PaletteProvider>
+      <TooltipProvider delayDuration={300}>
+        {children}
+      </TooltipProvider>
+    </PaletteProvider>
+  );
+
   return (
     <html lang="en" suppressHydrationWarning data-palette={DEFAULT_PALETTE}>
       <body
@@ -40,20 +50,19 @@ export default function RootLayout({
         <Script id="profitlens-palette-init" strategy="beforeInteractive">
           {PALETTE_INIT_SCRIPT}
         </Script>
-        <PaletteProvider>
-          <TooltipProvider delayDuration={300}>
-            {/* authClient cast: internal type mismatch in @neondatabase/auth@beta */}
-            <NeonAuthUIProvider
-              authClient={
-                authClient as unknown as NeonAuthUIProviderProps["authClient"]
-              }
-              social={{ providers: ["google"] }}
-              redirectTo="/admin/ingredients"
-            >
-              {children}
-            </NeonAuthUIProvider>
-          </TooltipProvider>
-        </PaletteProvider>
+        {isDevBypass ? (
+          inner
+        ) : (
+          <NeonAuthUIProvider
+            authClient={
+              authClient as unknown as NeonAuthUIProviderProps["authClient"]
+            }
+            social={{ providers: ["google"] }}
+            redirectTo="/admin/ingredients"
+          >
+            {inner}
+          </NeonAuthUIProvider>
+        )}
       </body>
     </html>
   );

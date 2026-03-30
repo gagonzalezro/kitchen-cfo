@@ -31,9 +31,15 @@ function emit(level: LogLevel, route: string, requestId: string | null, start: n
   }
 }
 
-export function createRouteLogger(route: string, req?: Request): RouteLogger {
+function resolveRequestId(input?: Request | string | null): string | null {
+  if (!input) return null;
+  if (typeof input === "string") return input;
+  return input.headers.get("x-request-id") ?? input.headers.get("x-vercel-id");
+}
+
+export function createRouteLogger(route: string, reqOrRequestId?: Request | string | null): RouteLogger {
   const start = Date.now();
-  const requestId = req?.headers?.get?.("x-vercel-id") ?? null;
+  const requestId = resolveRequestId(reqOrRequestId);
 
   return {
     info: (msg, extra) => emit("info", route, requestId, start, msg, extra),

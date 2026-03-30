@@ -3,7 +3,8 @@
 
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
-import { requireTenantRestaurantId, handleTenantError } from "@/lib/tenant";
+import { handleTenantError } from "@/lib/tenant";
+import { requirePermission } from "@/lib/route-guards";
 import { z } from "zod";
 import { createRouteLogger } from "@/lib/logger";
 
@@ -14,11 +15,11 @@ const CreateCalibrationSchema = z.object({
   reason: z.string().min(1).max(500),
 });
 
-export async function GET() {
-  const log = createRouteLogger("/api/calibrations");
+export async function GET(request: NextRequest) {
+  const log = createRouteLogger("/api/calibrations", request);
   log.info("start");
   try {
-    const { restaurantId } = await requireTenantRestaurantId();
+    const { restaurantId } = await requirePermission("settings:write");
 
     const calibrations = await prisma.calibrationHistory.findMany({
       where: { restaurantId },
@@ -39,7 +40,7 @@ export async function POST(request: NextRequest) {
   const log = createRouteLogger("/api/calibrations", request);
   log.info("start");
   try {
-    const { restaurantId } = await requireTenantRestaurantId();
+    const { restaurantId } = await requirePermission("settings:write");
     const body = await request.json();
     const parsed = CreateCalibrationSchema.safeParse(body);
 

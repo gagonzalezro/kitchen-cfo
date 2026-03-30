@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import {
   ArrowRight,
@@ -19,16 +19,15 @@ import { InsightPulse } from "@/components/admin/insight-pulse";
 import { FcTrendChart, RevenueVarianceChart, type TrendDataPoint } from "@/components/admin/dashboard-charts";
 import type { MetricHealth } from "@/components/admin/metric-card";
 import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
 import {
   Card,
   CardContent,
-  CardDescription,
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
 import { Separator } from "@/components/ui/separator";
 import { TableSkeleton } from "@/components/admin/table-skeleton";
+import { DataHealthDashboard } from "@/components/admin/data-health-dashboard";
 
 interface ReportSummary {
   id: string;
@@ -194,18 +193,21 @@ export default function DashboardPage() {
       {loading ? (
         <TableSkeleton columns={4} />
       ) : reports.length === 0 ? (
-        <Card className="gap-0 py-0 rounded-xl border-border/45 bg-card/40 shadow-none backdrop-blur-sm">
-          <CardContent className="flex flex-col items-center gap-4 py-12">
-            <BarChart3 className="size-10 text-muted-foreground/50" />
-            <p className="text-sm text-muted-foreground">Generate your first report to see trends here.</p>
-            <Button asChild>
-              <Link href="/admin/reports">
-                <Zap data-icon="inline-start" />
-                Go to Reports
-              </Link>
-            </Button>
-          </CardContent>
-        </Card>
+        <>
+          <Card className="gap-0 py-0 rounded-xl border-border/45 bg-card/40 shadow-none backdrop-blur-sm">
+            <CardContent className="flex flex-col items-center gap-4 py-12">
+              <BarChart3 className="size-10 text-muted-foreground/50" />
+              <p className="text-sm text-muted-foreground">Generate your first report to see trends here.</p>
+              <Button asChild>
+                <Link href="/admin/reports">
+                  <Zap data-icon="inline-start" />
+                  Go to Reports
+                </Link>
+              </Button>
+            </CardContent>
+          </Card>
+          <DataHealthDashboard />
+        </>
       ) : (
         <div className="grid gap-8 xl:grid-cols-[minmax(0,1.18fr)_minmax(20rem,0.82fr)]">
           {/* Main: Multi-week trend charts */}
@@ -360,6 +362,7 @@ export default function DashboardPage() {
               title="How to read trends"
               description="Watch food cost trajectory across weeks — a sustained rise signals structural issues (supplier pricing, portioning drift), not single-week noise."
             />
+            <DataHealthDashboard />
           </div>
         </div>
       )}

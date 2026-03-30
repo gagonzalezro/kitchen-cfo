@@ -3,10 +3,10 @@
 // Run: npx prisma db seed
 
 import { PrismaClient } from "@prisma/client";
-import { PrismaNeon } from "@prisma/adapter-neon";
 
-const adapter = new PrismaNeon({ connectionString: process.env.DATABASE_URL! });
-const prisma = new PrismaClient({ adapter });
+// Seed runs from CLI (npx prisma db seed) — always TCP, no Neon adapter needed.
+// Works with both local PostgreSQL and Neon via DIRECT_URL.
+const prisma = new PrismaClient();
 
 async function main() {
   console.log("🌱 Seeding Fonda Mexican pilot data...");
@@ -87,7 +87,7 @@ async function main() {
     { name: "Chipotle in Adobo",       baseUnit: "KG" as const,   defaultYieldPct: 95,  currentPriceAP: 14.50 },
     { name: "Mozzarella Cheese",       baseUnit: "KG" as const,   defaultYieldPct: 100, currentPriceAP: 12.00 },
     { name: "Chocolate (cooking)",     baseUnit: "KG" as const,   defaultYieldPct: 100, currentPriceAP: 9.50  },
-    { name: "Tomatoes",                baseUnit: "KG" as const,   defaultYieldPct: 100, currentPriceAP: 4.33, conversions: { box: 9 } },
+    { name: "Tomatoes",                baseUnit: "KG" as const,   defaultYieldPct: 100, currentPriceAP: 4.33 },
   ];
 
   const ingredients: Record<string, string> = {};

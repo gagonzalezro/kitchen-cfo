@@ -5,8 +5,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/db";
-import { auth } from "@/lib/auth";
-import { ACTIVE_RESTAURANT_COOKIE } from "@/lib/tenant";
+import { getAuthUserId, ACTIVE_RESTAURANT_COOKIE } from "@/lib/tenant";
 import { createRouteLogger } from "@/lib/logger";
 
 const BodySchema = z.object({
@@ -20,10 +19,7 @@ export async function POST(request: NextRequest) {
   log.info("start");
 
   try {
-    const session = (await auth.getSession()).data;
-    if (!session?.user?.id) {
-      return NextResponse.json({ error: "Not authenticated" }, { status: 401 });
-    }
+    const userId = await getAuthUserId();
 
     const body = await request.json();
     const parsed = BodySchema.safeParse(body);
@@ -37,7 +33,7 @@ export async function POST(request: NextRequest) {
     const access = await prisma.userRestaurant.findUnique({
       where: {
         userId_restaurantId: {
-          userId: session.user.id,
+          userId,
           restaurantId,
         },
       },

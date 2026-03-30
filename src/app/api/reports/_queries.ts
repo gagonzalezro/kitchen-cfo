@@ -68,8 +68,11 @@ function expandRecipeIngredients(
 
 export async function fetchReportData(
   restaurantId: string,
+  brandId: string,
   weekStart: string,
   weekEnd: string,
+  /** Optional price snapshot from first generation — overrides live currentPriceAP on re-generation */
+  priceSnapshot?: Record<string, { name: string; priceAP: number }>,
 ): Promise<EngineInput> {
   const startDate = new Date(weekStart);
   const endDate = new Date(weekEnd);
@@ -99,7 +102,8 @@ export async function fetchReportData(
         include: { lines: { include: { ingredient: true } } },
       }),
 
-      prisma.ingredient.findMany({ where: { restaurantId, isActive: true } }),
+      // Ingredients and recipes are shared across the brand
+      prisma.ingredient.findMany({ where: { restaurantId: brandId, isActive: true } }),
 
       prisma.weeklyReport.findFirst({
         where: {
@@ -111,9 +115,9 @@ export async function fetchReportData(
         select: { metricsJson: true },
       }),
 
-      // All recipes with ingredients + sub-recipe IDs for recursive expansion
+      // All brand recipes with ingredients + sub-recipe IDs for recursive expansion
       prisma.recipe.findMany({
-        where: { restaurantId },
+        where: { restaurantId: brandId },
         include: {
           ingredients: { include: { ingredient: true } },
           subRecipes: { select: { subRecipeId: true, quantity: true } },
@@ -175,12 +179,13 @@ export async function fetchReportData(
   );
 
   // ─── Transform ingredients ───
+  // Use snapshot price if provided (prevents drift when catalog prices change after first generation)
   const ingredients: IngredientData[] = activeIngredients.map((i) => ({
     id: i.id,
     name: i.name,
     baseUnit: i.baseUnit,
     defaultYieldPct: Number(i.defaultYieldPct),
-    currentPriceAP: Number(i.currentPriceAP),
+    currentPriceAP: priceSnapshot?.[i.id]?.priceAP ?? Number(i.currentPriceAP),
   }));
 
   // ─── Previous report for trend + Chef Control Loop ───

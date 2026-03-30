@@ -58,7 +58,7 @@ export default function InvoiceScanPage() {
 
       setExtracted(data.extracted as ExtractedInvoice);
       setState("review");
-    } catch (err) {
+    } catch {
       setError("Network error. Try again.");
       setState("error");
     }

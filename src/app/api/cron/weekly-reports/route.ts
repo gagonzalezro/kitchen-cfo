@@ -1,29 +1,57 @@
 // src/app/api/cron/weekly-reports/route.ts
 // GET /api/cron/weekly-reports — Scheduled weekly report generation
+//
 // Called by Vercel Cron every Monday at 6am AEST.
-// Generates reports for all restaurants that have sales data for the prior week.
+// Finds all restaurants with sales data for the prior week,
+// then runs them IN PARALLEL via Promise.allSettled — no serial loop.
+//
+// maxDuration is 300s (Vercel default) to handle concurrent restaurant pipelines.
 
 import { timingSafeEqual } from "crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { createRouteLogger } from "@/lib/logger";
-import { calculateWeeklyMetrics, EngineGuardrailError } from "@/domain/engine/calculateWeeklyMetrics";
-import { fetchReportData } from "@/app/api/reports/_queries";
-import { generateNarrative } from "@/services/llm/generateNarrative";
-import { sendOwnerReport, sendChefReport } from "@/services/email/sendReport";
-import type { WeeklyMetricsJSON } from "@/domain/types";
+import { resolveBrandId } from "@/lib/tenant";
+import { validateReportData } from "@/app/api/reports/_queries";
+import {
+  runReportPipeline,
+  ConcurrentRunError,
+  ReportAlreadySentError,
+  EngineGuardrailError,
+} from "@/services/reports/pipeline";
 
 export const dynamic = "force-dynamic";
-export const maxDuration = 120; // 2 minutes max for all restaurants
+export const maxDuration = 300;
+
+// ── Week date helpers ───────────────────────────────────────────────────────
+
+function getPriorWeekDates(): { weekStart: string; weekEnd: string } {
+  const now = new Date();
+  const dayOfWeek = now.getDay(); // 0=Sun, 1=Mon, …
+  // Go back to the Monday that started the most recently completed week.
+  // Sun(0)→6, Mon(1)→7, Tue(2)→8, ..., Sat(6)→12
+  const daysBack = dayOfWeek === 0 ? 6 : dayOfWeek + 6;
+  const weekStart = new Date(now);
+  weekStart.setDate(now.getDate() - daysBack);
+  weekStart.setHours(0, 0, 0, 0);
+  const weekEnd = new Date(weekStart);
+  weekEnd.setDate(weekStart.getDate() + 6);
+  return {
+    weekStart: weekStart.toISOString().split("T")[0],
+    weekEnd: weekEnd.toISOString().split("T")[0],
+  };
+}
+
+// ── Handler ─────────────────────────────────────────────────────────────────
 
 export async function GET(request: NextRequest) {
   const log = createRouteLogger("/api/cron/weekly-reports", request);
   log.info("start");
 
-  // Verify cron secret to prevent unauthorized access
+  // ── Verify cron secret ──
   const cronSecret = process.env.CRON_SECRET;
   if (!cronSecret) {
-    console.error("CRON_SECRET is not configured");
+    log.error("CRON_SECRET not configured");
     return NextResponse.json({ error: "Server misconfigured" }, { status: 500 });
   }
   const authHeader = request.headers.get("authorization") ?? "";
@@ -33,128 +61,93 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
+  const { weekStart, weekEnd } = getPriorWeekDates();
+
   try {
-    // Calculate prior week dates (Monday to Sunday)
-    const now = new Date();
-    const dayOfWeek = now.getDay(); // 0=Sun, 1=Mon
-    const daysBack = dayOfWeek === 0 ? 7 : dayOfWeek + 6; // Go back to prior Monday
-    const weekStart = new Date(now);
-    weekStart.setDate(now.getDate() - daysBack);
-    weekStart.setHours(0, 0, 0, 0);
-
-    const weekEnd = new Date(weekStart);
-    weekEnd.setDate(weekStart.getDate() + 6);
-
-    const weekStartStr = weekStart.toISOString().split("T")[0];
-    const weekEndStr = weekEnd.toISOString().split("T")[0];
-
-    // Find all restaurants
+    // ── Find eligible restaurants ──
+    // Eligible = has sales data for this week AND no report yet (or DRAFT/FAILED)
     const restaurants = await prisma.restaurant.findMany({
-      select: { id: true, name: true, ownerEmail: true, chefEmail: true },
+      select: { id: true, name: true },
     });
 
-    const results: { restaurant: string; status: string; error?: string }[] = [];
-
-    for (const restaurant of restaurants) {
-      try {
-        // Skip if report already exists
+    // Filter in parallel: check sales existence + no already-SENT report
+    const eligibility = await Promise.all(
+      restaurants.map(async (r) => {
+        const validationErrors = await validateReportData(r.id, weekStart, weekEnd);
+        if (validationErrors.length > 0) {
+          return { restaurant: r, skip: true, reason: "no sales data" };
+        }
         const existing = await prisma.weeklyReport.findUnique({
           where: {
-            restaurantId_weekStart: {
-              restaurantId: restaurant.id,
-              weekStart: new Date(weekStartStr),
-            },
+            restaurantId_weekStart: { restaurantId: r.id, weekStart: new Date(weekStart) },
           },
+          select: { status: true },
         });
-
-        if (existing) {
-          results.push({ restaurant: restaurant.name, status: "skipped", error: "Report already exists" });
-          continue;
+        if (existing?.status === "SENT" || existing?.status === "GENERATED") {
+          return { restaurant: r, skip: true, reason: `already ${existing.status}` };
         }
+        return { restaurant: r, skip: false, reason: null };
+      })
+    );
 
-        // Check if there's sales data
-        const salesCount = await prisma.salesLine.count({
-          where: {
-            salesBatch: { restaurantId: restaurant.id },
-            date: { gte: new Date(weekStartStr), lte: new Date(weekEndStr) },
-          },
-        });
+    const eligible = eligibility.filter((e) => !e.skip).map((e) => e.restaurant);
+    const skipped = eligibility
+      .filter((e) => e.skip)
+      .map((e) => ({ restaurant: e.restaurant.name, status: "skipped", reason: e.reason }));
 
-        if (salesCount === 0) {
-          results.push({ restaurant: restaurant.name, status: "skipped", error: "No sales data" });
-          continue;
-        }
+    log.info("eligibility checked", {
+      total: restaurants.length,
+      eligible: eligible.length,
+      skipped: skipped.length,
+    });
 
-        // Generate report
-        const engineInput = await fetchReportData(restaurant.id, weekStartStr, weekEndStr);
-        const metricsJson = calculateWeeklyMetrics(engineInput);
-
-        // Persist as DRAFT
-        const report = await prisma.weeklyReport.create({
-          data: {
-            restaurantId: restaurant.id,
-            weekStart: new Date(weekStartStr),
-            weekEnd: new Date(weekEndStr),
-            metricsJson: metricsJson as object,
-            dataConfidence: metricsJson.dci,
-            savingsEstimated: metricsJson.potentialSavingsAud,
-            status: "DRAFT",
-          },
-        });
-
-        // Generate narratives
-        try {
-          const [narrativeOwner, narrativeChef] = await Promise.all([
-            generateNarrative(metricsJson, "owner"),
-            generateNarrative(metricsJson, "chef"),
-          ]);
-
-          await prisma.weeklyReport.update({
-            where: { id: report.id },
-            data: { narrativeOwner, narrativeChef, status: "GENERATED" },
-          });
-
-          // Send emails if configured — only mark SENT if at least one succeeds
-          let emailSent = false;
-          if (restaurant.ownerEmail) {
-            try {
-              await sendOwnerReport(metricsJson, narrativeOwner, restaurant.ownerEmail, report.id);
-              emailSent = true;
-            } catch (emailErr) {
-              console.error(`[cron] Owner email failed for ${restaurant.name}:`, emailErr);
-            }
-          }
-          if (restaurant.chefEmail) {
-            try {
-              await sendChefReport(metricsJson, narrativeChef, restaurant.chefEmail, report.id);
-              emailSent = true;
-            } catch (emailErr) {
-              console.error(`[cron] Chef email failed for ${restaurant.name}:`, emailErr);
-            }
-          }
-
-          if (emailSent) {
-            await prisma.weeklyReport.update({ where: { id: report.id }, data: { status: "SENT" } });
-          }
-
-          results.push({ restaurant: restaurant.name, status: emailSent ? "SENT" : "GENERATED" });
-        } catch (llmError) {
-          await prisma.weeklyReport.update({
-            where: { id: report.id },
-            data: { status: "FAILED" },
-          });
-          results.push({ restaurant: restaurant.name, status: "FAILED", error: "Narrative generation failed" });
-        }
-      } catch (err) {
-        const msg = err instanceof EngineGuardrailError ? err.message : "Engine error";
-        results.push({ restaurant: restaurant.name, status: "error", error: msg });
-      }
+    if (eligible.length === 0) {
+      log.done({ weekStart, weekEnd, eligible: 0, skipped: skipped.length });
+      return NextResponse.json({ weekStart, weekEnd, results: skipped });
     }
 
-    log.done({ weekStart: weekStartStr, weekEnd: weekEndStr, restaurants: results.length });
-    return NextResponse.json({ weekStart: weekStartStr, weekEnd: weekEndStr, results });
+    // ── Run pipeline for all eligible restaurants IN PARALLEL ──
+    const pipelineJobs = await Promise.allSettled(
+      eligible.map(async (restaurant) => {
+        const brandId = await resolveBrandId(restaurant.id);
+        const result = await runReportPipeline({
+          restaurantId: restaurant.id,
+          brandId,
+          weekStart,
+          weekEnd,
+          sendEmail: true,
+          triggeredBy: "cron",
+          requestId: request.headers.get("x-request-id"),
+        });
+        return { restaurant: restaurant.name, status: result.status };
+      })
+    );
+
+    const results = [
+      ...skipped,
+      ...pipelineJobs.map((job, i) => {
+        const name = eligible[i].name;
+        if (job.status === "fulfilled") {
+          return job.value;
+        }
+        const err = job.reason as Error;
+        if (err instanceof ConcurrentRunError) {
+          return { restaurant: name, status: "skipped", reason: "concurrent run in progress" };
+        }
+        if (err instanceof ReportAlreadySentError) {
+          return { restaurant: name, status: "skipped", reason: "already sent" };
+        }
+        if (err instanceof EngineGuardrailError) {
+          return { restaurant: name, status: "error", reason: err.message };
+        }
+        return { restaurant: name, status: "error", reason: err?.message ?? "unknown error" };
+      }),
+    ];
+
+    log.done({ weekStart, weekEnd, total: results.length });
+    return NextResponse.json({ weekStart, weekEnd, results });
   } catch (error) {
-    log.error("failed", error);
+    log.error("cron failed", error);
     return NextResponse.json({ error: "Cron job failed" }, { status: 500 });
   }
 }

@@ -166,6 +166,25 @@ interface PurchaseBatchDetail {
   }>;
 }
 
+interface PurchaseUploadValidation {
+  ok: boolean;
+  supplier?: string;
+  supplierExists?: boolean;
+  invoiceDate?: string;
+  invoiceRef?: string | null;
+  totalItems?: number;
+  matchedLines?: number;
+  unmatchedItems?: Array<{ name: string; reason: string }>;
+  matchSummary?: {
+    high: number;
+    medium: number;
+    ambiguous: number;
+    unmatched: number;
+  };
+  duplicateBatch?: { id: string; importedAt: string } | null;
+  error?: string;
+}
+
 const UNITS = ["KG", "G", "L", "ML", "EACH"];
 
 type PurchaseBatchSortKey =
@@ -408,6 +427,7 @@ function PurchasesPageContent() {
 
   // Invoice JSON upload state
   const [invoiceFile, setInvoiceFile] = useState<File | null>(null);
+  const [validatingUpload, setValidatingUpload] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [uploadResult, setUploadResult] = useState<{
     ok: boolean;
@@ -421,6 +441,8 @@ function PurchasesPageContent() {
     message?: string;
     existingBatchId?: string;
   } | null>(null);
+  const [uploadValidation, setUploadValidation] =
+    useState<PurchaseUploadValidation | null>(null);
   const [replacing, setReplacing] = useState(false);
   const { sort, toggleSort } = useTableSort<PurchaseBatchSortKey>({
     key: "invoiceDate",
@@ -594,6 +616,7 @@ function PurchasesPageContent() {
         });
       } else if (res.ok || res.status === 201) {
         setUploadResult({ ok: true, ...data });
+        setUploadValidation(null);
         setInvoiceFile(null);
         void refresh();
       } else {
@@ -604,6 +627,35 @@ function PurchasesPageContent() {
     }
 
     setUploading(false);
+  }
+
+  async function handleInvoiceValidate() {
+    if (!invoiceFile) return;
+    setValidatingUpload(true);
+    setUploadValidation(null);
+
+    const formData = new FormData();
+    formData.append("file", invoiceFile);
+
+    try {
+      const res = await fetch("/api/purchases/upload/validate", {
+        method: "POST",
+        body: formData,
+      });
+      const data = await res
+        .json()
+        .catch(() => ({ error: `Server error (${res.status})` }));
+
+      if (res.ok) {
+        setUploadValidation({ ok: true, ...data });
+      } else {
+        setUploadValidation({ ok: false, ...data });
+      }
+    } catch {
+      setUploadValidation({ ok: false, error: "Network error" });
+    } finally {
+      setValidatingUpload(false);
+    }
   }
 
   async function handleReplace() {
@@ -1133,6 +1185,7 @@ function PurchasesPageContent() {
                 if (file) {
                   setInvoiceFile(file);
                   setUploadResult(null);
+                  setUploadValidation(null);
                 }
               }}
               accept=".json"
@@ -1182,29 +1235,82 @@ function PurchasesPageContent() {
                   )}
                 </Button>
               ) : (
-                <Button
-                  onClick={handleInvoiceUpload}
-                  disabled={!invoiceFile || uploading}
-                  className="w-full"
-                >
-                  {uploading ? (
-                    <>
-                      <Loader2
-                        data-icon="inline-start"
-                        className="animate-spin"
-                      />
-                      Importing invoice
-                    </>
-                  ) : (
-                    <>
-                      <UploadCloud data-icon="inline-start" />
-                      Import invoice
-                    </>
-                  )}
-                </Button>
+                <div className="flex w-full flex-col gap-2">
+                  <Button
+                    variant="outline"
+                    onClick={handleInvoiceValidate}
+                    disabled={!invoiceFile || uploading || validatingUpload}
+                    className="w-full"
+                  >
+                    {validatingUpload ? (
+                      <>
+                        <Loader2
+                          data-icon="inline-start"
+                          className="animate-spin"
+                        />
+                        Validating invoice
+                      </>
+                    ) : (
+                      "Validate invoice"
+                    )}
+                  </Button>
+                  <Button
+                    onClick={handleInvoiceUpload}
+                    disabled={!invoiceFile || uploading || validatingUpload}
+                    className="w-full"
+                  >
+                    {uploading ? (
+                      <>
+                        <Loader2
+                          data-icon="inline-start"
+                          className="animate-spin"
+                        />
+                        Importing invoice
+                      </>
+                    ) : (
+                      <>
+                        <UploadCloud data-icon="inline-start" />
+                        Import invoice
+                      </>
+                    )}
+                  </Button>
+                </div>
               )
             }
           />
+
+          {uploadValidation?.ok && !uploadResult?.ok ? (
+            <Alert className="rounded-[1.35rem] border-border/60 bg-background/45 shadow-none">
+              <CheckCircle2 className="size-4 text-(--tone-success-foreground)" />
+              <AlertTitle>Validation ready</AlertTitle>
+              <AlertDescription className="text-sm leading-6">
+                {uploadValidation.supplier ?? "Supplier detected"} ·{" "}
+                {uploadValidation.matchedLines ?? 0} matched line
+                {uploadValidation.matchedLines === 1 ? "" : "s"}
+                {" · "}
+                {uploadValidation.unmatchedItems?.length ?? 0} skipped
+                {uploadValidation.invoiceDate
+                  ? ` · ${formatPurchaseDate(uploadValidation.invoiceDate)}`
+                  : ""}
+                {uploadValidation.duplicateBatch
+                  ? ` · duplicate of ${uploadValidation.duplicateBatch.importedAt.slice(0, 10)}`
+                  : ""}
+              </AlertDescription>
+            </Alert>
+          ) : null}
+
+          {uploadValidation && !uploadValidation.ok ? (
+            <Alert
+              variant="destructive"
+              className="rounded-[1.35rem] border-destructive/35 bg-destructive/6 shadow-none"
+            >
+              <AlertCircle className="size-4" />
+              <AlertTitle>Validation failed</AlertTitle>
+              <AlertDescription className="text-sm leading-6">
+                {uploadValidation.error ?? "The server rejected the invoice."}
+              </AlertDescription>
+            </Alert>
+          ) : null}
 
           {uploadResult && !uploadResult.ok ? (
             <Alert

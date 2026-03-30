@@ -5,6 +5,7 @@ import { toast } from "sonner";
 import {
   BarChart3,
   ChefHat,
+  Download,
   ExternalLink,
   Loader2,
   Sparkles,
@@ -23,6 +24,7 @@ import {
   type ReadinessCheck,
 } from "@/components/admin/readiness-card";
 import { AdminRailNote } from "@/components/admin/rail-note";
+import { EngineHealthCard } from "@/components/admin/engine-health-card";
 import { AdminSavedViews } from "@/components/admin/saved-views";
 import { AdminSummaryCard } from "@/components/admin/summary-card";
 import { AdminTableCellStack } from "@/components/admin/table-cell-stack";
@@ -428,10 +430,18 @@ export default function ReportsPage() {
         title="Reports"
         description="Run the full kitchen finance pipeline. Metrics, confidence scoring, narratives and email delivery, one controlled flow per week."
         action={
-          <Button onClick={openGenerateForm}>
-            <Zap data-icon="inline-start" />
-            Generate Report
-          </Button>
+          <div className="flex flex-wrap items-center gap-3">
+            <Button variant="outline" asChild>
+              <Link href="/api/admin/export?type=reports">
+                <Download data-icon="inline-start" />
+                Export CSV
+              </Link>
+            </Button>
+            <Button onClick={openGenerateForm}>
+              <Zap data-icon="inline-start" />
+              Generate Report
+            </Button>
+          </div>
         }
         metrics={[
           {
@@ -805,6 +815,8 @@ export default function ReportsPage() {
                 : "A clean weekly run gives you one reliable operating narrative across revenue, food cost and recoverable savings."
             }
           />
+
+          <EngineHealthCard />
         </div>
       </div>
 

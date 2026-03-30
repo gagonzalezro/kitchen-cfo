@@ -4,15 +4,16 @@
 
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
+import { requirePermission } from "@/lib/route-guards";
 import { requireTenantRestaurantId, handleTenantError } from "@/lib/tenant";
 import { CreateIngredientSchema } from "@/domain/schemas/ingredients";
 
 export async function GET() {
   try {
-    const { restaurantId } = await requireTenantRestaurantId();
+    const { brandId } = await requireTenantRestaurantId();
 
     const ingredients = await prisma.ingredient.findMany({
-      where: { restaurantId },
+      where: { restaurantId: brandId },
       select: {
         id: true,
         name: true,
@@ -73,7 +74,7 @@ export async function GET() {
 
 export async function POST(request: NextRequest) {
   try {
-    const { restaurantId } = await requireTenantRestaurantId();
+    const { brandId } = await requirePermission("ingredients:write");
 
     const body = await request.json();
     const parsed = CreateIngredientSchema.safeParse(body);
@@ -90,7 +91,7 @@ export async function POST(request: NextRequest) {
 
     const ingredient = await prisma.ingredient.create({
       data: {
-        restaurantId,
+        restaurantId: brandId,
         name,
         baseUnit,
         defaultYieldPct,

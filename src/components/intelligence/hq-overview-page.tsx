@@ -1,0 +1,225 @@
+"use client";
+
+import { useCallback, useEffect, useState } from "react";
+import { Download, Loader2 } from "lucide-react";
+import { toast } from "sonner";
+import { useSession } from "@/lib/auth-client";
+import { AdminPageHeader } from "@/components/admin/page-header";
+import { TableToolbar } from "@/components/admin/table-toolbar";
+import { Button } from "@/components/ui/button";
+import {
+  Card,
+  CardContent,
+} from "@/components/ui/card";
+import {
+  Empty,
+  EmptyHeader,
+  EmptyTitle,
+  EmptyDescription,
+} from "@/components/ui/empty";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import type { HqOverviewResult } from "@/services/intelligence/types";
+
+type WeeksOption = "8" | "12" | "26";
+
+function exportCsv(type: string) {
+  window.location.href = `/api/admin/export?type=${type}`;
+}
+
+export function HqOverviewPage() {
+  const session = useSession();
+  const [weeks, setWeeks] = useState<WeeksOption>("8");
+  const [loading, setLoading] = useState(true);
+  const [data, setData] = useState<HqOverviewResult | null>(null);
+
+  const loadData = useCallback(async (targetWeeks: WeeksOption = weeks) => {
+    setLoading(true);
+    try {
+      const response = await fetch(`/api/admin/hq?weeks=${targetWeeks}`, {
+        cache: "no-store",
+      });
+      if (!response.ok) {
+        throw new Error("Failed to load HQ overview");
+      }
+      setData(await response.json());
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Failed to load HQ overview");
+    } finally {
+      setLoading(false);
+    }
+  }, [weeks]);
+
+  useEffect(() => {
+    if (session.isPending || !session.data) return;
+    void loadData();
+  }, [loadData, session.isPending, session.data]);
+
+  return (
+    <div className="flex flex-col gap-8">
+      <AdminPageHeader
+        eyebrow="Corporate Lens"
+        title="HQ Overview"
+        description="Compare branches, spot repeated ingredient pressure across locations and keep ProfitLens useful for chains without turning it into ERP."
+        action={
+          <div className="flex flex-wrap gap-2">
+            <Button variant="outline" onClick={() => exportCsv("hq-locations")}>
+              <Download data-icon="inline-start" />
+              Locations CSV
+            </Button>
+            <Button variant="outline" onClick={() => exportCsv("hq-ingredients")}>
+              <Download data-icon="inline-start" />
+              Ingredients CSV
+            </Button>
+          </div>
+        }
+        metrics={[
+          {
+            label: "Locations",
+            value: data?.summary.locations ?? 0,
+            description: "accessible locations in this brand",
+          },
+          {
+            label: "Reporting",
+            value: data?.summary.reportingLocations ?? 0,
+            description: "locations with recent generated reports",
+          },
+          {
+            label: "Network Sales",
+            value: data ? `$${data.summary.totalSalesAud.toFixed(0)}` : "$0",
+            description: `${data?.weeks ?? 0}-week reporting window`,
+          },
+          {
+            label: "Potential Savings",
+            value: data ? `$${data.summary.totalPotentialSavingsAud.toFixed(0)}` : "$0",
+            description: "recoverable margin across reporting locations",
+          },
+        ]}
+      />
+
+      <Card className="gap-0 rounded-xl border-border/45 bg-card/40 py-0 shadow-none backdrop-blur-sm">
+        <CardContent className="px-0 py-0">
+          <TableToolbar
+            title="Network comparison"
+            count={data?.locations.length ?? 0}
+            filters={
+              <Select
+                value={weeks}
+                onValueChange={(value) => {
+                  const nextValue = value as WeeksOption;
+                  setWeeks(nextValue);
+                  void loadData(nextValue);
+                }}
+              >
+                <SelectTrigger size="sm" className="min-w-28">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="8">8 weeks</SelectItem>
+                  <SelectItem value="12">12 weeks</SelectItem>
+                  <SelectItem value="26">26 weeks</SelectItem>
+                </SelectContent>
+              </Select>
+            }
+            actions={
+              <Button variant="outline" size="sm" onClick={() => void loadData()}>
+                {loading ? <Loader2 data-icon="inline-start" className="animate-spin" /> : null}
+                Refresh
+              </Button>
+            }
+          />
+
+          {loading ? (
+            <div className="flex items-center justify-center px-6 py-12">
+              <Loader2 className="size-5 animate-spin text-muted-foreground" />
+            </div>
+          ) : !data || data.summary.locations <= 1 ? (
+            <Empty className="px-6 pb-8">
+              <EmptyHeader>
+                <EmptyTitle>HQ needs more than one location</EmptyTitle>
+                <EmptyDescription>
+                  Add or switch to a brand with branches to unlock cross-location comparison.
+                </EmptyDescription>
+              </EmptyHeader>
+            </Empty>
+          ) : (
+            <div className="flex flex-col gap-8 px-6 pb-6">
+              <div className="overflow-x-auto rounded-xl border border-border/45">
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>Location</TableHead>
+                      <TableHead>Latest Week</TableHead>
+                      <TableHead className="text-right">Sales</TableHead>
+                      <TableHead className="text-right">FC%</TableHead>
+                      <TableHead className="text-right">Variance</TableHead>
+                      <TableHead className="text-right">Savings</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {data.locations.map((row) => (
+                      <TableRow key={row.restaurantId}>
+                        <TableCell>
+                          <div className="flex flex-col gap-1">
+                            <span className="font-medium">{row.name}</span>
+                            <span className="text-xs text-muted-foreground">{row.status}</span>
+                          </div>
+                        </TableCell>
+                        <TableCell>{row.latestWeekStart ?? "—"}</TableCell>
+                        <TableCell className="text-right tabular-nums">${row.salesTotal.toFixed(0)}</TableCell>
+                        <TableCell className="text-right tabular-nums">
+                          {row.foodCostRealPct != null ? `${row.foodCostRealPct.toFixed(1)}%` : "—"}
+                        </TableCell>
+                        <TableCell className="text-right tabular-nums">${row.varianceAud.toFixed(0)}</TableCell>
+                        <TableCell className="text-right tabular-nums">${row.potentialSavingsAud.toFixed(0)}</TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </div>
+
+              <div className="overflow-x-auto rounded-xl border border-border/45">
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>Repeated Ingredient</TableHead>
+                      <TableHead>Dominant Signal</TableHead>
+                      <TableHead className="text-right">Branches</TableHead>
+                      <TableHead className="text-right">Leakage</TableHead>
+                      <TableHead>Last Seen</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {data.recurringIngredients.length > 0 ? (
+                      data.recurringIngredients.map((row) => (
+                        <TableRow key={row.ingredientId}>
+                          <TableCell className="font-medium">{row.ingredientName}</TableCell>
+                          <TableCell>{row.dominantSignal ?? "—"}</TableCell>
+                          <TableCell className="text-right tabular-nums">{row.branchCount}</TableCell>
+                          <TableCell className="text-right tabular-nums">${row.totalLeakageAud.toFixed(0)}</TableCell>
+                          <TableCell>{row.lastSeenWeek ?? "—"}</TableCell>
+                        </TableRow>
+                      ))
+                    ) : (
+                      <TableRow>
+                        <TableCell colSpan={5} className="py-8 text-center text-muted-foreground">
+                          No cross-branch recurring ingredient issues detected in the selected window.
+                        </TableCell>
+                      </TableRow>
+                    )}
+                  </TableBody>
+                </Table>
+              </div>
+            </div>
+          )}
+        </CardContent>
+      </Card>
+    </div>
+  );
+}

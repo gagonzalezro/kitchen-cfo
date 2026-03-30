@@ -1,9 +1,10 @@
 "use client";
 
-// /admin/settings — Restaurant settings (concept, emails, FC% target)
+// /admin/settings — Restaurant settings (concept, emails, FC% target, feature flags)
 
 import { useCallback, useEffect, useState } from "react";
-import { History, Save, Loader2 } from "lucide-react";
+import { Download, History, Save, Loader2, Sliders } from "lucide-react";
+import Link from "next/link";
 import { toast } from "sonner";
 import { useSession } from "@/lib/auth-client";
 import { AdminPageHeader } from "@/components/admin/page-header";
@@ -14,6 +15,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Switch } from "@/components/ui/switch";
 
 type CalibrationEntry = {
   id: string;
@@ -22,6 +24,15 @@ type CalibrationEntry = {
   newValue: string;
   reason: string;
   changedAt: string;
+};
+
+type FlagEntry = {
+  id: string;
+  description: string;
+  category: string;
+  defaultOn: boolean;
+  enabled: boolean;
+  hasOverride: boolean;
 };
 
 type RestaurantData = {
@@ -35,10 +46,11 @@ type RestaurantData = {
 
 export default function SettingsPage() {
   const session = useSession();
-  const [data, setData] = useState<RestaurantData | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [calibrations, setCalibrations] = useState<CalibrationEntry[]>([]);
+  const [flags, setFlags] = useState<FlagEntry[]>([]);
+  const [flagSaving, setFlagSaving] = useState<string | null>(null);
 
   // Form state
   const [name, setName] = useState("");
@@ -60,16 +72,17 @@ export default function SettingsPage() {
     Promise.all([
       fetch("/api/restaurant").then((r) => r.json()),
       fetch("/api/calibrations").then((r) => r.json()).catch(() => []),
+      fetch("/api/admin/feature-flags").then((r) => r.json()).catch(() => []),
     ])
-      .then(([d, cals]: [RestaurantData, CalibrationEntry[]]) => {
+      .then(([d, cals, fl]: [RestaurantData, CalibrationEntry[], FlagEntry[]]) => {
         if (cancelled) return;
-        setData(d);
         setName(d.name);
         setConcept(d.concept ?? "");
         setOwnerEmail(d.ownerEmail ?? "");
         setChefEmail(d.chefEmail ?? "");
         setTargetPct(String(d.foodCostTargetPct));
         if (Array.isArray(cals)) setCalibrations(cals);
+        if (Array.isArray(fl)) setFlags(fl);
       })
       .catch(() => { if (!cancelled) toast.error("Failed to load settings"); })
       .finally(() => { if (!cancelled) setLoading(false); });
@@ -97,27 +110,65 @@ export default function SettingsPage() {
         return;
       }
 
-      const updated = await res.json();
-      setData(updated);
+      await res.json();
       toast.success("Settings saved");
-
-      // Log calibration if target changed — use server response to avoid stale closure
-      if (data && parseFloat(targetPct) !== updated.foodCostTargetPct) {
-        fetch("/api/calibrations", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            field: "foodCostTargetPct",
-            oldValue: String(data.foodCostTargetPct),
-            newValue: String(updated.foodCostTargetPct),
-            reason: "Updated via settings page",
-          }),
-        }).then(() => loadCalibrations()).catch(() => {});
-      }
+      // Server-side records calibration history automatically — refresh log
+      loadCalibrations();
     } catch {
       toast.error("Network error");
     } finally {
       setSaving(false);
+    }
+  }
+
+  async function toggleFlag(flagId: string, enabled: boolean) {
+    setFlagSaving(flagId);
+    try {
+      const res = await fetch("/api/admin/feature-flags", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ flagId, enabled }),
+      });
+      if (res.ok) {
+        setFlags((prev) =>
+          prev.map((f) => (f.id === flagId ? { ...f, enabled, hasOverride: true } : f))
+        );
+        toast.success("Flag updated");
+      } else {
+        toast.error("Failed to update flag");
+      }
+    } catch {
+      toast.error("Network error");
+    } finally {
+      setFlagSaving(null);
+    }
+  }
+
+  async function resetFlag(flagId: string) {
+    setFlagSaving(flagId);
+    try {
+      const res = await fetch("/api/admin/feature-flags", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ flagId, enabled: null }),
+      });
+      if (res.ok) {
+        const def = flags.find((f) => f.id === flagId);
+        setFlags((prev) =>
+          prev.map((f) =>
+            f.id === flagId
+              ? { ...f, enabled: def?.defaultOn ?? true, hasOverride: false }
+              : f
+          )
+        );
+        toast.success("Flag reset to default");
+      } else {
+        toast.error("Failed to reset flag");
+      }
+    } catch {
+      toast.error("Network error");
+    } finally {
+      setFlagSaving(null);
     }
   }
 
@@ -128,6 +179,14 @@ export default function SettingsPage() {
           eyebrow="Configuration"
           title="Settings"
           description="Restaurant profile, food cost target and email delivery configuration."
+          action={
+            <Button variant="outline" asChild>
+              <Link href="/api/admin/export?type=calibrations">
+                <Download data-icon="inline-start" />
+                Export CSV
+              </Link>
+            </Button>
+          }
         />
         <Card className="rounded-xl border border-border/70 bg-secondary/50 shadow-none">
           <CardContent className="flex flex-col gap-4 px-6 py-6">
@@ -146,6 +205,14 @@ export default function SettingsPage() {
         eyebrow="Configuration"
         title="Settings"
         description="Restaurant profile, food cost target and email delivery configuration."
+        action={
+          <Button variant="outline" asChild>
+            <Link href="/api/admin/export?type=calibrations">
+              <Download data-icon="inline-start" />
+              Export CSV
+            </Link>
+          </Button>
+        }
       />
 
       <Card className="rounded-xl border border-border/70 bg-secondary/50 shadow-none">
@@ -221,6 +288,57 @@ export default function SettingsPage() {
           </div>
         </CardContent>
       </Card>
+
+      {/* Feature Flags */}
+      {flags.length > 0 && (
+        <Card className="rounded-xl border border-border/70 bg-secondary/50 shadow-none">
+          <CardContent className="flex flex-col gap-4 px-6 py-5">
+            <div className="flex items-center gap-2">
+              <Sliders className="size-4 text-muted-foreground" />
+              <h2 className="text-sm font-semibold">Feature Flags</h2>
+              <Badge variant="secondary" className="text-xs">{flags.length}</Badge>
+            </div>
+
+            {(["detector", "narrative", "engine"] as const).map((cat) => {
+              const group = flags.filter((f) => f.category === cat);
+              if (group.length === 0) return null;
+              return (
+                <div key={cat} className="flex flex-col gap-2">
+                  <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">{cat}</p>
+                  {group.map((flag) => (
+                    <div
+                      key={flag.id}
+                      className="flex items-center justify-between gap-3 rounded-lg border border-border/40 bg-background/50 px-3 py-2.5"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-xs font-medium">{flag.description}</p>
+                        <p className="font-mono text-[10px] text-muted-foreground/70">{flag.id}</p>
+                      </div>
+                      <div className="flex shrink-0 items-center gap-2">
+                        {flag.hasOverride && (
+                          <button
+                            className="text-[10px] text-muted-foreground/60 hover:text-muted-foreground underline"
+                            onClick={() => resetFlag(flag.id)}
+                            disabled={flagSaving === flag.id}
+                          >
+                            reset
+                          </button>
+                        )}
+                        <Switch
+                          checked={flag.enabled}
+                          onCheckedChange={(checked) => toggleFlag(flag.id, checked)}
+                          disabled={flagSaving === flag.id}
+                          aria-label={`Toggle ${flag.id}`}
+                        />
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              );
+            })}
+          </CardContent>
+        </Card>
+      )}
 
       {/* Calibration History */}
       <Card className="rounded-xl border border-border/70 bg-secondary/50 shadow-none">

@@ -3,24 +3,20 @@
 // Returns activeRestaurantId so the switcher knows which one is currently active.
 
 import { cookies } from "next/headers";
-import { NextResponse } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
-import { auth } from "@/lib/auth";
-import { ACTIVE_RESTAURANT_COOKIE } from "@/lib/tenant";
+import { getAuthUserId, ACTIVE_RESTAURANT_COOKIE } from "@/lib/tenant";
 import { createRouteLogger } from "@/lib/logger";
 
-export async function GET() {
-  const log = createRouteLogger("/api/user/restaurants");
+export async function GET(request: NextRequest) {
+  const log = createRouteLogger("/api/user/restaurants", request);
   log.info("start");
 
   try {
-    const session = (await auth.getSession()).data;
-    if (!session?.user?.id) {
-      return NextResponse.json({ error: "Not authenticated" }, { status: 401 });
-    }
+    const userId = await getAuthUserId();
 
     const userRestaurants = await prisma.userRestaurant.findMany({
-      where: { userId: session.user.id },
+      where: { userId },
       include: {
         restaurant: {
           select: {

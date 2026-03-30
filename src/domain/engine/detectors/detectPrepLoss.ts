@@ -14,9 +14,9 @@ export interface PrepLossInput {
     yieldPct: number;
     currentPriceAP: number;
   }[];
-  /** Total purchased qty per ingredient this week */
+  /** Total purchased qty per ingredient this week (AP units) */
   purchasedByIngredient: Map<string, Decimal>;
-  /** Expected consumption from recipes × sales (AP qty) */
+  /** Expected AP consumption from recipes × sales — already converted from EP via yield. */
   expectedConsumption: Map<string, Decimal>;
   /** Threshold: flag if unexplained loss > this fraction of purchased. Default 0.05 (5%). */
   thresholdPct?: number;
@@ -25,8 +25,8 @@ export interface PrepLossInput {
 /**
  * Detects unexplained prep loss per ingredient.
  * Compares AP quantities: how much was purchased vs how much AP the recipes needed.
- * theoreticalAP = consumed / (yieldPct / 100)  — AP needed to produce the EP the recipes demand
- * unexplainedQty = purchased - theoreticalAP
+ * expectedConsumption is already in AP units (engine computed: EP / (yieldPct/100)).
+ * unexplainedQty = purchasedAP - theoreticalAP
  * If unexplained < 0: the kitchen used more AP than purchased (impossible → data gap, skip).
  * If unexplained > threshold: more was purchased than recipes needed → waste or prep loss.
  */
@@ -41,8 +41,8 @@ export function detectPrepLoss(input: PrepLossInput): PrepLossSignal[] {
     const consumed = input.expectedConsumption.get(ing.id);
     if (!consumed || consumed.isZero()) continue;
 
-    // Convert consumed (EP recipe qty) to AP: how much AP was needed to get that EP
-    const theoreticalAP = consumed.div(ing.yieldPct).mul(100);
+    // consumed is already in AP units — use directly as the theoretical AP need
+    const theoreticalAP = consumed;
     // Unexplained = purchased AP minus what recipes needed in AP
     const unexplained = purchased.minus(theoreticalAP);
 

@@ -3,9 +3,11 @@
 
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
-import { requireTenantRestaurantId, handleTenantError } from "@/lib/tenant";
+import { handleTenantError } from "@/lib/tenant";
+import { requirePermission } from "@/lib/route-guards";
 import { z } from "zod";
 import { createRouteLogger } from "@/lib/logger";
+import { recordCalibrations } from "@/domain/config/calibration-service";
 
 const UpdateSchema = z.object({
   name: z.string().min(1).max(100).optional(),
@@ -15,11 +17,11 @@ const UpdateSchema = z.object({
   foodCostTargetPct: z.number().min(1).max(99).optional(),
 });
 
-export async function GET() {
-  const log = createRouteLogger("/api/restaurant");
+export async function GET(request: NextRequest) {
+  const log = createRouteLogger("/api/restaurant", request);
   log.info("start");
   try {
-    const { restaurantId } = await requireTenantRestaurantId();
+    const { restaurantId } = await requirePermission("settings:write");
     const restaurant = await prisma.restaurant.findUniqueOrThrow({
       where: { id: restaurantId },
       select: {
@@ -48,7 +50,7 @@ export async function PUT(request: NextRequest) {
   const log = createRouteLogger("/api/restaurant", request);
   log.info("start");
   try {
-    const { restaurantId } = await requireTenantRestaurantId();
+    const { restaurantId } = await requirePermission("settings:write");
     const body = await request.json();
     const parsed = UpdateSchema.safeParse(body);
 
@@ -58,6 +60,12 @@ export async function PUT(request: NextRequest) {
         { status: 400 }
       );
     }
+
+    // Fetch current values for calibration diff
+    const current = await prisma.restaurant.findUniqueOrThrow({
+      where: { id: restaurantId },
+      select: { foodCostTargetPct: true },
+    });
 
     const updated = await prisma.restaurant.update({
       where: { id: restaurantId },
@@ -71,6 +79,18 @@ export async function PUT(request: NextRequest) {
         foodCostTargetPct: true,
       },
     });
+
+    // Record calibration if food cost target changed
+    if (parsed.data.foodCostTargetPct !== undefined) {
+      await recordCalibrations(restaurantId, [
+        {
+          field: "foodCostTargetPct",
+          oldValue: Number(current.foodCostTargetPct),
+          newValue: Number(updated.foodCostTargetPct),
+          reason: "Updated via settings page",
+        },
+      ]);
+    }
 
     log.done();
     return NextResponse.json({
