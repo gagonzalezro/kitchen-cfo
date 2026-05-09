@@ -73,8 +73,7 @@ export async function POST(request: NextRequest) {
 
     log.done({ reportId: result.reportId, status: result.status, dci: result.dci });
 
-    const httpStatus = result.status === "FAILED" ? 207 : 201;
-    return NextResponse.json(result, { status: httpStatus });
+    return NextResponse.json(result, { status: 201 });
   } catch (error) {
     if (error instanceof ConcurrentRunError) {
       return NextResponse.json({ error: error.message }, { status: 429 });

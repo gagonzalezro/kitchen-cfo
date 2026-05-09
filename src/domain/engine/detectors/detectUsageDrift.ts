@@ -5,6 +5,7 @@
 // Pure, no I/O.
 
 import { Decimal } from "decimal.js";
+import { RULES } from "@/domain/config/rules";
 import type { UsageVarianceDetail } from "@/domain/types";
 
 export interface UsageDriftInput {
@@ -26,7 +27,12 @@ export function detectUsageDrift(input: UsageDriftInput): UsageVarianceDetail[] 
   const results: UsageVarianceDetail[] = [];
 
   for (const [ingId, expectedQty] of input.expectedConsumption) {
-    if (expectedQty.isZero()) continue;
+    if (
+      expectedQty.isZero() ||
+      expectedQty.abs().lessThan(RULES.USAGE_DRIFT_MIN_EXPECTED_QTY)
+    ) {
+      continue;
+    }
 
     const actual = input.actualPurchases.get(ingId);
     if (!actual || actual.qty.isZero()) continue;

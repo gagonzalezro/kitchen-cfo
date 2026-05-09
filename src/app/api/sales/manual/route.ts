@@ -6,7 +6,8 @@
 import { createHash } from "crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
-import { requireTenantRestaurantId, handleTenantError } from "@/lib/tenant";
+import { handleTenantError } from "@/lib/tenant";
+import { requirePermission } from "@/lib/route-guards";
 import { ManualSalesSchema } from "@/validators/manualSales";
 
 /** Sentinel posCode — must be excluded from recipe mapping, menu mix, unmapped warnings. */
@@ -14,7 +15,7 @@ export const DAILY_TOTAL_POS_CODE = "DAILY_TOTAL";
 
 export async function POST(request: NextRequest) {
   try {
-    const { restaurantId } = await requireTenantRestaurantId();
+    const { restaurantId } = await requirePermission("sales:write");
 
     const body = await request.json();
     const parsed = ManualSalesSchema.safeParse(body);

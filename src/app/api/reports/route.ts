@@ -5,6 +5,7 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { requireTenantRestaurantId, handleTenantError } from "@/lib/tenant";
 import type { WeeklyMetricsJSON } from "@/domain/types";
+import { normalizeWeeklyMetrics } from "@/domain/weekly-metrics";
 
 export async function GET() {
   try {
@@ -17,6 +18,7 @@ export async function GET() {
         weekStart: true,
         weekEnd: true,
         status: true,
+        narrativeStatus: true,
         dataConfidence: true,
         savingsEstimated: true,
         generatedAt: true,
@@ -46,7 +48,7 @@ export async function GET() {
       reports.map((report) => {
         // metricsJson is null for reports that failed before the engine ran
         const metrics = report.metricsJson
-          ? (report.metricsJson as unknown as WeeklyMetricsJSON)
+          ? (normalizeWeeklyMetrics(report.metricsJson) as WeeklyMetricsJSON)
           : null;
         const feedback = feedbackStatsByReportId.get(report.id);
 
@@ -55,6 +57,7 @@ export async function GET() {
           weekStart: report.weekStart,
           weekEnd: report.weekEnd,
           status: report.status,
+          narrativeStatus: report.narrativeStatus,
           dataConfidence: report.dataConfidence,
           savingsEstimated: report.savingsEstimated,
           generatedAt: report.generatedAt,

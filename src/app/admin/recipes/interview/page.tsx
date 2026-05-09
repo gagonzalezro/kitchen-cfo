@@ -13,19 +13,29 @@ import {
   CheckCircle2,
   Loader2,
   Plus,
+  Sparkles,
   Trash2,
 } from "lucide-react";
 import Link from "next/link";
 import { toast } from "sonner";
 import { useSession } from "@/lib/auth-client";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Textarea } from "@/components/ui/textarea";
 
 type IngredientOption = { id: string; name: string; baseUnit: string };
 type RecipeLine = { key: string; ingredientId: string; name: string; quantityEP: string; unit: string };
+type RecipeAssistantDraft = {
+  name: string;
+  yieldServings: number;
+  ingredients: { ingredientId: string; quantityEP: number }[];
+  missingIngredients: string[];
+  notes: string[];
+};
 
 const STEPS = ["Name", "Ingredients", "Review"] as const;
 type Step = (typeof STEPS)[number];
@@ -42,6 +52,12 @@ export default function RecipeInterviewPage() {
   // Step 1: Name
   const [recipeName, setRecipeName] = useState("");
   const [yieldServings, setYieldServings] = useState("1");
+  const [assistantNotes, setAssistantNotes] = useState("");
+  const [assistantLoading, setAssistantLoading] = useState(false);
+  const [assistantFeedback, setAssistantFeedback] = useState<{
+    missingIngredients: string[];
+    notes: string[];
+  } | null>(null);
 
   // Step 2: Ingredients
   const [ingredients, setIngredients] = useState<IngredientOption[]>([]);
@@ -102,6 +118,68 @@ export default function RecipeInterviewPage() {
     if (idx > 0) setStep(STEPS[idx - 1]);
   }
 
+  async function handleGenerateDraft() {
+    if (assistantNotes.trim().length < 10) {
+      toast.error("Add a little more kitchen context first");
+      return;
+    }
+
+    if (ingredients.length === 0) {
+      toast.error("Ingredients are still loading");
+      return;
+    }
+
+    setAssistantLoading(true);
+    try {
+      const response = await fetch("/api/recipes/assist", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ notes: assistantNotes }),
+      });
+
+      const data = (await response.json()) as {
+        draft?: RecipeAssistantDraft;
+        error?: string;
+      };
+
+      if (!response.ok || !data.draft) {
+        throw new Error(data.error ?? "Failed to generate recipe draft");
+      }
+
+      const draft = data.draft;
+      setRecipeName(draft.name);
+      setYieldServings(String(draft.yieldServings));
+      setAssistantFeedback({
+        missingIngredients: draft.missingIngredients,
+        notes: draft.notes,
+      });
+      setLines(
+        draft.ingredients.length > 0
+          ? draft.ingredients.map((item) => {
+              const ingredient = ingredients.find((option) => option.id === item.ingredientId);
+              return {
+                key: nextLineKey(),
+                ingredientId: item.ingredientId,
+                name: ingredient?.name ?? "",
+                quantityEP: String(item.quantityEP),
+                unit: ingredient?.baseUnit ?? "",
+              };
+            })
+          : [{ key: nextLineKey(), ingredientId: "", name: "", quantityEP: "", unit: "" }],
+      );
+
+      if (draft.ingredients.length > 0) {
+        setStep("Ingredients");
+      }
+
+      toast.success("Draft applied. Review and adjust before saving.");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Failed to generate recipe draft");
+    } finally {
+      setAssistantLoading(false);
+    }
+  }
+
   async function handleSave() {
     setSaving(true);
     try {
@@ -146,6 +224,74 @@ export default function RecipeInterviewPage() {
         </Button>
         <h1 className="text-2xl font-bold tracking-[-0.025em]">Recipe Builder</h1>
       </div>
+
+      <Card className="rounded-xl border border-border/70 bg-secondary/50 shadow-none">
+        <CardContent className="flex flex-col gap-5 px-6 py-6">
+          <div className="flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
+            <div className="flex items-start gap-3">
+              <div className="flex size-10 items-center justify-center rounded-2xl bg-primary/10 text-primary">
+                <Sparkles className="size-4" />
+              </div>
+              <div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <h2 className="text-base font-semibold">Recipe assistant</h2>
+                  <Badge variant="outline">Local AI</Badge>
+                </div>
+                <p className="text-sm text-muted-foreground">
+                  Paste rough kitchen notes and the local model will prefill this same form. You still review every line before saving.
+                </p>
+              </div>
+            </div>
+            <Button
+              onClick={() => void handleGenerateDraft()}
+              disabled={assistantLoading || session.isPending || ingredients.length === 0}
+            >
+              {assistantLoading ? (
+                <Loader2 data-icon="inline-start" className="animate-spin" />
+              ) : (
+                <Sparkles data-icon="inline-start" />
+              )}
+              Generate draft
+            </Button>
+          </div>
+
+          <div className="flex flex-col gap-2">
+            <Label htmlFor="assistant-notes">Kitchen notes</Label>
+            <Textarea
+              id="assistant-notes"
+              rows={5}
+              value={assistantNotes}
+              onChange={(event) => setAssistantNotes(event.target.value)}
+              placeholder="Example: Chicken burrito. Batch makes 8. Per serving: 140 g chicken, 1 tortilla, 80 g rice, 40 g beans, 25 g salsa, 20 g cheese..."
+            />
+          </div>
+
+          {assistantFeedback ? (
+            <div className="grid gap-4 md:grid-cols-2">
+              <div className="rounded-2xl border border-border/55 bg-background/34 px-4 py-4">
+                <p className="text-xs font-semibold uppercase tracking-[0.14em] text-muted-foreground">
+                  Missing ingredients
+                </p>
+                <p className="mt-2 text-sm leading-6 text-foreground">
+                  {assistantFeedback.missingIngredients.length > 0
+                    ? assistantFeedback.missingIngredients.join(", ")
+                    : "None"}
+                </p>
+              </div>
+              <div className="rounded-2xl border border-border/55 bg-background/34 px-4 py-4">
+                <p className="text-xs font-semibold uppercase tracking-[0.14em] text-muted-foreground">
+                  Draft notes
+                </p>
+                <p className="mt-2 text-sm leading-6 text-foreground">
+                  {assistantFeedback.notes.length > 0
+                    ? assistantFeedback.notes.join(" ")
+                    : "No extra notes."}
+                </p>
+              </div>
+            </div>
+          ) : null}
+        </CardContent>
+      </Card>
 
       {/* Progress bar */}
       <div className="flex items-center gap-2">

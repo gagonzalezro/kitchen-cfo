@@ -4,6 +4,7 @@
 
 import { describe, it, expect } from "vitest";
 import {
+  FLAG_CATEGORY_ORDER,
   FLAG_DEFINITIONS,
   FLAG_MAP,
   isFlagEnabled,
@@ -12,15 +13,26 @@ import {
 // ── FLAG_DEFINITIONS contract ─────────────────────────────────────────────
 
 describe("FLAG_DEFINITIONS", () => {
-  it("contains at least 8 flags", () => {
-    expect(FLAG_DEFINITIONS.length).toBeGreaterThanOrEqual(8);
+  it("contains at least 13 flags", () => {
+    expect(FLAG_DEFINITIONS.length).toBeGreaterThanOrEqual(13);
   });
 
   it("every flag has a non-empty id, description, and category", () => {
     for (const f of FLAG_DEFINITIONS) {
       expect(f.id.length).toBeGreaterThan(0);
       expect(f.description.length).toBeGreaterThan(0);
-      expect(["detector", "narrative", "engine"]).toContain(f.category);
+      expect(["ai", "detector", "narrative", "engine"]).toContain(f.category);
+    }
+  });
+
+  it("exports the expected category order", () => {
+    expect(FLAG_CATEGORY_ORDER).toEqual(["ai", "narrative", "detector", "engine"]);
+  });
+
+  it("all AI surface flags start with 'ai.'", () => {
+    const aiFlags = FLAG_DEFINITIONS.filter((f) => f.category === "ai");
+    for (const f of aiFlags) {
+      expect(f.id.startsWith("ai.")).toBe(true);
     }
   });
 
@@ -47,6 +59,10 @@ describe("FLAG_DEFINITIONS", () => {
 
   it("has the 5 expected detector flags", () => {
     const ids = FLAG_DEFINITIONS.map((f) => f.id);
+    expect(ids).toContain("ai.reportQa");
+    expect(ids).toContain("ai.intelligenceSummary");
+    expect(ids).toContain("ai.recipeAssistant");
+    expect(ids).toContain("ai.purchaseScan");
     expect(ids).toContain("detector.priceVariance");
     expect(ids).toContain("detector.usageDrift");
     expect(ids).toContain("detector.recipeDrift");
@@ -60,9 +76,22 @@ describe("FLAG_DEFINITIONS", () => {
     expect(claudeFlag!.defaultOn).toBe(false);
   });
 
+  it("narrative.ollama defaults to OFF (explicit opt-in)", () => {
+    const ollamaFlag = FLAG_DEFINITIONS.find((f) => f.id === "narrative.ollama");
+    expect(ollamaFlag).toBeDefined();
+    expect(ollamaFlag!.defaultOn).toBe(false);
+  });
+
   it("all detector flags default to ON", () => {
     const detectors = FLAG_DEFINITIONS.filter((f) => f.category === "detector");
     for (const f of detectors) {
+      expect(f.defaultOn).toBe(true);
+    }
+  });
+
+  it("all AI surface flags default to ON", () => {
+    const aiFlags = FLAG_DEFINITIONS.filter((f) => f.category === "ai");
+    for (const f of aiFlags) {
       expect(f.defaultOn).toBe(true);
     }
   });
@@ -87,8 +116,10 @@ describe("FLAG_MAP", () => {
 
 describe("isFlagEnabled", () => {
   it("returns defaultOn when no override exists", () => {
+    expect(isFlagEnabled("ai.reportQa", {})).toBe(true);
     expect(isFlagEnabled("detector.priceVariance", {})).toBe(true);
     expect(isFlagEnabled("narrative.claude", {})).toBe(false);
+    expect(isFlagEnabled("narrative.ollama", {})).toBe(false);
   });
 
   it("returns override value when override is true", () => {
@@ -115,6 +146,11 @@ describe("isFlagEnabled", () => {
   it("override true for a defaultOn=false flag enables it", () => {
     const overrides = { "narrative.claude": true };
     expect(isFlagEnabled("narrative.claude", overrides)).toBe(true);
+  });
+
+  it("allows enabling Ollama narrative mode via override", () => {
+    const overrides = { "narrative.ollama": true };
+    expect(isFlagEnabled("narrative.ollama", overrides)).toBe(true);
   });
 
   it("ignores overrides for unrelated flags", () => {

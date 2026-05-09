@@ -14,6 +14,9 @@ import type {
   IngredientMetric,
   ActionFollowUp,
   VarianceBreakdown,
+  RecoverableBreakdownItem,
+  SupplierRecommendation,
+  HealthcheckAlert,
 } from "@/domain/types";
 import { RULES } from "@/domain/config/rules";
 import { validateRecipeCoverage } from "@/domain/prep/validateRecipeCoverage";
@@ -141,6 +144,79 @@ function aggregatePurchases(
     }
   }
   return result;
+}
+
+function buildHealthcheck(params: {
+  recipeCoveragePct: number;
+  dci: "HIGH" | "MEDIUM" | "LOW";
+  dciReasons: string[];
+  dciPurchaseCoverage: number;
+  priceVarianceDetailsCount: number;
+  usageVarianceDetailsCount: number;
+}): HealthcheckAlert[] {
+  const alerts: HealthcheckAlert[] = [];
+
+  if (params.recipeCoveragePct < 80) {
+    alerts.push({
+      code: "INCOMPLETE_RECIPES",
+      severity: params.recipeCoveragePct < 40 ? "critical" : "watch",
+      title: "Recipe coverage is incomplete",
+      detail: `${params.recipeCoveragePct.toFixed(1)}% of revenue is recipe-mapped.`,
+      action: "Complete recipe coverage before treating usage variance as exact.",
+    });
+  }
+
+  if (params.dciPurchaseCoverage < 70) {
+    alerts.push({
+      code: "LOW_COVERAGE",
+      severity: params.dciPurchaseCoverage < 50 ? "critical" : "watch",
+      title: "Purchase coverage is low",
+      detail: `${params.dciPurchaseCoverage.toFixed(1)}% of active ingredients had purchases this week.`,
+      action: "Import missing purchase lines to reduce unexplained variance.",
+    });
+  }
+
+  if (params.dci !== "HIGH") {
+    alerts.push({
+      code: "DCI_BIAS",
+      severity: params.dci === "LOW" ? "critical" : "watch",
+      title: "Data confidence is degraded",
+      detail: params.dciReasons[0] ?? `DCI is ${params.dci}.`,
+      action: "Use the report directionally and improve coverage before making large changes.",
+    });
+  }
+
+  if (params.priceVarianceDetailsCount === 0 && params.usageVarianceDetailsCount === 0) {
+    alerts.push({
+      code: "HIGH_CONCENTRATION",
+      severity: "info",
+      title: "Variance is weakly decomposed",
+      detail: "No strong price or usage driver cleared the detector thresholds.",
+      action: "Review unexplained variance and improve recipe/purchase fidelity.",
+    });
+  }
+
+  return alerts;
+}
+
+function buildSupplierRecommendations(
+  priceVarianceDetails: WeeklyMetricsJSON["priceVarianceDetails"],
+): SupplierRecommendation[] {
+  return priceVarianceDetails
+    .filter((detail) => detail.impactAud > 0)
+    .slice(0, 3)
+    .map((detail, index) => ({
+      ingredientId: detail.ingredientId,
+      ingredientName: detail.ingredientName,
+      recommendation:
+        index === 0
+          ? "renegotiate_cost"
+          : index === 1
+            ? "compare_supplier"
+            : "review_price",
+      reason: `Price moved ${detail.priceDeltaPct > 0 ? "+" : ""}${detail.priceDeltaPct.toFixed(1)}% versus the previous purchase.`,
+      impactAud: detail.impactAud,
+    }));
 }
 
 // ─── Main Engine Function ───
@@ -600,9 +676,29 @@ export function calculateWeeklyMetrics(input: EngineInput): WeeklyMetricsJSON {
     purchaseCoverageIsLow,
   });
 
-  const potentialSavingsAud = new Decimal(
-    recoverableMargin.totalRecoverableAud
-  );
+  const recoverableBreakdown: RecoverableBreakdownItem[] = [
+    {
+      source: "price" as const,
+      amountAud: Number(priceVar.toFixed(2)),
+      recoveryRate: RULES.RECOVERY_RATE_PRICE,
+      recoverableAud: recoverableMargin.recoverableFromPriceAud,
+    },
+    {
+      source: "usage" as const,
+      amountAud: Number(usageVar.toFixed(2)),
+      recoveryRate: RULES.RECOVERY_RATE_USAGE,
+      recoverableAud: recoverableMargin.recoverableFromUsageAud,
+    },
+    {
+      source: "waste" as const,
+      amountAud: degradedMode ? 0 : totalWasteAud.toDecimalPlaces(2).toNumber(),
+      recoveryRate: RULES.RECOVERY_RATE_WASTE,
+      recoverableAud: recoverableMargin.recoverableFromWasteAud,
+    },
+  ].filter((item) => item.amountAud > 0 || item.recoverableAud > 0);
+
+  const recoverableMarginAud = new Decimal(recoverableMargin.totalRecoverableAud);
+  const potentialSavingsAud = recoverableMarginAud;
 
   // ─── WoW Trend ───
   let wowSalesChangePct: number | undefined;
@@ -691,6 +787,19 @@ export function calculateWeeklyMetrics(input: EngineInput): WeeklyMetricsJSON {
 
   // ─── suggestedChefActions (max 3, from engine findings) ───
   const suggestedChefActions: string[] = [];
+  const supplierRecommendations = buildSupplierRecommendations(priceVarianceDetails);
+  const healthcheck = buildHealthcheck({
+    recipeCoveragePct: coverageResult.recipeCoveragePct,
+    dci: dciResult.level,
+    dciReasons: dciResult.reasons,
+    dciPurchaseCoverage,
+    priceVarianceDetailsCount: priceVarianceDetails.length,
+    usageVarianceDetailsCount: usageVarianceDetails.length,
+  });
+  const whatIfSuggestions = [
+    ...supplierRecommendations.slice(0, 2).map((item) => `Test a lower cost for ${item.ingredientName}.`),
+    ...usageVarianceDetails.slice(0, 1).map((item) => `Test a tighter portion for ${item.ingredientName}.`),
+  ].slice(0, 3);
 
   if (degradedMode) {
     // INGREDIENT_INTELLIGENCE: focus on purchase patterns + price changes
@@ -735,7 +844,9 @@ export function calculateWeeklyMetrics(input: EngineInput): WeeklyMetricsJSON {
       if (suggestedChefActions.length >= 3) break;
       if (!coveredInActions.has(drop.ingredientId)) {
         suggestedChefActions.push(
-          `Review ${drop.ingredientName} supplier pricing — AUD $${drop.weeklyImpactAud.toFixed(2)} weekly impact.`
+          drop.priceChangePct > 5
+            ? `Review ${drop.ingredientName} supplier pricing — AUD $${drop.weeklyImpactAud.toFixed(2)} weekly impact.`
+            : `Review ${drop.ingredientName} ordering quantities — AUD $${drop.weeklyImpactAud.toFixed(2)} weekly impact.`
         );
       }
     }
@@ -743,6 +854,7 @@ export function calculateWeeklyMetrics(input: EngineInput): WeeklyMetricsJSON {
 
   // ─── Assemble ───
   return {
+    contractVersion: "2.0",
     restaurant: restaurant.name,
     restaurantId: restaurant.id,
     weekStart,
@@ -773,6 +885,8 @@ export function calculateWeeklyMetrics(input: EngineInput): WeeklyMetricsJSON {
     totalWasteAud: degradedMode ? 0 : totalWasteAud.toDecimalPlaces(2).toNumber(),
 
     weeklyTargetPct: restaurant.foodCostTargetPct,
+    recoverableMarginAud: recoverableMarginAud.toDecimalPlaces(2).toNumber(),
+    recoverableBreakdown,
     potentialSavingsAud: potentialSavingsAud.toDecimalPlaces(2).toNumber(),
 
     dci: dciResult.level,
@@ -804,6 +918,9 @@ export function calculateWeeklyMetrics(input: EngineInput): WeeklyMetricsJSON {
 
     suggestedChefActions,
     actionFollowUp: actionFollowUp.length > 0 ? actionFollowUp : undefined,
+    supplierRecommendations,
+    healthcheck,
+    whatIfSuggestions,
 
     topMarginDrops: topDrops,
     wasteFlags: topWaste,

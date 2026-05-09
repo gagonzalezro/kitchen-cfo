@@ -58,6 +58,14 @@ export async function resolveFlags(restaurantId: string): Promise<ResolvedFlags>
   return buildResolvedFlags(overrides);
 }
 
+export async function isRestaurantFlagEnabled(
+  restaurantId: string,
+  flagId: string
+): Promise<boolean> {
+  const { flags } = await resolveFlags(restaurantId);
+  return flags[flagId] ?? true;
+}
+
 /**
  * Upserts a single restaurant flag override.
  * Creates the FeatureFlag row if it doesn't exist (idempotent).
@@ -78,15 +86,17 @@ export async function setFlagOverride(
     throw missingPrismaClientError("Feature flag overrides");
   }
 
+  const definition = FLAG_DEFINITIONS.find((f) => f.id === flagId);
+
   // Ensure the global flag definition exists in DB (seed-on-demand)
   await featureFlag.upsert({
     where: { id: flagId },
     update: {},
     create: {
       id: flagId,
-      description: FLAG_DEFINITIONS.find((f) => f.id === flagId)?.description ?? flagId,
-      defaultOn: FLAG_DEFINITIONS.find((f) => f.id === flagId)?.defaultOn ?? true,
-      category: FLAG_DEFINITIONS.find((f) => f.id === flagId)?.category ?? "detector",
+      description: definition?.description ?? flagId,
+      defaultOn: definition?.defaultOn ?? true,
+      category: definition?.category ?? "detector",
     },
   });
 

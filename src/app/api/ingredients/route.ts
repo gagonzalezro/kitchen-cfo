@@ -22,6 +22,7 @@ export async function GET() {
         currentPriceAP: true,
         priceUpdatedAt: true,
         isActive: true,
+        conversions: true,
         packs: {
           select: {
             supplierId: true,
@@ -59,6 +60,10 @@ export async function GET() {
           currentPriceAP: ingredient.currentPriceAP,
           priceUpdatedAt: ingredient.priceUpdatedAt,
           isActive: ingredient.isActive,
+          conversionCount:
+            ingredient.conversions && typeof ingredient.conversions === "object"
+              ? Object.keys(ingredient.conversions as Record<string, unknown>).length
+              : 0,
           packCount: ingredient._count.packs,
           supplierCount,
           pricedPackCount,
@@ -86,32 +91,61 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const { name, baseUnit, defaultYieldPct, currentPriceAP, packs, isActive } =
+    const { name, baseUnit, defaultYieldPct, currentPriceAP, packs, conversions, isActive } =
       parsed.data;
 
-    const ingredient = await prisma.ingredient.create({
-      data: {
-        restaurantId: brandId,
-        name,
-        baseUnit,
-        defaultYieldPct,
-        currentPriceAP,
-        isActive,
-      },
-    });
-
-    if (packs && packs.length > 0) {
-      await prisma.ingredientPack.createMany({
-        data: packs.map((p) => ({
-          ingredientId: ingredient.id,
-          packName: p.packName,
-          factor: p.factor,
-          supplierId: p.supplierId ?? null,
-          price: p.price ?? null,
-          yieldPct: p.yieldPct ?? null,
-        })),
+    const supplierIds = Array.from(
+      new Set(
+        (packs ?? [])
+          .map((pack) => pack.supplierId)
+          .filter((supplierId): supplierId is string => Boolean(supplierId)),
+      ),
+    );
+    if (supplierIds.length > 0) {
+      const validSupplierCount = await prisma.supplier.count({
+        where: { id: { in: supplierIds }, restaurantId: brandId },
       });
+      if (validSupplierCount !== supplierIds.length) {
+        return NextResponse.json(
+          { error: "One or more pack suppliers not found for this restaurant" },
+          { status: 400 },
+        );
+      }
     }
+
+    const ingredient = await prisma.$transaction(async (tx) => {
+      const created = await tx.ingredient.create({
+        data: {
+          restaurantId: brandId,
+          name,
+          baseUnit,
+          defaultYieldPct,
+          currentPriceAP,
+          conversions:
+            conversions && conversions.length > 0
+              ? Object.fromEntries(
+                  conversions.map((item) => [item.label.trim().toLowerCase(), item.factor]),
+                )
+              : undefined,
+          isActive,
+        },
+      });
+
+      if (packs && packs.length > 0) {
+        await tx.ingredientPack.createMany({
+          data: packs.map((p) => ({
+            ingredientId: created.id,
+            packName: p.packName,
+            factor: p.factor,
+            supplierId: p.supplierId ?? null,
+            price: p.price ?? null,
+            yieldPct: p.yieldPct ?? null,
+          })),
+        });
+      }
+
+      return created;
+    });
 
     return NextResponse.json(ingredient, { status: 201 });
   } catch (error) {

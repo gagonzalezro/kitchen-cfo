@@ -57,6 +57,9 @@ export const RULES = {
   PRICE_VARIANCE_THRESHOLD_PCT: 5,   // flag if price moved > 5%
   PRICE_VARIANCE_MIN_PURCHASE_LINES: 1, // need at least 1 previous purchase to compare
 
+  // Usage drift detector
+  USAGE_DRIFT_MIN_EXPECTED_QTY: 1,   // suppress drift percentages when the recipe baseline is too small
+
   // Purchase anomaly detector
   PURCHASE_ANOMALY_THRESHOLD_PCT: 30, // flag if qty > 30% above baseline
   PURCHASE_ANOMALY_MIN_WEEKS: 2,      // need 2+ prior weeks to build baseline

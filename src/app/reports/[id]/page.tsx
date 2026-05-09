@@ -1,36 +1,39 @@
 // src/app/reports/[id]/page.tsx
 // ProfitLens — Report detail page (server component)
-// Layout: Context → Performance → Analysis → Narratives
+// Layout: Decision brief → progressive disclosure
 
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ChefHat, FileText, Printer } from "lucide-react";
-import { AdminRailNote } from "@/components/admin/rail-note";
-import { AdminSummaryCard } from "@/components/admin/summary-card";
+import { ChefHat, Printer } from "lucide-react";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { CollapsibleSection } from "@/components/reports/collapsible-section";
+import { ReportActionPlan } from "@/components/reports/report-action-plan";
+import { ReportDisputes } from "@/components/reports/report-disputes";
 import { ReportInsightLists } from "@/components/reports/report-insight-lists";
 import { ReportKpiGrid } from "@/components/reports/report-kpi-grid";
 import { ReportNarratives } from "@/components/reports/report-narratives";
 import { ReportPageShell } from "@/components/reports/report-page-shell";
+import { ReportQaPanel } from "@/components/reports/report-qa-panel";
 import { ReportSectionHeader } from "@/components/reports/report-section-header";
 import { ReportSummary } from "@/components/reports/report-summary";
 import { ReportTrendCards } from "@/components/reports/report-trend-cards";
+import { ReportWhatIfLab } from "@/components/reports/report-what-if-lab";
 import {
+  ActionFollowUpPanel,
+  PrepLossPanel,
   PriceVariancePanel,
   PurchaseAnomalyPanel,
-  UsageDriftPanel,
   RecipeDriftPanel,
-  ActionFollowUpPanel,
+  UsageDriftPanel,
   VarianceBreakdownPanel,
-  PrepLossPanel,
 } from "@/components/reports/report-detector-panels";
-import { CollapsibleSection } from "@/components/reports/collapsible-section";
-import { ReportDisputes } from "@/components/reports/report-disputes";
-import { Button } from "@/components/ui/button";
-import { deriveInsights } from "@/domain/insights/derive";
-import type { WeeklyMetricsJSON } from "@/domain/types";
-import { prisma } from "@/lib/db";
-import { formatAud, formatPct } from "@/lib/format";
+import { formatAud } from "@/lib/format";
 import { requireTenantRestaurantId } from "@/lib/tenant";
+import { resolveFlags } from "@/services/feature-flags/feature-flag-service";
+import { getLocalModelAvailability } from "@/services/llm/local-model";
+import { getWeeklyReportContext } from "@/services/reports/report-context";
 
 type PageProps = {
   params: Promise<{ id: string }>;
@@ -39,7 +42,6 @@ type PageProps = {
 export default async function ReportDetailPage({ params }: PageProps) {
   const { id } = await params;
 
-  // Auth: verify user owns this report's restaurant
   let restaurantId: string;
   try {
     ({ restaurantId } = await requireTenantRestaurantId());
@@ -48,34 +50,55 @@ export default async function ReportDetailPage({ params }: PageProps) {
     return;
   }
 
-  const report = await prisma.weeklyReport.findUnique({
-    where: { id },
-  });
+  const reportContext = await getWeeklyReportContext(id, restaurantId);
+  if (!reportContext) notFound();
+  const { flags } = await resolveFlags(restaurantId);
 
-  if (!report || report.restaurantId !== restaurantId) notFound();
+  const {
+    report,
+    metrics,
+    insights,
+    actions,
+    ownerEvidence,
+    chefEvidence,
+    decisionBrief,
+  } = reportContext;
 
-  const metrics = report.metricsJson as unknown as WeeklyMetricsJSON;
-
-  // Fetch prior reports for trend context (newest-first, max 4)
-  const priorReports = await prisma.weeklyReport.findMany({
-    where: {
-      restaurantId: report.restaurantId,
-      weekStart: { lt: report.weekStart },
-      status: { in: ["GENERATED", "SENT"] },
-    },
-    orderBy: { weekStart: "desc" },
-    take: 4,
-    select: { metricsJson: true },
-  });
-
-  const priorMetrics = priorReports[0]?.metricsJson
-    ? (priorReports[0].metricsJson as unknown as WeeklyMetricsJSON)
+  const showReportQa = flags["ai.reportQa"] ?? true;
+  const localAiAvailability = showReportQa
+    ? await getLocalModelAvailability()
     : null;
-  const priorWeeks = priorReports
-    .slice(1)
-    .map((r) => r.metricsJson as unknown as WeeklyMetricsJSON);
-
-  const insights = deriveInsights(metrics, priorMetrics, priorWeeks);
+  const showReportQaSection = Boolean(
+    showReportQa && localAiAvailability?.available,
+  );
+  const hasHealthAndSupplier =
+    (metrics.healthcheck?.length ?? 0) > 0 ||
+    (metrics.supplierRecommendations?.length ?? 0) > 0;
+  const hasDeepDive =
+    (metrics.priceVarianceDetails?.length ?? 0) > 0 ||
+    (metrics.purchaseAnomalies?.length ?? 0) > 0 ||
+    (metrics.usageVarianceDetails?.length ?? 0) > 0 ||
+    (metrics.recipeDriftFlags?.length ?? 0) > 0 ||
+    (metrics.prepLossSignals?.length ?? 0) > 0 ||
+    (metrics.actionFollowUp?.length ?? 0) > 0 ||
+    Boolean(metrics.varianceBreakdown);
+  const hasTrends =
+    insights.filter(
+      (item) => item.type !== "variance_summary" && item.type !== "positive_trend",
+    ).length > 0;
+  const hiddenSections = [
+    showReportQaSection,
+    true,
+    true,
+    true,
+    true,
+    true,
+    hasHealthAndSupplier,
+    hasDeepDive,
+    hasTrends,
+    true,
+  ];
+  const hiddenSectionCount = hiddenSections.filter(Boolean).length;
 
   return (
     <ReportPageShell
@@ -84,7 +107,11 @@ export default async function ReportDetailPage({ params }: PageProps) {
       actions={
         <div className="flex gap-2">
           <Button variant="outline" size="sm" asChild>
-            <Link href={`/api/reports/${id}/pdf`} target="_blank" rel="noopener noreferrer">
+            <Link
+              href={`/api/reports/${id}/pdf`}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
               <Printer data-icon="inline-start" />
               PDF
             </Link>
@@ -97,189 +124,184 @@ export default async function ReportDetailPage({ params }: PageProps) {
           </Button>
         </div>
       }
-      summary={
-        <ReportSummary
-          restaurant={metrics.restaurant}
-          weekStart={metrics.weekStart}
-          weekEnd={metrics.weekEnd}
-          dci={metrics.dci}
-          dciScore={metrics.dciScore}
-          status={report.status}
-          foodCostTargetPct={metrics.foodCostTargetPct}
-          recipeCoveragePct={metrics.recipeCoveragePct}
-          salesDaysCount={metrics.salesDaysCount}
-          dciReasons={metrics.dciReasons}
-        />
-      }
-      aside={
-        <>
-          <AdminSummaryCard
-            title="Brief context"
-            rows={[
-              { label: "Status", value: report.status, emphasis: "secondary" },
-              {
-                label: "Engine Mode",
-                value: metrics.engineMode?.replace(/_/g, " ") ?? "FULL VARIANCE",
-                emphasis: "secondary",
-              },
-              {
-                label: "Confidence",
-                value: `DCI ${metrics.dciScore}% · ${metrics.dci}`,
-              },
-              {
-                label: "Food Cost",
-                value: formatPct(metrics.foodCostRealPct),
-                emphasis: "primary",
-              },
-              {
-                label: "Recipe Coverage",
-                value: formatPct(metrics.recipeCoveragePct),
-                emphasis: "secondary",
-              },
-            ]}
-            footer={{
-              label: "Recoverable",
-              value: formatAud(metrics.potentialSavingsAud),
-              emphasis: "primary",
-              valueClassName: "text-(--tone-warning-foreground)",
-            }}
-            className="max-w-none"
-          />
-          <AdminSummaryCard
-            title="Evidence base"
-            rows={[
-              {
-                label: "Sales Days",
-                value: `${metrics.salesDaysCount}/7`,
-                emphasis: "secondary",
-              },
-              {
-                label: "Variance",
-                value: formatAud(metrics.varianceAud),
-                emphasis: "primary",
-              },
-              {
-                label: "Waste",
-                value: metrics.dciPurchaseCoverage < 70 ? "N/A" : formatAud(metrics.totalWasteAud),
-                emphasis: metrics.dciPurchaseCoverage < 70 ? "secondary" : undefined,
-              },
-              {
-                label: "Waste Kg",
-                value: metrics.dciPurchaseCoverage < 70 ? "N/A" : `${metrics.totalWaste_kg.toFixed(1)} kg`,
-                emphasis: "secondary",
-              },
-            ]}
-            footer={{
-              label: "Target FC",
-              value: formatPct(metrics.foodCostTargetPct),
-              emphasis: "secondary",
-            }}
-            className="max-w-none"
-          />
-          <AdminRailNote
-            icon={<FileText className="size-4" />}
-            title="How to read this brief"
-            description="Start with the commercial frame, move through the operating signals, then end on the ownership and kitchen narratives."
-          />
-        </>
-      }
+      summary={<ReportSummary brief={decisionBrief} />}
     >
-      <section className="flex flex-col gap-4">
-        <ReportSectionHeader
-          eyebrow="Performance"
-          title="How did your week land?"
-          description="Revenue, food cost and recoverable profit at a glance."
-        />
-        <ReportKpiGrid metrics={metrics} />
-      </section>
+      <CollapsibleSection
+        triggerLabel="View more"
+        itemCount={hiddenSectionCount}
+        className="rounded-[1.5rem] border border-border/30 bg-card/12 px-4 py-4 md:px-5 md:py-5"
+      >
+        <div className="flex flex-col gap-10 md:gap-12">
+          {showReportQaSection ? (
+            <section className="flex flex-col gap-4">
+              <ReportSectionHeader
+                eyebrow="Q&A"
+                title="Ask this report a direct question."
+                description="Use the local model to clarify the report without recalculating anything. Answers stay grounded in this report's data only."
+              />
+              <ReportQaPanel reportId={id} />
+            </section>
+          ) : null}
 
-      {/* Narratives first — the story before the evidence */}
-      <section className="flex flex-col gap-4">
-        <ReportSectionHeader
-          eyebrow="Executive Summary"
-          title="What happened and what to do next."
-          description="Two short briefs: one for ownership decisions, one for kitchen execution."
-        />
-        <ReportNarratives
-          ownerNarrative={report.narrativeOwner}
-          chefNarrative={report.narrativeChef}
-        />
-      </section>
+          <section className="flex flex-col gap-4">
+            <ReportSectionHeader
+              eyebrow="Performance"
+              title="How did your week land?"
+              description="Revenue, food cost and recoverable profit at a glance."
+            />
+            <ReportKpiGrid metrics={metrics} />
+          </section>
 
-      <section className="flex flex-col gap-4">
-        <ReportSectionHeader
-          eyebrow="Analysis"
-          title="Where is margin escaping?"
-          description="Margin pressure, waste exposure and recommended next moves."
-        />
-        <ReportInsightLists metrics={metrics} />
-      </section>
+          <section className="flex flex-col gap-4">
+            <ReportSectionHeader
+              eyebrow="Executive Summary"
+              title="What happened and what to do next."
+              description="Two short briefs: one for ownership decisions, one for kitchen execution."
+            />
+            <ReportNarratives
+              ownerNarrative={report.narrativeOwner}
+              chefNarrative={report.narrativeChef}
+              ownerEvidence={ownerEvidence}
+              chefEvidence={chefEvidence}
+              narrativeStatus={report.narrativeStatus}
+              narrativeError={report.narrativeError}
+            />
+          </section>
 
-      {/* Detector Panels: progressive disclosure — evidence behind the story */}
-      {(metrics.priceVarianceDetails?.length > 0 ||
-        metrics.purchaseAnomalies?.length > 0 ||
-        metrics.usageVarianceDetails?.length > 0 ||
-        metrics.recipeDriftFlags?.length > 0 ||
-        metrics.prepLossSignals?.length > 0 ||
-        metrics.actionFollowUp?.length ||
-        metrics.varianceBreakdown) && (
-        <section className="flex flex-col gap-4">
-          <ReportSectionHeader
-            eyebrow="Deep Dive"
-            title="Evidence behind the numbers."
-            description="Supplier price changes, unusual purchases, usage drift, and cost breakdown by ingredient."
-          />
-          <CollapsibleSection
-            triggerLabel="Show detailed detection panels"
-            itemCount={
-              (metrics.priceVarianceDetails?.length ?? 0) +
-              (metrics.purchaseAnomalies?.length ?? 0) +
-              (metrics.usageVarianceDetails?.length ?? 0) +
-              (metrics.recipeDriftFlags?.length ?? 0) +
-              (metrics.prepLossSignals?.length ?? 0)
-            }
-          >
-            <div className="grid gap-4 xl:grid-cols-2">
-              {metrics.actionFollowUp && metrics.actionFollowUp.length > 0 && (
-                <ActionFollowUpPanel items={metrics.actionFollowUp} />
-              )}
-              {metrics.varianceBreakdown && (
-                <VarianceBreakdownPanel
-                  breakdown={metrics.varianceBreakdown}
-                  totalVarianceAud={metrics.varianceAud}
-                />
-              )}
-              <PriceVariancePanel items={metrics.priceVarianceDetails ?? []} />
-              <PurchaseAnomalyPanel items={metrics.purchaseAnomalies ?? []} />
-              <UsageDriftPanel items={metrics.usageVarianceDetails ?? []} />
-              <RecipeDriftPanel items={metrics.recipeDriftFlags ?? []} />
-              <PrepLossPanel items={metrics.prepLossSignals ?? []} />
-            </div>
-          </CollapsibleSection>
-        </section>
-      )}
+          <section className="flex flex-col gap-4">
+            <ReportSectionHeader
+              eyebrow="Action Plan"
+              title="What to do next."
+              description="Owner and kitchen follow-up translated into structured actions with explicit evidence."
+            />
+            <ReportActionPlan actions={actions} />
+          </section>
 
-      {insights.filter(
-        (i) => i.type !== "variance_summary" && i.type !== "positive_trend",
-      ).length > 0 ? (
-        <section className="flex flex-col gap-4">
-          <ReportSectionHeader
-            eyebrow="Trends"
-            title="Patterns worth watching."
-            description="Cross-week signals and compound issues the engine detected across your recent data."
-          />
-          <ReportTrendCards insights={insights} />
-        </section>
-      ) : null}
+          <section className="flex flex-col gap-4">
+            <ReportSectionHeader
+              eyebrow="What-If"
+              title="Stress-test your next move."
+              description="Model pricing, yield, target and demand changes on top of this report without changing the report itself."
+            />
+            <ReportWhatIfLab reportId={id} baselineMetrics={metrics} />
+          </section>
 
-      <section className="flex flex-col gap-4">
-        <ReportSectionHeader
-          eyebrow="Corrections"
-          title="Flag something wrong?"
-          description="Report data issues or field-level corrections you spot in this report."
-        />
-        <ReportDisputes reportId={id} />
-      </section>
+          <section className="flex flex-col gap-4">
+            <ReportSectionHeader
+              eyebrow="Analysis"
+              title="Where is margin escaping?"
+              description="Margin pressure, waste exposure and recommended next moves."
+            />
+            <ReportInsightLists metrics={metrics} />
+          </section>
+
+          {hasHealthAndSupplier ? (
+            <section className="grid gap-4 xl:grid-cols-2">
+              {(metrics.healthcheck?.length ?? 0) > 0 ? (
+                <Card className="border-border/50 bg-background/45 shadow-none">
+                  <CardHeader>
+                    <CardTitle className="text-base">Healthcheck</CardTitle>
+                  </CardHeader>
+                  <CardContent className="flex flex-col gap-3">
+                    {(metrics.healthcheck ?? []).map((alert) => (
+                      <div
+                        key={alert.code}
+                        className="rounded-2xl border border-border/45 bg-secondary/25 px-4 py-3"
+                      >
+                        <div className="flex items-center justify-between gap-3">
+                          <p className="text-sm font-medium">{alert.title}</p>
+                          <Badge
+                            variant={
+                              alert.severity === "critical" ? "destructive" : "secondary"
+                            }
+                          >
+                            {alert.severity}
+                          </Badge>
+                        </div>
+                        <p className="mt-1 text-sm text-muted-foreground">{alert.detail}</p>
+                        <p className="mt-2 text-xs text-muted-foreground">{alert.action}</p>
+                      </div>
+                    ))}
+                  </CardContent>
+                </Card>
+              ) : null}
+
+              {(metrics.supplierRecommendations?.length ?? 0) > 0 ? (
+                <Card className="border-border/50 bg-background/45 shadow-none">
+                  <CardHeader>
+                    <CardTitle className="text-base">Supplier recommendations</CardTitle>
+                  </CardHeader>
+                  <CardContent className="flex flex-col gap-3">
+                    {(metrics.supplierRecommendations ?? []).map((item) => (
+                      <div
+                        key={`${item.ingredientId ?? item.ingredientName}:${item.recommendation}`}
+                        className="rounded-2xl border border-border/45 bg-secondary/25 px-4 py-3"
+                      >
+                        <div className="flex items-center justify-between gap-3">
+                          <p className="text-sm font-medium">{item.ingredientName}</p>
+                          <Badge variant="secondary">
+                            {item.recommendation.replace(/_/g, " ")}
+                          </Badge>
+                        </div>
+                        <p className="mt-1 text-sm text-muted-foreground">{item.reason}</p>
+                        <p className="mt-2 text-xs text-muted-foreground">
+                          Estimated impact: {formatAud(item.impactAud)}
+                        </p>
+                      </div>
+                    ))}
+                  </CardContent>
+                </Card>
+              ) : null}
+            </section>
+          ) : null}
+
+          {hasDeepDive ? (
+            <section className="flex flex-col gap-4">
+              <ReportSectionHeader
+                eyebrow="Deep Dive"
+                title="Evidence behind the numbers."
+                description="Supplier price changes, unusual purchases, usage drift, and cost breakdown by ingredient."
+              />
+              <div className="grid gap-4 xl:grid-cols-2">
+                {metrics.actionFollowUp && metrics.actionFollowUp.length > 0 ? (
+                  <ActionFollowUpPanel items={metrics.actionFollowUp} />
+                ) : null}
+                {metrics.varianceBreakdown ? (
+                  <VarianceBreakdownPanel
+                    breakdown={metrics.varianceBreakdown}
+                    totalVarianceAud={metrics.varianceAud}
+                  />
+                ) : null}
+                <PriceVariancePanel items={metrics.priceVarianceDetails ?? []} />
+                <PurchaseAnomalyPanel items={metrics.purchaseAnomalies ?? []} />
+                <UsageDriftPanel items={metrics.usageVarianceDetails ?? []} />
+                <RecipeDriftPanel items={metrics.recipeDriftFlags ?? []} />
+                <PrepLossPanel items={metrics.prepLossSignals ?? []} />
+              </div>
+            </section>
+          ) : null}
+
+          {hasTrends ? (
+            <section className="flex flex-col gap-4">
+              <ReportSectionHeader
+                eyebrow="Trends"
+                title="Patterns worth watching."
+                description="Cross-week signals and compound issues the engine detected across your recent data."
+              />
+              <ReportTrendCards insights={insights} />
+            </section>
+          ) : null}
+
+          <section className="flex flex-col gap-4">
+            <ReportSectionHeader
+              eyebrow="Corrections"
+              title="Flag something wrong?"
+              description="Report data issues or field-level corrections you spot in this report."
+            />
+            <ReportDisputes reportId={id} />
+          </section>
+        </div>
+      </CollapsibleSection>
     </ReportPageShell>
   );
 }

@@ -52,6 +52,8 @@ function actionForInsight(i: Insight, metrics: WeeklyMetricsJSON): string {
   switch (i.type) {
     case "price_spike":
       return `Review ${i.ingredientName} supplier pricing — compare against backup suppliers.`;
+    case "over_purchase":
+      return `Review ${i.ingredientName} ordering quantities — compare against recipe targets and reduce par levels.`;
     case "usage_anomaly":
       return `Audit ${i.ingredientName} prep quantities and portioning against recipe spec.`;
     case "compound_issue":
@@ -207,6 +209,7 @@ export function generateOwnerNarrative(
   const notableInsights = notable(insights);
   const compounds = byType(insights, "compound_issue");
   const priceSpikes = byType(insights, "price_spike");
+  const overPurchases = byType(insights, "over_purchase");
   const usageAnomalies = byType(insights, "usage_anomaly");
   const costBreach = byType(insights, "cost_target_breach");
   const efficiencyWins = byType(insights, "efficiency_win");
@@ -232,6 +235,13 @@ export function generateOwnerNarrative(
     if (signalCount >= maxSignals) break;
     if (spike.ingredientId && compoundIds.has(spike.ingredientId)) continue;
     alertLines.push(`${spike.headline}. ${actionForInsight(spike, metrics)}`);
+    signalCount++;
+  }
+
+  for (const op of overPurchases.slice(0, 2)) {
+    if (signalCount >= maxSignals) break;
+    if (op.ingredientId && compoundIds.has(op.ingredientId)) continue;
+    alertLines.push(`${op.headline}. ${actionForInsight(op, metrics)}`);
     signalCount++;
   }
 
@@ -366,6 +376,7 @@ export function generateChefNarrative(
   // ── Opportunities: adapt based on findings ────────────────────────
   const compounds = byType(insights, "compound_issue");
   const priceSpikes = byType(insights, "price_spike");
+  const overPurchases = byType(insights, "over_purchase");
   const usageAnomalies = byType(insights, "usage_anomaly");
   const efficiencyWins = byType(insights, "efficiency_win");
   const positiveInsights = byType(insights, "positive_trend");
@@ -390,7 +401,16 @@ export function generateChefNarrative(
     if (a.ingredientId) coveredIds.add(a.ingredientId);
   }
 
-  // Price spikes — reframed as ordering adjustment
+  // Over-purchases — framed as ordering volume control
+  for (const op of overPurchases.slice(0, 2)) {
+    if (op.ingredientId && coveredIds.has(op.ingredientId)) continue;
+    oppLines.push(
+      `${op.ingredientName}: reducing ordering to match recipe targets could recover ${aud(op.impactAud)}/week.`
+    );
+    if (op.ingredientId) coveredIds.add(op.ingredientId);
+  }
+
+  // Price spikes — reframed as ordering adjustment for cost recovery
   for (const s of priceSpikes.slice(0, 1)) {
     if (s.ingredientId && coveredIds.has(s.ingredientId)) continue;
     oppLines.push(
@@ -419,7 +439,7 @@ export function generateChefNarrative(
   }
 
   // ── Weekly focus: single priority ─────────────────────────────────
-  const actionable = [...byType(insights, "compound_issue", "usage_anomaly", "price_spike")]
+  const actionable = [...byType(insights, "compound_issue", "usage_anomaly", "price_spike", "over_purchase")]
     .filter((i) => i.severity !== "informational");
 
   if (actionable.length > 0) {

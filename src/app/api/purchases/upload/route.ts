@@ -9,17 +9,62 @@ import { prisma } from "@/lib/db";
 import { createRouteLogger } from "@/lib/logger";
 import { handleApiRouteError } from "@/lib/api-route-error";
 import { MAX_UPLOAD_BYTES } from "@/lib/sanitize";
-import { requireTenantRestaurantId } from "@/lib/tenant";
+import { requirePermission } from "@/lib/route-guards";
+
+async function readJsonWithLimit(request: NextRequest) {
+  const contentLength = Number(request.headers.get("content-length"));
+  if (Number.isFinite(contentLength) && contentLength > MAX_UPLOAD_BYTES) {
+    return { tooLarge: true as const, rawPayload: undefined };
+  }
+
+  const reader = request.body?.getReader();
+  if (!reader) {
+    throw new Error("No JSON body provided");
+  }
+
+  const chunks: Uint8Array[] = [];
+  let totalBytes = 0;
+
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    if (!value) continue;
+
+    totalBytes += value.byteLength;
+    if (totalBytes > MAX_UPLOAD_BYTES) {
+      await reader.cancel().catch(() => undefined);
+      return { tooLarge: true as const, rawPayload: undefined };
+    }
+    chunks.push(value);
+  }
+
+  const bytes = new Uint8Array(totalBytes);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+
+  try {
+    return {
+      tooLarge: false as const,
+      rawPayload: JSON.parse(new TextDecoder().decode(bytes)) as unknown,
+    };
+  } catch {
+    throw new Error("Invalid JSON body");
+  }
+}
 
 async function readPurchasePayload(request: NextRequest) {
   const contentType = request.headers.get("content-type") ?? "";
 
   if (contentType.includes("application/json")) {
+    const jsonPayload = await readJsonWithLimit(request);
     return {
-      tooLarge: false as const,
+      tooLarge: jsonPayload.tooLarge,
       fileName: null,
       fileBuffer: undefined,
-      rawPayload: await request.json(),
+      rawPayload: jsonPayload.rawPayload,
     };
   }
 
@@ -52,7 +97,7 @@ export async function POST(request: NextRequest) {
   log.info("start");
 
   try {
-    const { restaurantId, brandId } = await requireTenantRestaurantId();
+    const { restaurantId, brandId } = await requirePermission("purchases:write");
     const payload = await readPurchasePayload(request);
 
     if (payload.tooLarge) {

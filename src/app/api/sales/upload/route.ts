@@ -6,7 +6,7 @@ import { prisma } from "@/lib/db";
 import { createRouteLogger } from "@/lib/logger";
 import { handleApiRouteError } from "@/lib/api-route-error";
 import { MAX_UPLOAD_BYTES } from "@/lib/sanitize";
-import { requireTenantRestaurantId } from "@/lib/tenant";
+import { requirePermission } from "@/lib/route-guards";
 import { prepareSalesUpload } from "@/application/usecases/sales/prepare-sales-upload";
 
 export async function POST(request: NextRequest) {
@@ -14,7 +14,7 @@ export async function POST(request: NextRequest) {
   log.info("start");
 
   try {
-    const { restaurantId, brandId } = await requireTenantRestaurantId();
+    const { restaurantId, brandId } = await requirePermission("sales:write");
 
     const formData = await request.formData();
     const file = formData.get("file") as File | null;

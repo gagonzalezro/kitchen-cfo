@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { BackLink } from "@/components/admin/back-link";
 import { AppTopNav } from "@/components/brand/app-top-nav";
+import { AppTopNavActions } from "@/components/brand/app-top-nav-actions";
 import { APP_NAV_ITEMS, APP_NAV_MORE_ITEMS } from "@/components/brand/nav-items";
 import { Separator } from "@/components/ui/separator";
 import { cn } from "@/lib/utils";
@@ -24,9 +25,15 @@ export function ReportPageShell({
   children,
   className,
 }: ReportPageShellProps) {
+  const hasAside = Boolean(aside);
+
   return (
     <div className="min-h-screen bg-background">
-      <AppTopNav navItems={APP_NAV_ITEMS} moreItems={APP_NAV_MORE_ITEMS} />
+      <AppTopNav
+        navItems={APP_NAV_ITEMS}
+        moreItems={APP_NAV_MORE_ITEMS}
+        utilityAction={<AppTopNavActions navItems={APP_NAV_ITEMS} moreItems={APP_NAV_MORE_ITEMS} />}
+      />
 
       <main className="mx-auto max-w-[96rem] px-4 py-5 sm:px-5 md:px-8 md:py-10">
         <div className={cn("flex flex-col gap-10 md:gap-12", className)}>
@@ -53,7 +60,14 @@ export function ReportPageShell({
 
               <Separator className="bg-border/45" />
 
-              <div className="grid gap-8 xl:grid-cols-[minmax(0,1.24fr)_minmax(18rem,0.76fr)] 2xl:grid-cols-[minmax(0,1.18fr)_minmax(20rem,0.82fr)]">
+              <div
+                className={cn(
+                  "grid gap-8",
+                  hasAside
+                    ? "xl:grid-cols-[minmax(0,1.24fr)_minmax(18rem,0.76fr)] 2xl:grid-cols-[minmax(0,1.18fr)_minmax(20rem,0.82fr)]"
+                    : "grid-cols-1",
+                )}
+              >
                 <div className="min-w-0">{summary}</div>
                 {aside ? (
                   <div className="flex flex-col gap-4 xl:sticky xl:top-[7rem] xl:self-start">

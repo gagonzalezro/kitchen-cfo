@@ -4,11 +4,10 @@
 // No heavy PDF library needed — lean on browser's print engine.
 
 import { NextRequest, NextResponse } from "next/server";
-import { prisma } from "@/lib/db";
 import { requireTenantRestaurantId, handleTenantError } from "@/lib/tenant";
 import { createRouteLogger } from "@/lib/logger";
 import { escapeHtml } from "@/lib/sanitize";
-import type { WeeklyMetricsJSON } from "@/domain/types";
+import { getWeeklyReportContext } from "@/services/reports/report-context";
 
 function aud(n: number): string {
   return `$${Math.abs(n).toFixed(2)}`;
@@ -29,12 +28,12 @@ export async function GET(
     const { restaurantId } = await requireTenantRestaurantId();
     const { id } = await params;
 
-    const report = await prisma.weeklyReport.findFirst({ where: { id, restaurantId } });
-    if (!report) {
+    const reportContext = await getWeeklyReportContext(id, restaurantId);
+    if (!reportContext) {
       return NextResponse.json({ error: "Report not found" }, { status: 404 });
     }
 
-    const m = report.metricsJson as unknown as WeeklyMetricsJSON;
+    const { report, metrics: m, actions } = reportContext;
 
     const html = `<!DOCTYPE html>
 <html lang="en">
@@ -116,6 +115,20 @@ export async function GET(
   <h2>Recommended Actions</h2>
   <ol>${m.suggestedChefActions.map((a) => `<li>${escapeHtml(a)}</li>`).join("")}</ol>` : ""}
 
+  ${actions.length > 0 ? `
+  <h2>Action Plan</h2>
+  <table>
+    <tr><th>Owner</th><th>Action</th><th>Due</th><th>Impact</th></tr>
+    ${actions.slice(0, 5).map((action) => `
+    <tr>
+      <td>${escapeHtml(action.owner)}</td>
+      <td>${escapeHtml(action.title)}</td>
+      <td>${escapeHtml(action.due)}</td>
+      <td>${action.impactAud > 0 ? aud(action.impactAud) : 'Foundational'}</td>
+    </tr>
+    `).join("")}
+  </table>` : ""}
+
   ${report.narrativeOwner ? `
   <h2>Owner Brief</h2>
   <div class="narrative">${escapeHtml(report.narrativeOwner)}</div>` : ""}
@@ -123,6 +136,10 @@ export async function GET(
   ${report.narrativeChef ? `
   <h2>Chef Brief</h2>
   <div class="narrative">${escapeHtml(report.narrativeChef)}</div>` : ""}
+
+  ${report.narrativeStatus === "FAILED" ? `
+  <h2>Narrative Status</h2>
+  <div class="narrative">Narrative generation failed. The financial report and structured action plan remain valid.${report.narrativeError ? ` Error: ${escapeHtml(report.narrativeError)}` : ""}</div>` : ""}
 
   <p class="meta" style="margin-top:24px">ProfitLens · ${escapeHtml(m.restaurant)} · Confidential</p>
 </body>

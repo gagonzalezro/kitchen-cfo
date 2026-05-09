@@ -19,10 +19,10 @@ export function applySecurityHeaders(response: NextResponse): NextResponse {
   // Strict referrer for auth and admin pages
   response.headers.set("Referrer-Policy", "strict-origin-when-cross-origin");
 
-  // Minimal permissions policy — no geolocation, camera, microphone
+  // Minimal permissions policy — camera enabled for same-origin (mobile invoice scan)
   response.headers.set(
     "Permissions-Policy",
-    "geolocation=(), camera=(), microphone=()"
+    "geolocation=(), camera=(self), microphone=()"
   );
 
   // HSTS (1 year) — only effective over HTTPS

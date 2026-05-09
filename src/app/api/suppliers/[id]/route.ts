@@ -4,7 +4,8 @@
 
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
-import { requireTenantRestaurantId, handleTenantError } from "@/lib/tenant";
+import { handleTenantError } from "@/lib/tenant";
+import { requirePermission } from "@/lib/route-guards";
 import { UpdateSupplierSchema } from "@/domain/schemas/suppliers";
 
 export async function PUT(
@@ -12,7 +13,7 @@ export async function PUT(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    const { brandId } = await requireTenantRestaurantId();
+    const { brandId } = await requirePermission("suppliers:write");
     const { id } = await params;
 
     const existing = await prisma.supplier.findFirst({
@@ -47,7 +48,7 @@ export async function DELETE(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    const { brandId } = await requireTenantRestaurantId();
+    const { brandId } = await requirePermission("suppliers:write");
     const { id } = await params;
 
     const existing = await prisma.supplier.findFirst({

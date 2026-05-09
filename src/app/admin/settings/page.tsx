@@ -1,9 +1,9 @@
 "use client";
 
-// /admin/settings — Restaurant settings (concept, emails, FC% target, feature flags)
+// /admin/settings — Restaurant settings (concept, emails, FC% target, feature flags, AI scan)
 
 import { useCallback, useEffect, useState } from "react";
-import { Download, History, Save, Loader2, Sliders } from "lucide-react";
+import { Download, History, Save, Loader2, Sliders, ScanLine, CheckCircle2, AlertTriangle } from "lucide-react";
 import Link from "next/link";
 import { toast } from "sonner";
 import { useSession } from "@/lib/auth-client";
@@ -16,6 +16,18 @@ import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import {
+  FLAG_CATEGORY_LABELS,
+  FLAG_CATEGORY_ORDER,
+  type FlagCategory,
+} from "@/domain/config/feature-flags";
 
 type CalibrationEntry = {
   id: string;
@@ -29,7 +41,7 @@ type CalibrationEntry = {
 type FlagEntry = {
   id: string;
   description: string;
-  category: string;
+  category: FlagCategory;
   defaultOn: boolean;
   enabled: boolean;
   hasOverride: boolean;
@@ -44,6 +56,16 @@ type RestaurantData = {
   foodCostTargetPct: number;
 };
 
+type ScanConfigData = {
+  scanProvider: string | null;
+  ollamaVisionModel: string | null;
+  ollamaBaseUrl: string | null;
+  resolvedProvider: string | null;
+  hasAnthropicKey: boolean;
+  envOllamaVisionModel: string | null;
+  ollama: { available: boolean; baseUrl: string; error: string | null };
+};
+
 export default function SettingsPage() {
   const session = useSession();
   const [loading, setLoading] = useState(true);
@@ -52,12 +74,19 @@ export default function SettingsPage() {
   const [flags, setFlags] = useState<FlagEntry[]>([]);
   const [flagSaving, setFlagSaving] = useState<string | null>(null);
 
-  // Form state
+  // Restaurant form state
   const [name, setName] = useState("");
   const [concept, setConcept] = useState("");
   const [ownerEmail, setOwnerEmail] = useState("");
   const [chefEmail, setChefEmail] = useState("");
   const [targetPct, setTargetPct] = useState("");
+
+  // AI scan config state
+  const [scanConfig, setScanConfig] = useState<ScanConfigData | null>(null);
+  const [scanProvider, setScanProvider] = useState<string>("");
+  const [ollamaVisionModel, setOllamaVisionModel] = useState("");
+  const [ollamaBaseUrl, setOllamaBaseUrl] = useState("");
+  const [scanSaving, setScanSaving] = useState(false);
 
   const loadCalibrations = useCallback(() => {
     fetch("/api/calibrations")
@@ -73,8 +102,9 @@ export default function SettingsPage() {
       fetch("/api/restaurant").then((r) => r.json()),
       fetch("/api/calibrations").then((r) => r.json()).catch(() => []),
       fetch("/api/admin/feature-flags").then((r) => r.json()).catch(() => []),
+      fetch("/api/admin/scan-config").then((r) => r.json()).catch(() => null),
     ])
-      .then(([d, cals, fl]: [RestaurantData, CalibrationEntry[], FlagEntry[]]) => {
+      .then(([d, cals, fl, sc]: [RestaurantData, CalibrationEntry[], FlagEntry[], ScanConfigData | null]) => {
         if (cancelled) return;
         setName(d.name);
         setConcept(d.concept ?? "");
@@ -83,6 +113,12 @@ export default function SettingsPage() {
         setTargetPct(String(d.foodCostTargetPct));
         if (Array.isArray(cals)) setCalibrations(cals);
         if (Array.isArray(fl)) setFlags(fl);
+        if (sc) {
+          setScanConfig(sc);
+          setScanProvider(sc.scanProvider ?? "auto");
+          setOllamaVisionModel(sc.ollamaVisionModel ?? "");
+          setOllamaBaseUrl(sc.ollamaBaseUrl ?? "");
+        }
       })
       .catch(() => { if (!cancelled) toast.error("Failed to load settings"); })
       .finally(() => { if (!cancelled) setLoading(false); });
@@ -118,6 +154,33 @@ export default function SettingsPage() {
       toast.error("Network error");
     } finally {
       setSaving(false);
+    }
+  }
+
+  async function handleSaveScan() {
+    setScanSaving(true);
+    try {
+      const res = await fetch("/api/admin/scan-config", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          scanProvider: scanProvider === "auto" ? null : scanProvider,
+          ollamaVisionModel: ollamaVisionModel.trim() || null,
+          ollamaBaseUrl: ollamaBaseUrl.trim() || null,
+        }),
+      });
+      if (!res.ok) {
+        const err = await res.json();
+        toast.error(err.error ?? "Save failed");
+        return;
+      }
+      const updated: ScanConfigData = await res.json();
+      setScanConfig((prev) => prev ? { ...prev, ...updated } : updated);
+      toast.success("Scan provider saved");
+    } catch {
+      toast.error("Network error");
+    } finally {
+      setScanSaving(false);
     }
   }
 
@@ -289,6 +352,114 @@ export default function SettingsPage() {
         </CardContent>
       </Card>
 
+      {/* AI Scan Provider */}
+      {scanConfig && (
+        <Card className="rounded-xl border border-border/70 bg-secondary/50 shadow-none">
+          <CardContent className="flex flex-col gap-5 px-6 py-6">
+            <div className="flex items-center gap-2">
+              <ScanLine className="size-4 text-muted-foreground" />
+              <h2 className="text-sm font-semibold">AI Scan Provider</h2>
+              {scanConfig.resolvedProvider ? (
+                <Badge variant="secondary" className="text-xs gap-1">
+                  <CheckCircle2 className="size-3" />
+                  {scanConfig.resolvedProvider === "ollama" ? "Local AI" : "Anthropic"}
+                </Badge>
+              ) : (
+                <Badge variant="destructive" className="text-xs gap-1">
+                  <AlertTriangle className="size-3" />
+                  Not configured
+                </Badge>
+              )}
+            </div>
+
+            <p className="text-xs text-muted-foreground">
+              Select which AI provider scans supplier invoices at{" "}
+              <Link href="/admin/purchases/scan" className="underline underline-offset-2">
+                Purchases → Scan Invoice
+              </Link>
+              .
+            </p>
+
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div className="flex flex-col gap-1.5">
+                <Label htmlFor="scanProvider">Provider</Label>
+                <Select value={scanProvider} onValueChange={setScanProvider}>
+                  <SelectTrigger id="scanProvider">
+                    <SelectValue placeholder="Auto-detect" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="auto">Auto-detect</SelectItem>
+                    <SelectItem value="ollama">Ollama (local)</SelectItem>
+                    <SelectItem value="anthropic">Anthropic (Claude)</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+
+              <div className="flex flex-col gap-1.5">
+                <Label htmlFor="ollamaVisionModel">
+                  Ollama vision model
+                </Label>
+                <Input
+                  id="ollamaVisionModel"
+                  value={ollamaVisionModel}
+                  onChange={(e) => setOllamaVisionModel(e.target.value)}
+                  placeholder={scanConfig.envOllamaVisionModel ?? "e.g. llava:latest"}
+                  disabled={scanProvider === "anthropic"}
+                />
+              </div>
+            </div>
+
+            {(scanProvider === "ollama" || scanProvider === "auto") && (
+              <div className="flex flex-col gap-1.5">
+                <Label htmlFor="ollamaBaseUrl">Ollama base URL</Label>
+                <Input
+                  id="ollamaBaseUrl"
+                  value={ollamaBaseUrl}
+                  onChange={(e) => setOllamaBaseUrl(e.target.value)}
+                  placeholder="http://127.0.0.1:11434 (default)"
+                />
+              </div>
+            )}
+
+            {/* Ollama status */}
+            {scanProvider !== "anthropic" && (
+              <div className={`flex items-center gap-2 rounded-lg border px-3 py-2 text-xs ${
+                scanConfig.ollama.available
+                  ? "border-(--tone-success-border) bg-(--tone-success-bg)/20 text-(--tone-success-foreground)"
+                  : "border-(--tone-danger-border) bg-(--tone-danger-bg)/20 text-(--tone-danger-foreground)"
+              }`}>
+                {scanConfig.ollama.available ? (
+                  <CheckCircle2 className="size-3.5 shrink-0" />
+                ) : (
+                  <AlertTriangle className="size-3.5 shrink-0" />
+                )}
+                {scanConfig.ollama.available
+                  ? `Ollama running at ${scanConfig.ollama.baseUrl}`
+                  : (scanConfig.ollama.error ?? "Ollama not reachable")}
+              </div>
+            )}
+
+            {scanProvider === "anthropic" && !scanConfig.hasAnthropicKey && (
+              <div className="flex items-center gap-2 rounded-lg border border-(--tone-danger-border) bg-(--tone-danger-bg)/20 px-3 py-2 text-xs text-(--tone-danger-foreground)">
+                <AlertTriangle className="size-3.5 shrink-0" />
+                ANTHROPIC_API_KEY is not set. Add it to your environment variables.
+              </div>
+            )}
+
+            <div className="flex justify-end">
+              <Button onClick={handleSaveScan} disabled={scanSaving}>
+                {scanSaving ? (
+                  <Loader2 className="mr-1 size-4 animate-spin" />
+                ) : (
+                  <Save className="mr-1 size-4" />
+                )}
+                Save scan settings
+              </Button>
+            </div>
+          </CardContent>
+        </Card>
+      )}
+
       {/* Feature Flags */}
       {flags.length > 0 && (
         <Card className="rounded-xl border border-border/70 bg-secondary/50 shadow-none">
@@ -299,12 +470,14 @@ export default function SettingsPage() {
               <Badge variant="secondary" className="text-xs">{flags.length}</Badge>
             </div>
 
-            {(["detector", "narrative", "engine"] as const).map((cat) => {
+            {FLAG_CATEGORY_ORDER.map((cat) => {
               const group = flags.filter((f) => f.category === cat);
               if (group.length === 0) return null;
               return (
                 <div key={cat} className="flex flex-col gap-2">
-                  <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">{cat}</p>
+                  <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
+                    {FLAG_CATEGORY_LABELS[cat]}
+                  </p>
                   {group.map((flag) => (
                     <div
                       key={flag.id}

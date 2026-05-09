@@ -2,6 +2,7 @@ import type { ActionMemory } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import { getOptionalPrismaDelegate } from "@/lib/prisma-compat";
 import type { WeeklyMetricsJSON } from "@/domain/types";
+import { normalizeWeeklyMetrics } from "@/domain/weekly-metrics";
 import {
   buildTrendDirection,
   extractIngredientEvents,
@@ -90,7 +91,7 @@ export async function getIngredientIntelligence(
   );
 
   const parsedReports = reports
-    .map((report) => report.metricsJson as unknown as WeeklyMetricsJSON)
+    .map((report) => normalizeWeeklyMetrics(report.metricsJson) as WeeklyMetricsJSON)
     .filter(Boolean);
 
   const weekKeys = sortWeekKeys(parsedReports.map((report) => report.weekStart));

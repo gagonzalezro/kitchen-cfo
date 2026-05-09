@@ -71,12 +71,19 @@ export function RestaurantSwitcher() {
     loadRestaurants();
   }, []);
 
-  const active = items.find((r) => r.isActive) ?? items[0];
+  const active = items.find((r) => r.isActive) ?? items[0] ?? {
+    id: "demo-fonda-mexican",
+    name: "Fonda Mexican",
+    concept: null,
+    parentId: null,
+    role: "OWNER",
+    isActive: true,
+  };
 
   // The "brand" for branch creation:
   //   - if active is a branch → its parent is the brand
   //   - if active is standalone → it is the brand
-  const activeBrandId = active?.parentId ?? active?.id ?? null;
+  const activeBrandId = items.length > 0 ? active.parentId ?? active.id : null;
 
   function handleSwitch(restaurantId: string) {
     if (restaurantId === active?.id) return;
@@ -132,10 +139,13 @@ export function RestaurantSwitcher() {
     }
   }
 
-  if (loading || items.length === 0) {
-    // Don't flash content before load — show a subtle placeholder
+  if (loading) {
     return (
-      <div className="h-8 w-28 animate-pulse rounded-md bg-white/8" />
+      <Button variant="outline" size="lg" className="max-w-64 justify-between rounded-lg bg-white text-foreground">
+        <Building2 data-icon="inline-start" />
+        <span className="truncate">Fonda Mexican</span>
+        <ChevronDown data-icon="inline-end" />
+      </Button>
     );
   }
 
@@ -156,18 +166,18 @@ export function RestaurantSwitcher() {
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
           <Button
-            variant="ghost"
-            size="sm"
+            variant="outline"
+            size="lg"
             disabled={switching}
-            className="h-8 max-w-55 gap-1.5 text-xs font-medium text-white/70 hover:bg-white/8 hover:text-white data-[state=open]:bg-white/8 data-[state=open]:text-white"
+            className="max-w-64 justify-between rounded-lg bg-white text-foreground"
           >
             {switching ? (
-              <Loader2 className="size-3.5 animate-spin" />
+              <Loader2 data-icon="inline-start" className="animate-spin" />
             ) : (
-              <Building2 className="size-3.5 shrink-0" />
+              <Building2 data-icon="inline-start" />
             )}
             <span className="truncate">{triggerLabel}</span>
-            <ChevronDown className="size-3 shrink-0 opacity-50" />
+            <ChevronDown data-icon="inline-end" />
           </Button>
         </DropdownMenuTrigger>
 
@@ -181,9 +191,9 @@ export function RestaurantSwitcher() {
                   className="cursor-pointer gap-2 text-xs"
                   onClick={() => handleSwitch(brand.id)}
                 >
-                  <Store className="size-3.5 shrink-0 text-muted-foreground" />
+                  <Store />
                   <span className="flex-1 truncate font-medium">{brand.name}</span>
-                  {brand.isActive && <Check className="size-3.5 shrink-0" />}
+                  {brand.isActive && <Check />}
                 </DropdownMenuItem>
 
                 {/* Branch rows — indented under brand */}
@@ -193,9 +203,9 @@ export function RestaurantSwitcher() {
                     className="cursor-pointer gap-2 pl-7 text-xs"
                     onClick={() => handleSwitch(branch.id)}
                   >
-                    <GitBranch className="size-3 shrink-0 text-muted-foreground" />
+                    <GitBranch />
                     <span className="flex-1 truncate">{branch.name}</span>
-                    {branch.isActive && <Check className="size-3.5 shrink-0" />}
+                    {branch.isActive && <Check />}
                   </DropdownMenuItem>
                 ))}
               </div>
@@ -212,7 +222,7 @@ export function RestaurantSwitcher() {
             className="cursor-pointer gap-2 text-xs"
             onClick={() => { setNewName(""); setDialogMode("restaurant"); }}
           >
-            <Plus className="size-3.5 shrink-0" />
+            <Plus />
             New restaurant
           </DropdownMenuItem>
 
@@ -220,7 +230,7 @@ export function RestaurantSwitcher() {
             className="cursor-pointer gap-2 text-xs"
             onClick={() => { setNewName(""); setDialogMode("branch"); }}
           >
-            <GitBranch className="size-3.5 shrink-0" />
+            <GitBranch />
             New branch
           </DropdownMenuItem>
         </DropdownMenuContent>

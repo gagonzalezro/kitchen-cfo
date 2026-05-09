@@ -12,6 +12,7 @@ import {
 import {
   normalizeToBaseQuantity,
   NormalizationError,
+  mergeConversions,
   packsToConversions,
   tryNormalizeFallback,
 } from "@/domain/purchases/normalize";
@@ -153,6 +154,7 @@ export async function preparePurchaseUpload(params: {
         id: true,
         name: true,
         baseUnit: true,
+        conversions: true,
         packs: { select: { packName: true, factor: true } },
       },
     })
@@ -160,7 +162,10 @@ export async function preparePurchaseUpload(params: {
     id: ingredient.id,
     name: ingredient.name,
     baseUnit: ingredient.baseUnit,
-    conversions: packsToConversions(ingredient.packs),
+    conversions: mergeConversions(
+      (ingredient.conversions as Record<string, number> | null | undefined) ?? null,
+      packsToConversions(ingredient.packs),
+    ),
   }));
 
   const matchedLines: MatchedPurchaseLine[] = [];

@@ -33,6 +33,18 @@ ABSOLUTE RULES:
 8. Reference narrativeNotes[] for additional guardrails.
 9. Tone: professional, direct, financially literate.
 10. Never use emojis. Never say "I".
+11. Prioritize extraordinary clarity over style:
+   - Use plain language and short sentences.
+   - One idea per sentence.
+   - Put the most important number first.
+   - Name the issue, the impact, and the next move explicitly.
+   - Avoid vague words like "concerning", "notable", or "strong" unless tied to a number.
+12. Format the response as 4 short paragraphs separated by blank lines:
+   - "Bottom line:"
+   - "What changed:"
+   - "What to do next:"
+   - "Savings at stake:"
+13. Each paragraph must be 1-2 sentences maximum.
 `;
 
 export const OWNER_USER_PROMPT = (json: string, priorJson?: string, priorWeeksJson?: string) => {
@@ -88,6 +100,17 @@ ABSOLUTE RULES:
 8. If DCI is LOW: mention data is partial.
 9. Reference narrativeNotes[] for additional context.
 10. No emojis. Address as "the kitchen" or "the team".
+11. Prioritize extraordinary clarity over style:
+    - Use simple kitchen language and short sentences.
+    - One operational point per sentence.
+    - Put the ingredient, change, and action in the same sentence whenever possible.
+    - Avoid abstract advice. Say exactly what to tighten, check, or repeat.
+12. Format the response as 4 short paragraphs separated by blank lines:
+    - "This week:"
+    - "What moved:"
+    - "Kitchen actions:"
+    - "Single focus:"
+13. Each paragraph must be 1-2 sentences maximum.
 `;
 
 export const CHEF_USER_PROMPT = (json: string, priorJson?: string, priorWeeksJson?: string) => {

@@ -51,24 +51,44 @@ export function deriveInsights(
       continue;
     }
 
-    priceIssueIds.add(drop.ingredientId);
-
     const severity: InsightSeverity =
       drop.weeklyImpactAud > 100 ? "critical" : "notable";
 
-    insights.push({
-      type: "price_spike",
-      severity,
-      ingredientId: drop.ingredientId,
-      ingredientName: drop.ingredientName,
-      headline: `${drop.ingredientName} cost variance ${aud(drop.weeklyImpactAud)} above theoretical`,
-      explanation:
-        drop.priceChangePct !== 0
-          ? `AP price moved ${pct(Math.abs(drop.priceChangePct))}, adding ${aud(drop.weeklyImpactAud)} to this week's food cost.`
-          : `Actual spend exceeded theoretical by ${aud(drop.weeklyImpactAud)} this week.`,
-      actionable: `Review ${drop.ingredientName} supplier pricing or negotiate current invoice terms.`,
-      impactAud: drop.weeklyImpactAud,
-    });
+    // Classify by price movement — only flag as price_spike when price genuinely rose.
+    // Consistent with RULES.PRICE_VARIANCE_THRESHOLD_PCT (5%).
+    const isGenuinePriceSpike = drop.priceChangePct > 5;
+    const isPriceImproved = drop.priceChangePct < -5;
+
+    if (isGenuinePriceSpike) {
+      priceIssueIds.add(drop.ingredientId);
+
+      insights.push({
+        type: "price_spike",
+        severity,
+        ingredientId: drop.ingredientId,
+        ingredientName: drop.ingredientName,
+        headline: `${drop.ingredientName} cost variance ${aud(drop.weeklyImpactAud)} above theoretical`,
+        explanation: `AP price moved ${pct(Math.abs(drop.priceChangePct))}, adding ${aud(drop.weeklyImpactAud)} to this week's food cost.`,
+        actionable: `Review ${drop.ingredientName} supplier pricing or negotiate current invoice terms.`,
+        impactAud: drop.weeklyImpactAud,
+      });
+    } else {
+      // Price flat or improved — issue is ordering volume above recipe expectation
+      const explanation = isPriceImproved
+        ? `Supplier price improved ${pct(Math.abs(drop.priceChangePct))} — but ordering volume drove actual spend ${aud(drop.weeklyImpactAud)} above recipe expectation.`
+        : `No price change — actual spend exceeded theoretical by ${aud(drop.weeklyImpactAud)} due to ordering volume above recipe expectation.`;
+
+      insights.push({
+        type: "over_purchase",
+        severity,
+        ingredientId: drop.ingredientId,
+        ingredientName: drop.ingredientName,
+        headline: `${drop.ingredientName} cost variance ${aud(drop.weeklyImpactAud)} above theoretical`,
+        explanation,
+        actionable: `Review ${drop.ingredientName} ordering quantities — compare against recipe targets and reduce par levels.`,
+        impactAud: drop.weeklyImpactAud,
+      });
+    }
   }
 
   // ── 2. Usage anomalies (from wasteFlags) ──────────────────────────────
@@ -415,10 +435,10 @@ export function deriveInsights(
     type: "variance_summary",
     severity: "informational",
     headline: `Weekly variance: ${metrics.varianceDirection === "OVER" ? "+" : metrics.varianceDirection === "UNDER" ? "-" : ""}${aud(metrics.varianceAud)} (${metrics.varianceDirection})`,
-    explanation: `Revenue ${aud(metrics.salesTotal)}, real FC ${pct(metrics.foodCostRealPct)} vs theoretical ${pct(metrics.foodCostTheoreticalPct)}. Potential savings: ${aud(metrics.potentialSavingsAud)}.`,
+    explanation: `Revenue ${aud(metrics.salesTotal)}, real FC ${pct(metrics.foodCostRealPct)} vs theoretical ${pct(metrics.foodCostTheoreticalPct)}. Recoverable margin: ${aud(metrics.recoverableMarginAud ?? metrics.potentialSavingsAud)}.`,
     actionable:
-      metrics.potentialSavingsAud > 0
-        ? `Executing the top actions could recover up to ${aud(metrics.potentialSavingsAud)} this week.`
+      (metrics.recoverableMarginAud ?? metrics.potentialSavingsAud) > 0
+        ? `Executing the top actions could recover up to ${aud(metrics.recoverableMarginAud ?? metrics.potentialSavingsAud)} this week.`
         : "No material savings signal this week.",
     impactAud: Math.abs(metrics.varianceAud),
   });

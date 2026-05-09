@@ -10,6 +10,7 @@ import { CreatePurchaseBatchSchema } from "@/domain/schemas/purchases";
 import {
   normalizeToBaseQuantity,
   NormalizationError,
+  mergeConversions,
   packsToConversions,
 } from "@/domain/purchases/normalize";
 import { Decimal } from "decimal.js";
@@ -190,7 +191,10 @@ export async function POST(request: NextRequest) {
           unit: line.unit,
           totalCost: line.totalCost,
           invoiceUnit: line.invoiceUnit,
-          ingredientConversions: packsToConversions(ingredient.packs),
+          ingredientConversions: mergeConversions(
+            (ingredient.conversions as Record<string, number> | null | undefined) ?? null,
+            packsToConversions(ingredient.packs),
+          ),
           ingredientBaseUnit: ingredient.baseUnit,
         });
 

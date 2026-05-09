@@ -21,13 +21,24 @@ import { Prisma } from "@prisma/client";
 import {
   calculateWeeklyMetrics,
   EngineGuardrailError,
-  type EngineInput,
 } from "@/domain/engine/calculateWeeklyMetrics";
+import { deriveInsights } from "@/domain/insights/derive";
 import { fetchReportData } from "@/app/api/reports/_queries";
-import { generateNarrative } from "@/services/llm/generateNarrative";
+import {
+  generateNarrative,
+  getDefaultNarrativeMode,
+  parseNarrativeMode,
+  type NarrativeMode,
+} from "@/services/llm/generateNarrative";
 import { sendOwnerReport, sendChefReport } from "@/services/email/sendReport";
 import { resolveFlags } from "@/services/feature-flags/feature-flag-service";
-import type { WeeklyMetricsJSON } from "@/domain/types";
+import { buildReportActions } from "@/services/reports/report-artifacts";
+import { buildReportHistoryContext } from "@/services/reports/report-history";
+import {
+  buildReportSnapshot,
+  getPriceSnapshot,
+  type PriceSnapshot,
+} from "@/services/reports/report-snapshot";
 
 // Re-export so callers can catch it without importing from engine
 export { EngineGuardrailError };
@@ -47,14 +58,15 @@ export interface PipelineInput {
 export interface PipelineResult {
   reportId: string;
   status: string;
+  narrativeStatus: string;
+  narrativeError: string | null;
   dci: string;
   salesTotal: number;
   foodCostRealPct: number;
   varianceAud: number;
+  recoverableMarginAud: number;
   potentialSavingsAud: number;
 }
-
-type PriceSnapshot = Record<string, { name: string; priceAP: number }>;
 
 /** Thrown when another run is already in progress for the same week. */
 export class ConcurrentRunError extends Error {
@@ -76,47 +88,12 @@ export class ReportAlreadySentError extends Error {
 
 // ── Helpers ────────────────────────────────────────────────────────────────
 
-function buildPriceSnapshot(ingredients: EngineInput["ingredients"]): {
-  ingredientPrices: PriceSnapshot;
-  capturedAt: string;
-} {
-  return {
-    ingredientPrices: Object.fromEntries(
-      ingredients.map((i) => [i.id, { name: i.name, priceAP: i.currentPriceAP }])
-    ),
-    capturedAt: new Date().toISOString(),
-  };
-}
-
-function buildNarrativeContext(priorReports: Array<{ metricsJson: unknown }>) {
-  const priorMetrics = priorReports[0]?.metricsJson
-    ? (priorReports[0].metricsJson as unknown as WeeklyMetricsJSON)
-    : null;
-
-  const priorWeeksIngredientUsage: Map<
-    string,
-    { expectedQty: number; actualQty: number }
-  >[] = [];
-
-  for (const pr of priorReports) {
-    const m = pr.metricsJson as unknown as WeeklyMetricsJSON;
-    if (m?.ingredientBreakdown) {
-      const weekMap = new Map<string, { expectedQty: number; actualQty: number }>();
-      for (const ib of m.ingredientBreakdown) {
-        weekMap.set(ib.ingredientId, {
-          expectedQty: ib.theoreticalConsumptionAP,
-          actualQty: ib.actualPurchasedAP,
-        });
-      }
-      priorWeeksIngredientUsage.push(weekMap);
-    }
-  }
-
-  const priorWeeks = priorReports
-    .slice(1)
-    .map((r) => r.metricsJson as unknown as WeeklyMetricsJSON);
-
-  return { priorMetrics, priorWeeks, priorWeeksIngredientUsage };
+function selectNarrativeMode(flags: Record<string, boolean>): NarrativeMode {
+  const envMode = parseNarrativeMode(process.env.NARRATIVE_MODE);
+  if (envMode) return envMode;
+  if (flags["narrative.ollama"] === true) return "ollama";
+  if (flags["narrative.claude"] === true) return "claude";
+  return getDefaultNarrativeMode();
 }
 
 // ── Main Pipeline ──────────────────────────────────────────────────────────
@@ -214,13 +191,13 @@ export async function runReportPipeline(input: PipelineInput): Promise<PipelineR
 
     const { flags, disabledDetectors } = await resolveFlags(restaurantId);
     const shouldUseSnapshotPrices = flags["engine.snapshotPrices"] !== false;
-    const shouldUseClaudeNarrative = flags["narrative.claude"] === true;
+    const narrativeMode = selectNarrativeMode(flags);
     const shouldIncludeChefFocus = flags["narrative.chefFocus"] !== false;
 
     // Use stored snapshot prices on re-generation only when the feature is enabled.
     const priceSnapshot: PriceSnapshot | undefined =
       shouldUseSnapshotPrices && existing?.snapshotJson
-        ? (existing.snapshotJson as { ingredientPrices: PriceSnapshot }).ingredientPrices
+        ? getPriceSnapshot(existing.snapshotJson)
         : undefined;
 
     // ── Step 1: Fetch data ──
@@ -242,7 +219,7 @@ export async function runReportPipeline(input: PipelineInput): Promise<PipelineR
     ]);
 
     const { priorMetrics, priorWeeks, priorWeeksIngredientUsage } =
-      buildNarrativeContext(priorReports);
+      buildReportHistoryContext(priorReports);
 
     if (priorWeeksIngredientUsage.length > 0) {
       engineInput.priorWeeksIngredientUsage = priorWeeksIngredientUsage;
@@ -257,13 +234,18 @@ export async function runReportPipeline(input: PipelineInput): Promise<PipelineR
     log.info("running engine");
 
     const metricsJson = calculateWeeklyMetrics(engineInput);
+    const actionsJson = buildReportActions(
+      metricsJson,
+      deriveInsights(metricsJson, priorMetrics, priorWeeks),
+    );
 
-    // Build snapshot only on first generation; preserve original on re-gen
+    // Build snapshot only on first generation; preserve original on re-gen.
+    const reportSnapshot = buildReportSnapshot(engineInput);
     const snapshotToStore: Prisma.InputJsonValue | Prisma.NullableJsonNullValueInput =
       shouldUseSnapshotPrices
       ? priceSnapshot
         ? (existing!.snapshotJson as Prisma.InputJsonValue)
-        : buildPriceSnapshot(engineInput.ingredients)
+        : (reportSnapshot as unknown as Prisma.InputJsonValue)
       : Prisma.DbNull;
 
     await updateRun({ status: "METRICS_DONE", step: "persist_draft" });
@@ -281,10 +263,15 @@ export async function runReportPipeline(input: PipelineInput): Promise<PipelineR
           where: { restaurantId_weekStart: { restaurantId, weekStart: new Date(weekStart) } },
           update: {
             metricsJson: metricsJson as object,
+            actionsJson: actionsJson as object,
             snapshotJson: snapshotToStore,
             dataConfidence: metricsJson.dci,
-            savingsEstimated: metricsJson.potentialSavingsAud,
+            savingsEstimated: metricsJson.recoverableMarginAud ?? metricsJson.potentialSavingsAud,
             status: "DRAFT",
+            narrativeStatus: "PENDING",
+            narrativeError: null,
+            narrativeOwner: null,
+            narrativeChef: null,
             generatedAt: new Date(),
           },
           create: {
@@ -292,10 +279,12 @@ export async function runReportPipeline(input: PipelineInput): Promise<PipelineR
             weekStart: new Date(weekStart),
             weekEnd: new Date(weekEnd),
             metricsJson: metricsJson as object,
+            actionsJson: actionsJson as object,
             snapshotJson: snapshotToStore,
             dataConfidence: metricsJson.dci,
-            savingsEstimated: metricsJson.potentialSavingsAud,
+            savingsEstimated: metricsJson.recoverableMarginAud ?? metricsJson.potentialSavingsAud,
             status: "DRAFT",
+            narrativeStatus: "PENDING",
           },
         }),
       };
@@ -324,18 +313,24 @@ export async function runReportPipeline(input: PipelineInput): Promise<PipelineR
 
     try {
       narrativeOwner = await generateNarrative(metricsJson, "owner", narrativeCtx, {
-        mode: shouldUseClaudeNarrative ? "claude" : "deterministic",
+        mode: narrativeMode,
       });
 
       narrativeChef = shouldIncludeChefFocus
         ? await generateNarrative(metricsJson, "chef", narrativeCtx, {
-            mode: shouldUseClaudeNarrative ? "claude" : "deterministic",
+            mode: narrativeMode,
           })
         : narrativeOwner;
 
       await prisma.weeklyReport.update({
         where: { id: report.id },
-        data: { narrativeOwner, narrativeChef, status: "GENERATED" },
+        data: {
+          narrativeOwner,
+          narrativeChef,
+          narrativeStatus: "GENERATED",
+          narrativeError: null,
+          status: "GENERATED",
+        },
       });
 
       await updateRun({
@@ -348,9 +343,14 @@ export async function runReportPipeline(input: PipelineInput): Promise<PipelineR
       await prisma.weeklyReport.update({
         where: { id: report.id },
         data: {
-          status: "FAILED",
-          narrativeOwner: "[Narrative generation failed. Metrics are still valid.]",
-          narrativeChef: "[Narrative generation failed. Metrics are still valid.]",
+          status: "GENERATED",
+          narrativeStatus: "FAILED",
+          narrativeError:
+            llmError instanceof Error
+              ? llmError.message
+              : "Narrative generation failed",
+          narrativeOwner: null,
+          narrativeChef: null,
         },
       });
 
@@ -363,11 +363,17 @@ export async function runReportPipeline(input: PipelineInput): Promise<PipelineR
 
       return {
         reportId: report.id,
-        status: "FAILED",
+        status: "GENERATED",
+        narrativeStatus: "FAILED",
+        narrativeError:
+          llmError instanceof Error
+            ? llmError.message
+            : "Narrative generation failed",
         dci: metricsJson.dci,
         salesTotal: metricsJson.salesTotal,
         foodCostRealPct: metricsJson.foodCostRealPct,
         varianceAud: metricsJson.varianceAud,
+        recoverableMarginAud: metricsJson.recoverableMarginAud ?? metricsJson.potentialSavingsAud,
         potentialSavingsAud: metricsJson.potentialSavingsAud,
       };
     }
@@ -425,10 +431,13 @@ export async function runReportPipeline(input: PipelineInput): Promise<PipelineR
     return {
       reportId: report.id,
       status: finalReport.status,
+      narrativeStatus: "GENERATED",
+      narrativeError: null,
       dci: metricsJson.dci,
       salesTotal: metricsJson.salesTotal,
       foodCostRealPct: metricsJson.foodCostRealPct,
       varianceAud: metricsJson.varianceAud,
+      recoverableMarginAud: metricsJson.recoverableMarginAud ?? metricsJson.potentialSavingsAud,
       potentialSavingsAud: metricsJson.potentialSavingsAud,
     };
   } catch (error) {

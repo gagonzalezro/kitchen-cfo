@@ -1,216 +1,279 @@
-import { AlertTriangle, CheckCircle2, Info, Store } from "lucide-react";
+import { ChevronDown } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Separator } from "@/components/ui/separator";
 import { cn } from "@/lib/utils";
-import { formatPct } from "@/lib/format";
+import {
+  formatBriefAud,
+  formatWeekRange,
+  type DecisionAction,
+  type DecisionContextItem,
+  type DecisionDriver,
+  type DecisionNumber,
+  type DecisionTone,
+  type ReportDecisionBrief,
+} from "@/services/reports/report-decision-brief";
 
 type Props = {
-  restaurant: string;
-  weekStart: string;
-  weekEnd: string;
-  dci: "HIGH" | "MEDIUM" | "LOW";
-  dciScore?: number;
-  status: string;
-  foodCostTargetPct: number;
-  recipeCoveragePct: number;
-  salesDaysCount: number;
-  dciReasons: string[];
+  brief: ReportDecisionBrief;
 };
 
-const STATUS_VARIANT: Record<
-  string,
-  "default" | "secondary" | "destructive" | "outline"
+const TONE_STYLES: Record<
+  DecisionTone,
+  {
+    badge: string;
+    panel: string;
+    accent: string;
+    muted: string;
+  }
 > = {
-  GENERATED: "default",
-  SENT: "default",
-  DRAFT: "secondary",
-  FAILED: "destructive",
-};
-
-const DCI_CONFIG = {
-  HIGH: {
-    icon: CheckCircle2,
-    label: "High confidence",
-    description:
-      "Full data coverage. This week is solid enough for firm operational decisions.",
-    badgeVariant: "default" as const,
-    bannerClass:
-      "border-(--tone-success-border) bg-(--tone-success-bg) text-(--tone-success-foreground)",
-    iconClass: "text-(--tone-success-foreground)",
+  default: {
+    badge: "border-border/60 bg-background/70 text-muted-foreground",
+    panel: "border-border/55 bg-background/35",
+    accent: "text-foreground",
+    muted: "text-muted-foreground",
   },
-  MEDIUM: {
-    icon: Info,
-    label: "Medium confidence",
-    description: "Directionally useful, but some coverage is still partial.",
-    badgeVariant: "secondary" as const,
-    bannerClass: "border-border/80 bg-secondary/60 text-foreground",
-    iconClass: "text-muted-foreground",
+  warning: {
+    badge: "border-(--tone-warning-border) bg-(--tone-warning-bg)/35 text-(--tone-warning-foreground)",
+    panel: "border-(--tone-warning-border) bg-(--tone-warning-bg)/16",
+    accent: "text-(--tone-warning-foreground)",
+    muted: "text-muted-foreground",
   },
-  LOW: {
-    icon: AlertTriangle,
-    label: "Low confidence — verify before acting",
-    description:
-      "Sales or purchase data is incomplete. Use as an indicative guide and cross-check with kitchen context.",
-    badgeVariant: "destructive" as const,
-    bannerClass:
-      "border-(--tone-danger-border) bg-(--tone-danger-bg) text-(--tone-danger-foreground)",
-    iconClass: "text-(--tone-danger-foreground)",
+  success: {
+    badge: "border-(--tone-success-border) bg-(--tone-success-bg)/35 text-(--tone-success-foreground)",
+    panel: "border-(--tone-success-border) bg-(--tone-success-bg)/16",
+    accent: "text-(--tone-success-foreground)",
+    muted: "text-muted-foreground",
+  },
+  danger: {
+    badge: "border-(--tone-danger-border) bg-(--tone-danger-bg)/35 text-(--tone-danger-foreground)",
+    panel: "border-(--tone-danger-border) bg-(--tone-danger-bg)/16",
+    accent: "text-(--tone-danger-foreground)",
+    muted: "text-muted-foreground",
   },
 };
 
-function formatWeekRange(weekStart: string, weekEnd: string) {
-  const start = new Date(weekStart);
-  const end = new Date(weekEnd);
-  const startLabel = start.toLocaleDateString("en-AU", {
-    month: "short",
-    day: "numeric",
-  });
-  const endLabel = end.toLocaleDateString("en-AU", {
-    month: "short",
-    day: "numeric",
-    year: "numeric",
-  });
-  return `${startLabel} – ${endLabel}`;
+function MetricTile({ number }: { number: DecisionNumber }) {
+  const tone = TONE_STYLES[number.tone];
+
+  return (
+    <div
+      className={cn(
+        "rounded-2xl border px-4 py-4 shadow-none transition-colors",
+        tone.panel,
+      )}
+    >
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <p className="metric-label">{number.label}</p>
+          <p className={cn("mt-2 text-[1.5rem] font-semibold tracking-[-0.05em]", tone.accent)}>
+            {number.value}
+          </p>
+          <p className={cn("mt-1 text-sm leading-6", tone.muted)}>{number.note}</p>
+        </div>
+      </div>
+    </div>
+  );
 }
 
-export function ReportSummary({
-  restaurant,
-  weekStart,
-  weekEnd,
-  dci,
-  dciScore,
-  status,
-  foodCostTargetPct,
-  recipeCoveragePct,
-  salesDaysCount,
-  dciReasons,
-}: Props) {
-  const config = DCI_CONFIG[dci];
-  const Icon = config.icon;
+function DriverTile({ driver }: { driver: DecisionDriver }) {
+  const tone = TONE_STYLES[driver.tone];
+
+  return (
+    <div
+      className={cn(
+        "rounded-2xl border px-4 py-4 shadow-none transition-colors",
+        tone.panel,
+      )}
+    >
+      <div className="flex items-start justify-between gap-4">
+        <div className="min-w-0">
+          <p className="text-sm font-semibold leading-6 text-foreground">{driver.title}</p>
+          <p className="mt-1 text-sm leading-6 text-muted-foreground">{driver.detail}</p>
+        </div>
+        <Badge
+          variant="outline"
+          className={cn("rounded-full px-2.5 py-1 text-[0.68rem] tabular-nums", tone.badge)}
+        >
+          {formatBriefAud(driver.impactAud, true)}
+        </Badge>
+      </div>
+    </div>
+  );
+}
+
+function ActionTile({ action, index }: { action: DecisionAction; index: number }) {
+  const tone = TONE_STYLES[action.tone];
+
+  return (
+    <li
+      className={cn(
+        "rounded-2xl border px-4 py-4 shadow-none transition-colors",
+        tone.panel,
+      )}
+    >
+      <div className="flex items-start justify-between gap-4">
+        <div className="min-w-0">
+          <div className="flex items-center gap-3">
+            <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-muted/60 text-[0.7rem] font-medium text-muted-foreground">
+              {index + 1}
+            </span>
+            <p className="text-sm font-semibold leading-6 text-foreground">{action.title}</p>
+          </div>
+          <p className="mt-1 text-sm leading-6 text-muted-foreground">{action.detail}</p>
+          <p className="mt-2 text-xs uppercase tracking-[0.12em] text-muted-foreground">
+            {action.owner} · {action.due}
+          </p>
+        </div>
+        <Badge
+          variant="outline"
+          className={cn("rounded-full px-2.5 py-1 text-[0.68rem] tabular-nums", tone.badge)}
+        >
+          {formatBriefAud(action.impactAud, true)}
+        </Badge>
+      </div>
+    </li>
+  );
+}
+
+function ContextTile({ item }: { item: DecisionContextItem }) {
+  return (
+    <div className="rounded-2xl border border-border/50 bg-background/35 px-4 py-4">
+      <p className="metric-label">{item.label}</p>
+      <p className="mt-2 text-sm font-medium leading-6 text-foreground">{item.value}</p>
+      <p className="mt-1 text-sm leading-6 text-muted-foreground">{item.note}</p>
+    </div>
+  );
+}
+
+function HiddenSignalTile({ driver }: { driver: DecisionDriver }) {
+  return (
+    <div className="rounded-2xl border border-border/45 bg-card/30 px-4 py-3">
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <p className="text-sm font-medium leading-6 text-foreground">{driver.title}</p>
+          <p className="mt-1 text-sm leading-6 text-muted-foreground">{driver.detail}</p>
+        </div>
+        <span className="shrink-0 rounded-full bg-muted/60 px-2.5 py-1 text-[0.68rem] font-medium tabular-nums text-muted-foreground">
+          {formatBriefAud(driver.impactAud, true)}
+        </span>
+      </div>
+    </div>
+  );
+}
+
+export function ReportSummary({ brief }: Props) {
+  const tone = TONE_STYLES[brief.confidenceTone];
+  const visibleDrivers = brief.drivers.slice(0, 3);
+  const hiddenDrivers = brief.drivers.slice(3);
 
   return (
     <section className="report-card overflow-hidden px-5 py-5 motion-safe:animate-in motion-safe:fade-in-0 motion-safe:slide-in-from-bottom-1 motion-safe:duration-400 md:px-7 md:py-7">
-      <div className="grid gap-7 md:gap-8 xl:grid-cols-[minmax(0,1.22fr)_minmax(17.5rem,0.78fr)] xl:items-start">
-        <div className="flex flex-col gap-5">
-          <div className="flex flex-wrap items-center gap-3">
-            <p className="eyebrow">Weekly operating brief</p>
-            <Badge
-              variant={STATUS_VARIANT[status] ?? "outline"}
-              className="rounded-full px-2.5 py-1 text-[0.68rem]"
-            >
-              {status}
-            </Badge>
-          </div>
-          <div className="flex flex-col gap-2">
-            <h1 className="text-[clamp(2.1rem,4vw,3.35rem)] font-semibold tracking-[-0.06em] text-foreground text-balance">
-              {formatWeekRange(weekStart, weekEnd)}
+      <div className="flex flex-col gap-6">
+        <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
+          <div className="min-w-0 flex-1">
+            <p className="eyebrow">Weekly decision brief</p>
+            <h1 className="mt-2 text-[clamp(2.05rem,4vw,3.35rem)] font-semibold tracking-[-0.07em] text-balance text-foreground">
+              {brief.headline}
             </h1>
-            <p className="text-base leading-7 text-muted-foreground">
-              {restaurant}
+            <p className="mt-2 text-base leading-7 text-muted-foreground">
+              {brief.recoveryLine}
             </p>
-            <p className="body-muted max-w-2xl">
-              A weekly operating brief shaped for ownership first, with the same
-              evidence ready for kitchen follow-through.
+            <p className="mt-3 text-sm leading-6 text-muted-foreground">
+              {brief.restaurant} · {formatWeekRange(brief.weekStart, brief.weekEnd)}
             </p>
-            <div className="grid gap-x-4 gap-y-2 text-sm text-muted-foreground sm:grid-cols-2 xl:flex xl:flex-wrap xl:items-center">
-              <span>
-                DCI {dciScore != null ? `${dciScore}%` : "—"} · {dci}
-              </span>
-              <span>{salesDaysCount}/7 sales days captured</span>
-              <span>{formatPct(recipeCoveragePct)} recipe coverage</span>
-            </div>
           </div>
 
-          <Separator className="bg-border/45" />
+          <Badge
+            variant="outline"
+            className={cn("rounded-full px-3 py-1 text-[0.72rem] font-medium", tone.badge)}
+          >
+            {brief.confidenceLabel}
+          </Badge>
+        </div>
 
+        {brief.confidenceNote ? (
           <div
             className={cn(
-              "flex items-start gap-4 rounded-xl border px-5 py-5 transition-[border-color,background-color,transform] duration-200 motion-safe:hover:-translate-y-px",
-              config.bannerClass,
+              "rounded-2xl border px-4 py-3 text-sm leading-6",
+              tone.panel,
             )}
           >
-            <div className="flex size-10 shrink-0 items-center justify-center rounded-2xl bg-background/38">
-              <Icon className={cn("size-4", config.iconClass)} />
+            <p className={cn("text-sm font-medium", tone.accent)}>
+              {brief.confidenceLabel}
+            </p>
+            <p className="mt-1 text-sm leading-6 text-muted-foreground">
+              {brief.confidenceNote}
+            </p>
+          </div>
+        ) : null}
+
+        <Separator className="bg-border/45" />
+
+        <div className="grid gap-3 md:grid-cols-3">
+          {brief.numbers.map((number) => (
+            <MetricTile key={number.label} number={number} />
+          ))}
+        </div>
+
+        <Separator className="bg-border/45" />
+
+        <section className="flex flex-col gap-3">
+          <div className="flex items-center gap-3">
+            <p className="eyebrow">Why</p>
+            <Separator className="bg-border/45" />
+          </div>
+          <div className="grid gap-3">
+            {visibleDrivers.map((driver) => (
+              <DriverTile key={driver.id} driver={driver} />
+            ))}
+          </div>
+          {hiddenDrivers.length > 0 ? (
+            <p className="text-xs uppercase tracking-[0.12em] text-muted-foreground">
+              {hiddenDrivers.length} more signal{hiddenDrivers.length === 1 ? "" : "s"} hidden in View more
+            </p>
+          ) : null}
+        </section>
+
+        <Separator className="bg-border/45" />
+
+        <section className="flex flex-col gap-3">
+          <div className="flex items-center gap-3">
+            <p className="eyebrow">What to do</p>
+            <Separator className="bg-border/45" />
+          </div>
+          <ol className="grid gap-3">
+            {brief.actions.map((action, index) => (
+              <ActionTile key={action.id} action={action} index={index} />
+            ))}
+          </ol>
+        </section>
+
+        <details className="group rounded-2xl border border-border/50 bg-background/28 px-4 py-4">
+          <summary className="flex cursor-pointer list-none items-start justify-between gap-4 [&::-webkit-details-marker]:hidden">
+            <div className="min-w-0">
+              <p className="text-sm font-medium text-foreground">View context</p>
+              <p className="mt-1 text-sm leading-6 text-muted-foreground">{brief.contextPreview}</p>
             </div>
-            <div className="flex flex-col gap-2">
-              <div className="flex flex-wrap items-center gap-2">
-                <p className="text-sm font-semibold">{config.label}</p>
-                <Badge
-                  variant={config.badgeVariant}
-                  className="rounded-full px-2.5 py-1 text-[0.68rem]"
-                >
-                  DCI {dciScore != null ? `${dciScore}% ` : ""}
-                  {dci}
-                </Badge>
-              </div>
-              <p className="text-sm leading-6 opacity-90">
-                {config.description}
-              </p>
-              {dciReasons.length > 0 ? (
-                <div className="flex flex-col gap-2.5 pt-1">
-                  {dciReasons.slice(0, 2).map((reason) => (
-                    <div
-                      key={reason}
-                      className="flex items-start gap-2 text-sm leading-6 text-current/86"
-                    >
-                      <span className="mt-2 size-1.5 shrink-0 rounded-full bg-current/40" />
-                      <span>{reason}</span>
-                    </div>
+            <ChevronDown className="mt-1 size-4 shrink-0 text-muted-foreground transition-transform duration-200 group-open:rotate-180" />
+          </summary>
+
+          <div className="mt-4 grid gap-3 md:grid-cols-2">
+            {brief.contextItems.map((item) => (
+              <ContextTile key={item.label} item={item} />
+            ))}
+
+            {hiddenDrivers.length > 0 ? (
+              <div className="md:col-span-2 rounded-2xl border border-border/50 bg-card/30 px-4 py-4">
+                <p className="text-sm font-medium text-foreground">More signals</p>
+                <div className="mt-3 grid gap-3 lg:grid-cols-2">
+                  {hiddenDrivers.map((driver) => (
+                    <HiddenSignalTile key={driver.id} driver={driver} />
                   ))}
                 </div>
-              ) : null}
-            </div>
+              </div>
+            ) : null}
           </div>
-        </div>
-
-        <div className="shell-card-muted self-start px-5 py-5 transition-[border-color,background-color,transform] duration-200 motion-safe:hover:-translate-y-px">
-          <div className="flex flex-col gap-4">
-            <div className="flex items-center gap-2">
-              <div className="flex size-8 items-center justify-center rounded-2xl bg-background/44 text-primary">
-                <Store className="size-4" />
-              </div>
-              <div className="flex flex-col gap-1">
-                <p className="eyebrow">Operating frame</p>
-                <p className="text-sm leading-6 text-muted-foreground">
-                  The three numbers to anchor before reading the rest of the
-                  brief.
-                </p>
-              </div>
-            </div>
-
-            <Separator className="bg-border/45" />
-
-            <div className="flex flex-col gap-4">
-              <div className="flex items-end justify-between gap-4">
-                <div>
-                  <p className="metric-label">Target FC</p>
-                  <p className="metric-meta">operating target</p>
-                </div>
-                <p className="text-[1.45rem] font-semibold tracking-[-0.05em] text-foreground">
-                  {formatPct(foodCostTargetPct)}
-                </p>
-              </div>
-              <div className="flex items-end justify-between gap-4">
-                <div>
-                  <p className="metric-label">Coverage</p>
-                  <p className="metric-meta">recipe coverage</p>
-                </div>
-                <p className="text-[1.45rem] font-semibold tracking-[-0.05em] text-foreground">
-                  {formatPct(recipeCoveragePct)}
-                </p>
-              </div>
-              <div className="flex items-end justify-between gap-4">
-                <div>
-                  <p className="metric-label">Sales Days</p>
-                  <p className="metric-meta">captured in batch</p>
-                </div>
-                <p className="text-[1.45rem] font-semibold tracking-[-0.05em] text-foreground">
-                  {salesDaysCount}/7
-                </p>
-              </div>
-            </div>
-          </div>
-        </div>
+        </details>
       </div>
     </section>
   );

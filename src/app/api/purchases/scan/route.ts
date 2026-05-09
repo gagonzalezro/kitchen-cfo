@@ -1,12 +1,18 @@
 // src/app/api/purchases/scan/route.ts
-// POST /api/purchases/scan — Invoice photo → structured JSON via Claude Vision
+// POST /api/purchases/scan — Invoice image or PDF → structured JSON via AI scan provider
 // Returns extracted data for user review before import.
 // Does NOT auto-import — the user must confirm via POST /api/purchases/upload.
 
 import { NextRequest, NextResponse } from "next/server";
 import { requireTenantRestaurantId, handleTenantError } from "@/lib/tenant";
 import { createRouteLogger } from "@/lib/logger";
-import Anthropic from "@anthropic-ai/sdk";
+import { prisma } from "@/lib/db";
+import { isRestaurantFlagEnabled } from "@/services/feature-flags/feature-flag-service";
+import {
+  createPurchaseInvoiceScanImages,
+  extractPurchaseInvoice,
+  resolvePurchaseScanFileKind,
+} from "@/services/llm/purchase-invoice-scan";
 
 // Simple in-memory rate limiter: max 5 scans per minute per restaurant
 const scanCounts = new Map<string, { count: number; resetAt: number }>();
@@ -25,44 +31,19 @@ function checkScanRateLimit(restaurantId: string): boolean {
   return true;
 }
 
-const EXTRACTION_PROMPT = `Extract structured purchase invoice data from this image.
-
-Return ONLY valid JSON matching this exact schema — no explanation, no markdown fences:
-
-{
-  "Doc": {
-    "VendorName": "supplier name",
-    "Number": "invoice number or null",
-    "Date": "DD/MM/YYYY"
-  },
-  "Items": [
-    {
-      "Name": "item name exactly as printed",
-      "Quantity": 1.0,
-      "ReceiveQuantity": 1.0,
-      "Price": 10.00,
-      "Total": 10.00,
-      "ItemMeasureTypeName": "Kg",
-      "ConversionRatioByReceiveType": null,
-      "ReceiveTypeSelectedID": null
-    }
-  ]
-}
-
-Rules:
-- Do NOT hallucinate or invent items not visible in the image.
-- If a value is unclear, use your best reading. Do NOT skip the line.
-- ItemMeasureTypeName should be: "Kg", "L", "gr", "ml", or "Each"
-- Price is per-unit price. Total is line total (Quantity × Price).
-- Date must be DD/MM/YYYY format.
-- If the invoice number is not visible, set Number to null.
-- ConversionRatioByReceiveType and ReceiveTypeSelectedID: set both to null (manual review will fix).`;
-
 export async function POST(request: NextRequest) {
   const log = createRouteLogger("/api/purchases/scan", request);
   try {
     log.info("start");
     const { restaurantId } = await requireTenantRestaurantId();
+
+    if (!(await isRestaurantFlagEnabled(restaurantId, "ai.purchaseScan"))) {
+      log.warn("feature-disabled", { flagId: "ai.purchaseScan" });
+      return NextResponse.json(
+        { error: "Purchase invoice scan is disabled in Settings." },
+        { status: 403 }
+      );
+    }
 
     // Rate limit: max 5 scans/minute per restaurant
     if (!checkScanRateLimit(restaurantId)) {
@@ -76,7 +57,7 @@ export async function POST(request: NextRequest) {
     const contentType = request.headers.get("content-type") ?? "";
     if (!contentType.includes("multipart/form-data")) {
       return NextResponse.json(
-        { error: "Expected multipart/form-data with an image file" },
+        { error: "Expected multipart/form-data with an invoice file" },
         { status: 400 }
       );
     }
@@ -86,16 +67,15 @@ export async function POST(request: NextRequest) {
 
     if (!file) {
       return NextResponse.json(
-        { error: "No file uploaded. Send a 'file' field with the invoice image." },
+        { error: "No file uploaded. Send a 'file' field with the invoice PDF or image." },
         { status: 400 }
       );
     }
 
-    // Validate file type
-    const allowedTypes = ["image/jpeg", "image/png", "image/webp", "image/gif"];
-    if (!allowedTypes.includes(file.type)) {
+    const fileKind = resolvePurchaseScanFileKind(file.name, file.type);
+    if (!fileKind) {
       return NextResponse.json(
-        { error: `Unsupported file type: ${file.type}. Use JPEG, PNG, WebP, or GIF.` },
+        { error: `Unsupported file type: ${file.type || file.name}. Use PDF, JPEG, PNG, WebP, or GIF.` },
         { status: 400 }
       );
     }
@@ -108,92 +88,48 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Convert to base64
+    // Load restaurant scan config from DB (overrides env var defaults)
+    const restaurant = await prisma.restaurant.findUniqueOrThrow({
+      where: { id: restaurantId },
+      select: { scanProvider: true, ollamaVisionModel: true, ollamaBaseUrl: true },
+    });
+    const scanConfig = {
+      provider: restaurant.scanProvider,
+      ollamaVisionModel: restaurant.ollamaVisionModel,
+      ollamaBaseUrl: restaurant.ollamaBaseUrl,
+    };
+
     const arrayBuffer = await file.arrayBuffer();
-    const base64 = Buffer.from(arrayBuffer).toString("base64");
-
-    const apiKey = process.env.ANTHROPIC_API_KEY;
-    if (!apiKey) {
-      return NextResponse.json(
-        { error: "ANTHROPIC_API_KEY not configured. Cannot process invoice images." },
-        { status: 503 }
-      );
-    }
-
-    const anthropic = new Anthropic({ apiKey });
-
-    const response = await anthropic.messages.create({
-      model: "claude-sonnet-4-5-20250929",
-      max_tokens: 2000,
-      messages: [
-        {
-          role: "user",
-          content: [
-            {
-              type: "image",
-              source: {
-                type: "base64",
-                media_type: file.type as "image/jpeg" | "image/png" | "image/webp" | "image/gif",
-                data: base64,
-              },
-            },
-            {
-              type: "text",
-              text: EXTRACTION_PROMPT,
-            },
-          ],
-        },
-      ],
+    const images = await createPurchaseInvoiceScanImages({
+      fileName: file.name,
+      fileType: file.type,
+      buffer: Buffer.from(arrayBuffer),
     });
 
-    // Extract text from response
-    const textBlock = response.content.find((b) => b.type === "text");
-    if (!textBlock || textBlock.type !== "text") {
-      return NextResponse.json(
-        { error: "Claude returned no text. Try a clearer image." },
-        { status: 422 }
-      );
-    }
-
-    // Parse JSON from Claude's response (strip markdown fences if present)
-    let rawJson = textBlock.text.trim();
-    if (rawJson.startsWith("```")) {
-      rawJson = rawJson.replace(/^```(?:json)?\n?/, "").replace(/\n?```$/, "");
-    }
-
-    let parsed: unknown;
-    try {
-      parsed = JSON.parse(rawJson);
-    } catch {
-      return NextResponse.json(
-        {
-          error: "Could not parse Claude's response as JSON. Try a clearer image.",
-          raw: rawJson,
-        },
-        { status: 422 }
-      );
-    }
+    const result = await extractPurchaseInvoice({ images, config: scanConfig });
 
     // Return for user review — NOT auto-imported
-    log.done({ inputTokens: response.usage.input_tokens, outputTokens: response.usage.output_tokens });
+    log.done({
+      provider: result.provider,
+      fileKind,
+      pageCount: images.length,
+      inputTokens: result.usage?.inputTokens ?? null,
+      outputTokens: result.usage?.outputTokens ?? null,
+    });
 
     return NextResponse.json({
-      extracted: parsed,
+      extracted: result.extracted,
+      provider: result.provider,
+      fileKind,
+      pageCount: images.length,
       message: "Review the extracted data. If correct, submit it to POST /api/purchases/upload as JSON.",
-      usage: {
-        inputTokens: response.usage.input_tokens,
-        outputTokens: response.usage.output_tokens,
-      },
+      usage: result.usage,
     });
   } catch (error) {
     log.error("failed", error);
-    try {
-      return handleTenantError(error);
-    } catch {
-      return NextResponse.json(
-        { error: "Internal server error during invoice scanning" },
-        { status: 500 }
-      );
+    if (error instanceof Error && error.name !== "TenantError") {
+      return NextResponse.json({ error: error.message }, { status: 500 });
     }
+    return handleTenantError(error);
   }
 }

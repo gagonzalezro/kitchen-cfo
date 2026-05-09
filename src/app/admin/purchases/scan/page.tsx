@@ -1,102 +1,37 @@
 "use client";
 
-// /admin/purchases/scan — Invoice photo → JSON scan page
-// Upload photo → Claude Vision extracts → user reviews → confirms import
+// /admin/purchases/scan — Invoice image or PDF → JSON scan page
+// Upload file → AI extracts → user reviews → confirms import.
+// State + API calls live in `useInvoiceScan` (shared with the mobile page).
 
-import { useState } from "react";
-import { Camera, CheckCircle2, Loader2, AlertTriangle, ArrowLeft } from "lucide-react";
+import {
+  Camera,
+  CheckCircle2,
+  Loader2,
+  AlertTriangle,
+  ArrowLeft,
+  Smartphone,
+} from "lucide-react";
 import Link from "next/link";
-import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import { FileDropzone } from "@/components/admin/file-dropzone";
-
-type ExtractedInvoice = {
-  Doc: { VendorName: string; Number: string | null; Date: string };
-  Items: {
-    Name: string;
-    Quantity: number;
-    ReceiveQuantity: number;
-    Price: number;
-    Total: number;
-    ItemMeasureTypeName: string;
-    ConversionRatioByReceiveType: Record<string, number> | null;
-    ReceiveTypeSelectedID: number | null;
-  }[];
-};
-
-type ScanState = "idle" | "scanning" | "review" | "importing" | "done" | "error";
+import { useInvoiceScan } from "@/hooks/use-invoice-scan";
 
 export default function InvoiceScanPage() {
-  const [file, setFile] = useState<File | null>(null);
-  const [state, setState] = useState<ScanState>("idle");
-  const [extracted, setExtracted] = useState<ExtractedInvoice | null>(null);
-  const [error, setError] = useState<string | null>(null);
-
-  async function handleScan() {
-    if (!file) return;
-    setState("scanning");
-    setError(null);
-
-    try {
-      const formData = new FormData();
-      formData.append("file", file);
-
-      const res = await fetch("/api/purchases/scan", {
-        method: "POST",
-        body: formData,
-      });
-
-      const data = await res.json();
-
-      if (!res.ok) {
-        setError(data.error ?? "Scan failed");
-        setState("error");
-        return;
-      }
-
-      setExtracted(data.extracted as ExtractedInvoice);
-      setState("review");
-    } catch {
-      setError("Network error. Try again.");
-      setState("error");
-    }
-  }
-
-  async function handleConfirmImport() {
-    if (!extracted) return;
-    setState("importing");
-
-    try {
-      const res = await fetch("/api/purchases/upload", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(extracted),
-      });
-
-      const data = await res.json();
-
-      if (!res.ok) {
-        setError(data.error ?? "Import failed");
-        setState("error");
-        return;
-      }
-
-      setState("done");
-      toast.success(`Invoice imported: ${data.batchId ?? "success"}`);
-    } catch {
-      setError("Import failed. Try again.");
-      setState("error");
-    }
-  }
-
-  function handleReset() {
-    setFile(null);
-    setExtracted(null);
-    setError(null);
-    setState("idle");
-  }
+  const {
+    file,
+    setFile,
+    state,
+    extracted,
+    provider,
+    error,
+    scan,
+    confirmImport,
+    reset,
+  } = useInvoiceScan();
 
   return (
     <div className="flex flex-col gap-6">
@@ -119,9 +54,9 @@ export default function InvoiceScanPage() {
                 <Camera className="size-4" />
               </div>
               <div>
-                <h2 className="text-base font-semibold">Upload invoice photo</h2>
+                <h2 className="text-base font-semibold">Upload invoice file</h2>
                 <p className="text-sm text-muted-foreground">
-                  Take a photo of a supplier invoice. Claude Vision will extract items, prices, and totals.
+                  Upload a supplier invoice as PDF or image. The configured AI scan provider will extract items, prices and totals for review before import.
                 </p>
               </div>
             </div>
@@ -129,20 +64,28 @@ export default function InvoiceScanPage() {
             <FileDropzone
               file={file}
               onSelect={(f) => setFile(f ?? null)}
-              accept="image/jpeg,image/png,image/webp,image/gif"
-              title="Drop invoice photo here"
-              hint="JPEG, PNG, WebP, or GIF — max 10MB"
-              ariaLabel="Upload invoice photo"
+              accept="application/pdf,image/jpeg,image/png,image/webp,image/gif"
+              title="Drop invoice PDF or image here"
+              hint="PDF, JPEG, PNG, WebP, or GIF — max 10MB"
+              ariaLabel="Upload invoice file"
             />
 
+            <Link
+              href="/admin/purchases/scan/mobile"
+              className="flex items-center gap-2 self-start text-xs text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
+            >
+              <Smartphone className="size-3.5" />
+              On mobile? Use the camera-friendly version
+            </Link>
+
             {error && (
-              <div className="flex items-start gap-2 rounded-lg border border-(--tone-danger-border) bg-(--tone-danger-bg)/30 px-3 py-2">
-                <AlertTriangle className="mt-0.5 size-4 shrink-0 text-(--tone-danger-foreground)" />
-                <p className="text-sm text-(--tone-danger-foreground)">{error}</p>
-              </div>
+              <Alert variant="destructive">
+                <AlertTriangle />
+                <AlertDescription>{error}</AlertDescription>
+              </Alert>
             )}
 
-            <Button onClick={handleScan} disabled={!file} className="self-end">
+            <Button onClick={scan} disabled={!file} className="self-end">
               {state === "error" ? "Retry Scan" : "Scan Invoice"}
             </Button>
           </CardContent>
@@ -154,7 +97,7 @@ export default function InvoiceScanPage() {
         <Card className="rounded-xl border border-border/70 bg-secondary/50 shadow-none">
           <CardContent className="flex items-center justify-center gap-3 px-6 py-12">
             <Loader2 className="size-5 animate-spin text-primary" />
-            <p className="text-sm font-medium">Extracting invoice data with Claude Vision...</p>
+            <p className="text-sm font-medium">Extracting invoice data from the uploaded file...</p>
           </CardContent>
         </Card>
       )}
@@ -170,7 +113,14 @@ export default function InvoiceScanPage() {
                   Verify the data below before importing.
                 </p>
               </div>
-              <Badge variant="outline">{extracted.Items.length} items</Badge>
+              <div className="flex items-center gap-2">
+                {provider ? (
+                  <Badge variant="secondary">
+                    {provider === "ollama" ? "Local AI" : "Claude"}
+                  </Badge>
+                ) : null}
+                <Badge variant="outline">{extracted.Items.length} items</Badge>
+              </div>
             </div>
 
             {/* Invoice header */}
@@ -224,10 +174,10 @@ export default function InvoiceScanPage() {
             </div>
 
             <div className="flex justify-end gap-3">
-              <Button variant="outline" onClick={handleReset}>
+              <Button variant="outline" onClick={reset}>
                 Cancel
               </Button>
-              <Button onClick={handleConfirmImport}>
+              <Button onClick={confirmImport}>
                 <CheckCircle2 className="mr-1 size-4" />
                 Confirm & Import
               </Button>
@@ -258,7 +208,7 @@ export default function InvoiceScanPage() {
               </p>
             </div>
             <div className="flex gap-3">
-              <Button variant="outline" onClick={handleReset}>Scan another</Button>
+              <Button variant="outline" onClick={reset}>Scan another</Button>
               <Button asChild>
                 <Link href="/admin/purchases">View purchases</Link>
               </Button>

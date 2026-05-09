@@ -32,6 +32,7 @@ export const weeklyReportRepository = {
         weekStart: true,
         weekEnd: true,
         status: true,
+        narrativeStatus: true,
         dataConfidence: true,
         metricsJson: true,
         generatedAt: true,

@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/db";
 import type { WeeklyMetricsJSON } from "@/domain/types";
+import { normalizeWeeklyMetrics } from "@/domain/weekly-metrics";
 import { extractIngredientEvents, getPositiveImpact } from "@/services/intelligence/shared";
 import type {
   HqLocationRow,
@@ -86,7 +87,7 @@ export async function getHqOverview(
   >();
 
   for (const report of reports) {
-    const metrics = report.metricsJson as unknown as WeeklyMetricsJSON;
+    const metrics = normalizeWeeklyMetrics(report.metricsJson) as WeeklyMetricsJSON;
     if (!latestByRestaurant.has(report.restaurantId)) {
       latestByRestaurant.set(report.restaurantId, {
         restaurantId: report.restaurantId,

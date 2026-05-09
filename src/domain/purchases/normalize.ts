@@ -30,6 +30,24 @@ export function packsToConversions(
   return Object.keys(result).length > 0 ? result : null;
 }
 
+export function mergeConversions(
+  explicitConversions?: Record<string, number> | null,
+  packConversions?: Record<string, number> | null,
+): Record<string, number> | null {
+  const normalizedEntries = [
+    ...Object.entries(packConversions ?? {}),
+    ...Object.entries(explicitConversions ?? {}),
+  ]
+    .filter(([, factor]) => Number.isFinite(factor) && factor > 0)
+    .map(([key, factor]) => [key.toLowerCase(), factor] as const);
+
+  if (normalizedEntries.length === 0) {
+    return null;
+  }
+
+  return Object.fromEntries(normalizedEntries);
+}
+
 export interface NormalizationInput {
   quantityAP: number;
   unit: string;                  // KG, G, L, ML, EACH, or custom

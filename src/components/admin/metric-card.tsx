@@ -25,9 +25,9 @@ export type MetricTrend = {
 export type MetricHealth = "healthy" | "watch" | "critical" | "neutral";
 
 const HEALTH_BORDER: Record<MetricHealth, string> = {
-  healthy: "border-l-emerald-500/50",
-  watch: "border-l-amber-500/50",
-  critical: "border-l-red-500/50",
+  healthy: "border-l-[var(--success)]",
+  watch: "border-l-[var(--warning)]",
+  critical: "border-l-[var(--danger)]",
   neutral: "",
 };
 
@@ -61,22 +61,22 @@ export function MetricCard({
   return (
     <Card
       className={cn(
-        "rounded-xl border-border/40 bg-card/50 shadow-none backdrop-blur-sm",
-        emphasis === "primary" && "border-border/55 bg-card/65",
-        emphasis === "secondary" && "border-border/30 bg-card/30",
+        "rounded-3xl border-border bg-card shadow-[var(--shadow-soft)]",
+        emphasis === "primary" && "border-border bg-card",
+        emphasis === "secondary" && "bg-muted/35",
         health && "border-l-2",
         health && HEALTH_BORDER[health],
       )}
     >
-      <CardHeader className="gap-0 px-4 pb-0 pt-3.5">
-        <CardDescription className="flex items-center gap-1.5 text-[0.65rem] font-medium uppercase tracking-[0.14em] text-muted-foreground/80">
+      <CardHeader className="gap-0 px-5 pb-0 pt-4">
+        <CardDescription className="flex items-center gap-1.5 text-xs font-semibold uppercase text-muted-foreground">
           <span>{label}</span>
           {tipText && (
             <Tooltip>
               <TooltipTrigger asChild>
                 <button
                   type="button"
-                  className="inline-flex rounded-full text-muted-foreground/50 transition-colors hover:text-muted-foreground"
+                  className="inline-flex rounded-full text-muted-foreground transition-colors hover:text-foreground"
                   aria-label={`What is ${label}?`}
                 >
                   <Info className="size-3" />
@@ -89,11 +89,11 @@ export function MetricCard({
           )}
         </CardDescription>
       </CardHeader>
-      <CardContent className="px-4 pb-3.5 pt-2">
+      <CardContent className="px-5 pb-4 pt-2">
         <div className="flex items-end justify-between gap-2">
           <div
             className={cn(
-              "leading-none tracking-[-0.04em] text-foreground",
+              "leading-none text-[var(--brand-primary)]",
               emphasis === "primary"
                 ? "text-3xl font-semibold"
                 : emphasis === "secondary"
@@ -106,8 +106,8 @@ export function MetricCard({
           {trend && (
             <div
               className={cn(
-                "flex shrink-0 items-center gap-1 pb-0.5 text-xs font-medium",
-                trendIsGood ? "text-emerald-400" : "text-red-400",
+                "flex shrink-0 items-center gap-1 pb-0.5 text-xs font-semibold",
+                trendIsGood ? "text-[var(--success)]" : "text-[var(--danger)]",
               )}
             >
               {trend.direction === "up" ? (

@@ -5,7 +5,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/db";
-import { requireTenantRestaurantId, handleTenantError } from "@/lib/tenant";
+import { handleTenantError } from "@/lib/tenant";
+import { requirePermission } from "@/lib/route-guards";
 import {
   InventoryJsonSchema,
   MenuItemsJsonSchema,
@@ -38,7 +39,7 @@ export async function POST(request: NextRequest) {
   const log = createRouteLogger("/api/import", request);
   log.info("start");
   try {
-    const { brandId } = await requireTenantRestaurantId();
+    const { brandId } = await requirePermission("settings:write");
 
     const formData = await request.formData();
     const file = formData.get("file") as File | null;

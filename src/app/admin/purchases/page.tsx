@@ -1146,12 +1146,12 @@ function PurchasesPageContent() {
         ]}
       />
 
-      {/* Quick action: Scan invoice photo */}
+      {/* Quick action: Scan invoice */}
       <div className="flex items-center gap-3 rounded-xl border border-border/70 bg-secondary/50 px-5 py-3">
         <Camera className="size-5 text-primary" />
         <div className="flex-1">
-          <p className="text-sm font-medium">Got a paper invoice?</p>
-          <p className="text-xs text-muted-foreground">Take a photo and let Claude Vision extract it automatically.</p>
+          <p className="text-sm font-medium">Got a supplier invoice?</p>
+          <p className="text-xs text-muted-foreground">Upload a PDF or image and let the configured AI extract it automatically.</p>
         </div>
         <Button variant="outline" size="sm" asChild>
           <Link href="/admin/purchases/scan">Scan Invoice</Link>

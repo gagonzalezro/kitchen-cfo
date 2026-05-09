@@ -5,6 +5,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { requireTenantRestaurantId, handleTenantError } from "@/lib/tenant";
+import { requirePermission } from "@/lib/route-guards";
 
 export async function GET(
   request: NextRequest,
@@ -68,7 +69,7 @@ export async function DELETE(
   { params }: { params: Promise<{ id: string }> },
 ) {
   try {
-    const { restaurantId } = await requireTenantRestaurantId();
+    const { restaurantId } = await requirePermission("purchases:delete");
     const { id } = await params;
 
     // Fetch batch, verify ownership

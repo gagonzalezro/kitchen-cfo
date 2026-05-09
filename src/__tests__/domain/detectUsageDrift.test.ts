@@ -54,6 +54,14 @@ describe("detectUsageDrift", () => {
     expect(result).toHaveLength(0);
   });
 
+  it("ignores ingredient with a tiny baseline that would produce a misleading percentage", () => {
+    const result = detectUsageDrift({
+      expectedConsumption: makeExpected([["ing-1", 0.1]]),
+      actualPurchases: makeActual([["ing-1", 5, 100, "Lime"]]),
+    });
+    expect(result).toHaveLength(0);
+  });
+
   it("ignores ingredient with no purchases", () => {
     const result = detectUsageDrift({
       expectedConsumption: makeExpected([["ing-1", 10]]),

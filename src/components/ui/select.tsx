@@ -37,10 +37,10 @@ function SelectTrigger({
       data-slot="select-trigger"
       data-size={size}
       className={cn(
-        "flex w-full items-center justify-between gap-2 rounded-xl border border-white/12 bg-white/5 px-3 text-sm whitespace-nowrap transition-[border-color,box-shadow] duration-150 outline-none",
+        "flex w-full items-center justify-between gap-2 rounded-xl border border-input bg-background px-3 text-sm whitespace-nowrap shadow-xs transition-[border-color,box-shadow] duration-150 outline-none",
         "data-placeholder:text-muted-foreground/60",
         "data-[size=default]:h-10 data-[size=sm]:h-9",
-        "hover:border-white/20",
+        "hover:border-border",
         "focus-visible:border-primary/60 focus-visible:ring-3 focus-visible:ring-primary/20",
         "disabled:cursor-not-allowed disabled:opacity-50",
         "aria-invalid:border-destructive/60 aria-invalid:ring-2 aria-invalid:ring-destructive/20",

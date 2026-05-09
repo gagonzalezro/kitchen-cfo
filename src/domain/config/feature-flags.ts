@@ -4,7 +4,7 @@
 // Per-restaurant overrides are stored in RestaurantFeatureFlag (DB).
 // Pure TS — no I/O.
 
-export type FlagCategory = "detector" | "narrative" | "engine";
+export type FlagCategory = "ai" | "detector" | "narrative" | "engine";
 
 export interface FlagDefinition {
   id: string;
@@ -13,8 +13,48 @@ export interface FlagDefinition {
   category: FlagCategory;
 }
 
+export const FLAG_CATEGORY_ORDER: readonly FlagCategory[] = [
+  "ai",
+  "narrative",
+  "detector",
+  "engine",
+];
+
+export const FLAG_CATEGORY_LABELS: Record<FlagCategory, string> = {
+  ai: "AI",
+  narrative: "Narrative",
+  detector: "Detector",
+  engine: "Engine",
+};
+
 /** All system feature flags. Keys must match FeatureFlag.id in DB. */
 export const FLAG_DEFINITIONS: FlagDefinition[] = [
+  // ── AI Surfaces ────────────────────────────────────────────────────────────
+  {
+    id: "ai.reportQa",
+    description: "Allow local AI Q&A on report detail pages",
+    defaultOn: true,
+    category: "ai",
+  },
+  {
+    id: "ai.intelligenceSummary",
+    description: "Allow local AI summaries in Intelligence and HQ views",
+    defaultOn: true,
+    category: "ai",
+  },
+  {
+    id: "ai.recipeAssistant",
+    description: "Allow local AI draft generation in Recipe Builder",
+    defaultOn: true,
+    category: "ai",
+  },
+  {
+    id: "ai.purchaseScan",
+    description: "Allow AI-assisted invoice scanning before purchase import",
+    defaultOn: true,
+    category: "ai",
+  },
+
   // ── Detectors ──────────────────────────────────────────────────────────────
   {
     id: "detector.priceVariance",
@@ -52,6 +92,12 @@ export const FLAG_DEFINITIONS: FlagDefinition[] = [
     id: "narrative.claude",
     description: "Use Claude API for narrative generation (vs. deterministic mode)",
     defaultOn: false, // deterministic is default
+    category: "narrative",
+  },
+  {
+    id: "narrative.ollama",
+    description: "Use Ollama with Gemma 4 for narrative generation (with deterministic fallback)",
+    defaultOn: false,
     category: "narrative",
   },
   {

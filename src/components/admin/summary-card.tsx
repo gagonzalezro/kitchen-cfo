@@ -1,4 +1,5 @@
 import { Card, CardContent } from "@/components/ui/card";
+import { CardHeader, CardTitle } from "@/components/ui/card";
 import { Separator } from "@/components/ui/separator";
 import { cn } from "@/lib/utils";
 
@@ -25,14 +26,14 @@ export function AdminSummaryCard({
   return (
     <Card
       className={cn(
-        "w-full max-w-xs rounded-xl border-border/40 bg-card/38 shadow-none backdrop-blur-sm",
+        "w-full max-w-xs rounded-3xl border-border bg-card shadow-[var(--shadow-soft)]",
         className,
       )}
     >
-      <CardContent className="px-4 py-4">
-        <p className="mb-3 text-[0.62rem] font-medium uppercase tracking-[0.14em] text-muted-foreground/80">
-          {title}
-        </p>
+      <CardHeader className="px-5 pb-0 pt-5">
+        <CardTitle className="text-sm font-bold text-[var(--brand-primary)]">{title}</CardTitle>
+      </CardHeader>
+      <CardContent className="px-5 pb-5 pt-3">
         <div className="flex flex-col gap-2">
           {rows.map((row) => (
             <div

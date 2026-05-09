@@ -18,6 +18,12 @@ export interface RecoverableMarginResult {
   recoverableFromUsageAud: number;  // usage variance × 70%
   recoverableFromWasteAud: number;  // waste × 50%
   totalRecoverableAud: number;      // sum of above
+  recoverableBreakdown: Array<{
+    source: "price" | "usage" | "waste";
+    amountAud: number;
+    recoveryRate: number;
+    recoverableAud: number;
+  }>;
 }
 
 /**
@@ -59,9 +65,29 @@ export function computeRecoverableMargin(
     recoverableFromUsageAud: recoverableFromUsage
       .toDecimalPlaces(2)
       .toNumber(),
-    recoverableFromWasteAud: recoverableFromWaste
+      recoverableFromWasteAud: recoverableFromWaste
       .toDecimalPlaces(2)
       .toNumber(),
     totalRecoverableAud: total.toDecimalPlaces(2).toNumber(),
+    recoverableBreakdown: [
+      {
+        source: "price" as const,
+        amountAud: priceVarPositive.toDecimalPlaces(2).toNumber(),
+        recoveryRate: RULES.RECOVERY_RATE_PRICE,
+        recoverableAud: recoverableFromPrice.toDecimalPlaces(2).toNumber(),
+      },
+      {
+        source: "usage" as const,
+        amountAud: usageVarPositive.toDecimalPlaces(2).toNumber(),
+        recoveryRate: RULES.RECOVERY_RATE_USAGE,
+        recoverableAud: recoverableFromUsage.toDecimalPlaces(2).toNumber(),
+      },
+      {
+        source: "waste" as const,
+        amountAud: wastePositive.toDecimalPlaces(2).toNumber(),
+        recoveryRate: RULES.RECOVERY_RATE_WASTE,
+        recoverableAud: recoverableFromWaste.toDecimalPlaces(2).toNumber(),
+      },
+    ].filter((item) => item.amountAud > 0 || item.recoverableAud > 0),
   };
 }

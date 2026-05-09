@@ -18,6 +18,7 @@ export const APP_NAV_ITEMS: AppNavItem[] = [
 
 /** Secondary nav — collapsed under "More" dropdown */
 export const APP_NAV_MORE_ITEMS: AppNavItem[] = [
+  { href: "/admin/bulk-upload", label: "Bulk Upload" },
   { href: "/admin/import", label: "Import" },
   { href: "/admin/suppliers", label: "Suppliers" },
   { href: "/admin/hq", label: "HQ", matchPrefixes: ["/admin/hq"] },

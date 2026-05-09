@@ -6,7 +6,22 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { requireTenantRestaurantId, handleTenantError } from "@/lib/tenant";
+import { requirePermission } from "@/lib/route-guards";
 import { UpdateIngredientSchema } from "@/domain/schemas/ingredients";
+
+function serializeConversions(conversions: unknown): Array<{ label: string; factor: number }> {
+  if (!conversions || typeof conversions !== "object") {
+    return [];
+  }
+
+  return Object.entries(conversions as Record<string, unknown>)
+    .map(([label, factor]) => ({
+      label,
+      factor: typeof factor === "number" ? factor : Number(factor),
+    }))
+    .filter((item) => Number.isFinite(item.factor) && item.factor > 0)
+    .sort((left, right) => left.label.localeCompare(right.label));
+}
 
 export async function GET(
   _request: NextRequest,
@@ -58,6 +73,7 @@ export async function GET(
 
     return NextResponse.json({
       ...ingredient,
+      conversions: serializeConversions(ingredient.conversions),
       latestPurchase:
         latestPurchaseBatch && latestPurchaseBatch.lines[0]
           ? {
@@ -77,7 +93,7 @@ export async function PUT(
   { params }: { params: Promise<{ id: string }> },
 ) {
   try {
-    const { brandId } = await requireTenantRestaurantId();
+    const { brandId } = await requirePermission("ingredients:write");
     const { id } = await params;
 
     // Verify ownership
@@ -100,7 +116,26 @@ export async function PUT(
       );
     }
 
-    const { packs, ...ingredientData } = parsed.data;
+    const { packs, conversions, ...ingredientData } = parsed.data;
+    const supplierIds = Array.from(
+      new Set(
+        (packs ?? [])
+          .map((pack) => pack.supplierId)
+          .filter((supplierId): supplierId is string => Boolean(supplierId)),
+      ),
+    );
+    if (supplierIds.length > 0) {
+      const validSupplierCount = await prisma.supplier.count({
+        where: { id: { in: supplierIds }, restaurantId: brandId },
+      });
+      if (validSupplierCount !== supplierIds.length) {
+        return NextResponse.json(
+          { error: "One or more pack suppliers not found for this restaurant" },
+          { status: 400 },
+        );
+      }
+    }
+
     const currentPriceChanged =
       ingredientData.currentPriceAP !== undefined &&
       existing.currentPriceAP.toString() !== String(ingredientData.currentPriceAP);
@@ -110,6 +145,14 @@ export async function PUT(
         where: { id },
         data: {
           ...ingredientData,
+          conversions:
+            conversions === undefined
+              ? undefined
+              : Object.fromEntries(
+                  conversions
+                    .filter((item) => item.label.trim().length > 0)
+                    .map((item) => [item.label.trim().toLowerCase(), item.factor]),
+                ),
           ...(currentPriceChanged ? { priceUpdatedAt: new Date() } : {}),
         },
       });
@@ -144,7 +187,7 @@ export async function DELETE(
   { params }: { params: Promise<{ id: string }> },
 ) {
   try {
-    const { brandId } = await requireTenantRestaurantId();
+    const { brandId } = await requirePermission("ingredients:write");
     const { id } = await params;
 
     const existing = await prisma.ingredient.findFirst({

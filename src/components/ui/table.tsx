@@ -8,7 +8,7 @@ function Table({ className, ...props }: React.ComponentProps<"table">) {
   return (
     <div
       data-slot="table-container"
-      className="relative w-full overflow-x-auto overscroll-x-contain pb-1 [scrollbar-color:rgba(148,163,184,0.28)_transparent]"
+      className="relative w-full overflow-x-auto overscroll-x-contain pb-1 [scrollbar-color:rgba(108,122,144,0.28)_transparent]"
     >
       <table
         data-slot="table"
@@ -23,7 +23,7 @@ function TableHeader({ className, ...props }: React.ComponentProps<"thead">) {
   return (
     <thead
       data-slot="table-header"
-      className={cn("bg-background/76 backdrop-blur-sm [&_tr]:border-b", className)}
+      className={cn("bg-muted/45 [&_tr]:border-b", className)}
       {...props}
     />
   )
@@ -57,7 +57,7 @@ function TableRow({ className, ...props }: React.ComponentProps<"tr">) {
     <tr
       data-slot="table-row"
       className={cn(
-        "border-b border-border/50 transition-[background-color,border-color] duration-200 hover:bg-white/3 data-[state=selected]:bg-muted",
+        "border-b border-border transition-[background-color,border-color] duration-200 hover:bg-muted/40 data-[state=selected]:bg-muted",
         className
       )}
       {...props}
@@ -70,7 +70,7 @@ function TableHead({ className, ...props }: React.ComponentProps<"th">) {
     <th
       data-slot="table-head"
       className={cn(
-        "h-12 px-5 py-3 text-left align-middle text-[0.69rem] font-semibold whitespace-nowrap uppercase tracking-[0.16em] text-muted-foreground/84 [&:has([role=checkbox])]:pr-0 [&>[role=checkbox]]:translate-y-0.5",
+        "h-12 px-5 py-3 text-left align-middle text-xs font-semibold whitespace-nowrap uppercase text-muted-foreground [&:has([role=checkbox])]:pr-0 [&>[role=checkbox]]:translate-y-0.5",
         className
       )}
       {...props}

@@ -240,6 +240,11 @@ export function ChefPanel({ metrics, narrativeChef }: ChefPanelProps) {
   const sortedMarginDrops = [...metrics.topMarginDrops].sort(
     (a, b) => b.weeklyImpactAud - a.weeklyImpactAud,
   );
+  // Only show items with a genuine price change (>5%) — volume-only over-purchases
+  // are already visible in "Usage versus recipe signals".
+  const priceChangedDrops = sortedMarginDrops.filter(
+    (d) => Math.abs(d.priceChangePct) > 5,
+  );
   const topCostDrivers = [...metrics.ingredientBreakdown]
     .sort((a, b) => b.costActualAud - a.costActualAud)
     .slice(0, 6);
@@ -321,16 +326,16 @@ export function ChefPanel({ metrics, narrativeChef }: ChefPanelProps) {
         <ReportPanel
           title="Price movements"
           description={
-            sortedMarginDrops.length > 0
+            priceChangedDrops.length > 0
               ? "Supplier price changes already moving kitchen margin."
               : "No supplier price movements were detected in the active data."
           }
-          icon={sortedMarginDrops.length > 0 ? AlertTriangle : CheckCircle2}
-          tone={sortedMarginDrops.length > 0 ? "warning" : "success"}
+          icon={priceChangedDrops.length > 0 ? AlertTriangle : CheckCircle2}
+          tone={priceChangedDrops.length > 0 ? "warning" : "success"}
         >
-          {sortedMarginDrops.length > 0 ? (
+          {priceChangedDrops.length > 0 ? (
             <div className="flex flex-col gap-3">
-              {sortedMarginDrops.map((drop) => (
+              {priceChangedDrops.map((drop) => (
                 <MarginDropRow key={drop.ingredientId} drop={drop} />
               ))}
             </div>

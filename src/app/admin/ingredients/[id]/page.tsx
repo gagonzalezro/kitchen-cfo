@@ -2,7 +2,15 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
-import { FlaskConical, Loader2, Pencil, Plus, Trash2, X } from "lucide-react";
+import {
+  ArrowRightLeft,
+  FlaskConical,
+  Loader2,
+  Pencil,
+  Plus,
+  Trash2,
+  X,
+} from "lucide-react";
 import { useSession } from "@/lib/auth-client";
 import { formatAud, formatDateLabel } from "@/lib/format";
 import { BackLink } from "@/components/admin/back-link";
@@ -80,6 +88,11 @@ interface IngredientPack {
   supplier: { id: string; name: string; leadTimeDays: number } | null;
 }
 
+interface IngredientConversion {
+  label: string;
+  factor: number;
+}
+
 interface IngredientDetail {
   id: string;
   name: string;
@@ -98,30 +111,13 @@ interface IngredientDetail {
     supplierName: string;
     baseUnitCost: number | string;
   } | null;
+  conversions: IngredientConversion[];
   packs: IngredientPack[];
 }
 
 const UNITS = ["KG", "G", "L", "ML", "EACH"];
 const NO_VENDOR_VALUE = "__none__";
 const PACK_DETAIL_COLUMNS = "md:grid-cols-2";
-
-// Cross-unit conversion helpers
-const CROSS_UNIT_KEYS = new Set(["kg", "g", "l", "ml", "each"]);
-const WEIGHT_FAMILY = ["KG", "G"];
-const VOLUME_FAMILY = ["L", "ML"];
-
-function getCrossUnitOptions(baseUnit: string): string[] {
-  const family = WEIGHT_FAMILY.includes(baseUnit)
-    ? WEIGHT_FAMILY
-    : VOLUME_FAMILY.includes(baseUnit)
-      ? VOLUME_FAMILY
-      : [baseUnit];
-  return ["KG", "L", "EACH"].filter((u) => !family.includes(u));
-}
-
-function isCrossUnitPack(packName: string): boolean {
-  return CROSS_UNIT_KEYS.has(packName.toLowerCase().trim());
-}
 
 type PackSortKey = "packName" | "vendor" | "factor" | "price" | "apUnit";
 
@@ -141,6 +137,11 @@ type PackEditRow = {
   price: string;
   supplierId: string;
   yieldPct: string;
+};
+
+type ConversionEditRow = {
+  label: string;
+  factor: string;
 };
 
 type IngredientFormState = {
@@ -171,7 +172,7 @@ function formatRelativeDayLabel(value: string) {
 function createIngredientSnapshot(
   form: IngredientFormState,
   packRows: PackEditRow[],
-  crossUnits: Record<string, string> = {},
+  conversionRows: ConversionEditRow[],
 ) {
   return JSON.stringify({
     form: {
@@ -185,10 +186,13 @@ function createIngredientSnapshot(
       packName: row.packName,
       factor: row.factor,
       price: row.price,
-      supplierId: row.supplierId,
-      yieldPct: row.yieldPct,
+        supplierId: row.supplierId,
+        yieldPct: row.yieldPct,
     })),
-    crossUnits,
+    conversions: conversionRows.map((row) => ({
+      label: row.label,
+      factor: row.factor,
+    })),
   });
 }
 
@@ -207,9 +211,9 @@ export default function IngredientDetailPage() {
     INITIAL_INGREDIENT_FORM,
   );
   const [packRows, setPackRows] = useState<PackEditRow[]>([]);
-  const [crossUnits, setCrossUnits] = useState<Record<string, string>>({});
+  const [conversionRows, setConversionRows] = useState<ConversionEditRow[]>([]);
   const [initialSnapshot, setInitialSnapshot] = useState(() =>
-    createIngredientSnapshot(INITIAL_INGREDIENT_FORM, [], {}),
+    createIngredientSnapshot(INITIAL_INGREDIENT_FORM, [], []),
   );
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
@@ -246,8 +250,8 @@ export default function IngredientDetailPage() {
     if (isNew) {
       setForm(INITIAL_INGREDIENT_FORM);
       setPackRows([]);
-      setCrossUnits({});
-      setInitialSnapshot(createIngredientSnapshot(INITIAL_INGREDIENT_FORM, [], {}));
+      setConversionRows([]);
+      setInitialSnapshot(createIngredientSnapshot(INITIAL_INGREDIENT_FORM, [], []));
       setError("");
       setLoading(false);
       setMode("edit");
@@ -273,25 +277,25 @@ export default function IngredientDetailPage() {
       currentPriceAP: ingredient.currentPriceAP,
       isActive: ingredient.isActive,
     };
-    const nextCrossUnits: Record<string, string> = {};
-    const nextPackRows: PackEditRow[] = [];
-    for (const p of ingredient.packs) {
-      if (isCrossUnitPack(p.packName)) {
-        nextCrossUnits[p.packName.toLowerCase()] = String(p.factor);
-      } else {
-        nextPackRows.push({
-          packName: p.packName,
-          factor: String(p.factor),
-          price: p.price != null ? String(p.price) : "",
-          supplierId: p.supplier?.id ?? "",
-          yieldPct: p.yieldPct != null ? String(p.yieldPct) : "",
-        });
-      }
-    }
+    const nextPackRows: PackEditRow[] = ingredient.packs.map((p) => ({
+      packName: p.packName,
+      factor: String(p.factor),
+      price: p.price != null ? String(p.price) : "",
+      supplierId: p.supplier?.id ?? "",
+      yieldPct: p.yieldPct != null ? String(p.yieldPct) : "",
+    }));
+    const nextConversionRows: ConversionEditRow[] = ingredient.conversions.map(
+      (conversion) => ({
+        label: conversion.label,
+        factor: String(conversion.factor),
+      }),
+    );
     setForm(nextForm);
     setPackRows(nextPackRows);
-    setCrossUnits(nextCrossUnits);
-    setInitialSnapshot(createIngredientSnapshot(nextForm, nextPackRows, nextCrossUnits));
+    setConversionRows(nextConversionRows);
+    setInitialSnapshot(
+      createIngredientSnapshot(nextForm, nextPackRows, nextConversionRows),
+    );
     setError("");
     setMode("edit");
   }
@@ -305,6 +309,24 @@ export default function IngredientDetailPage() {
 
   function removePackRow(i: number) {
     setPackRows((prev) => prev.filter((_, idx) => idx !== i));
+  }
+
+  function addConversionRow() {
+    setConversionRows((prev) => [...prev, { label: "", factor: "" }]);
+  }
+
+  function removeConversionRow(i: number) {
+    setConversionRows((prev) => prev.filter((_, idx) => idx !== i));
+  }
+
+  function updateConversionRow(
+    i: number,
+    field: keyof ConversionEditRow,
+    value: string,
+  ) {
+    setConversionRows((prev) =>
+      prev.map((row, idx) => (idx === i ? { ...row, [field]: value } : row)),
+    );
   }
 
   function updatePackRow(
@@ -360,26 +382,19 @@ export default function IngredientDetailPage() {
         yieldPct: row.yieldPct ? Number(row.yieldPct) : null,
       }));
 
-    // Merge cross-unit conversions as packs (only valid options for current baseUnit)
-    const validOptions = getCrossUnitOptions(form.baseUnit).map((u) => u.toLowerCase());
-    const crossUnitPacks = Object.entries(crossUnits)
-      .filter(([unit, val]) => validOptions.includes(unit) && val && Number(val) > 0)
-      .map(([unit, val]) => ({
-        packName: unit.toLowerCase(),
-        factor: Number(val),
-        supplierId: null,
-        price: null,
-        yieldPct: null,
+    const conversions = conversionRows
+      .filter((row) => row.label.trim() && Number(row.factor) > 0)
+      .map((row) => ({
+        label: row.label.trim(),
+        factor: Number(row.factor),
       }));
-
-    const packs = [...regularPacks, ...crossUnitPacks];
 
     const url = isNew ? "/api/ingredients" : `/api/ingredients/${id}`;
     const method = isNew ? "POST" : "PUT";
     const res = await fetch(url, {
       method,
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ ...form, packs }),
+      body: JSON.stringify({ ...form, packs: regularPacks, conversions }),
     });
 
     if (res.ok) {
@@ -425,8 +440,8 @@ export default function IngredientDetailPage() {
     setDeleting(false);
   }
   const currentSnapshot = useMemo(
-    () => createIngredientSnapshot(form, packRows, crossUnits),
-    [form, packRows, crossUnits],
+    () => createIngredientSnapshot(form, packRows, conversionRows),
+    [form, packRows, conversionRows],
   );
   const isDirty = mode === "edit" && currentSnapshot !== initialSnapshot;
   const unsavedChanges = useUnsavedChangesGuard({
@@ -451,18 +466,10 @@ export default function IngredientDetailPage() {
     });
   }
 
-  // Separate cross-unit conversion packs from regular buying-format packs (view mode)
-  const activeCrossUnits = useMemo(
-    () =>
-      (ingredient?.packs ?? [])
-        .filter((p) => isCrossUnitPack(p.packName))
-        .map((p) => ({ unit: p.packName.toUpperCase(), factor: Number(p.factor) })),
-    [ingredient],
-  );
+  const activeConversions = ingredient?.conversions ?? [];
 
   const packRowsSorted = useMemo(() => {
     const rows: PackRowData[] = (ingredient?.packs ?? [])
-      .filter((p) => !isCrossUnitPack(p.packName))
       .map((p) => ({
         packName: p.packName,
         factor: Number(p.factor),
@@ -785,12 +792,17 @@ export default function IngredientDetailPage() {
             </div>
           </div>
 
-          {activeCrossUnits.length > 0 ? (
+          {activeConversions.length > 0 ? (
             <div className="flex flex-wrap items-center gap-2">
               <span className="text-sm font-medium text-muted-foreground">Unit conversions:</span>
-              {activeCrossUnits.map((c) => (
-                <Badge key={c.unit} variant="secondary" className="rounded-full px-3 py-1 text-xs">
-                  1 {c.unit} = {c.factor} {ingredient!.baseUnit.toLowerCase()}
+              {activeConversions.map((conversion) => (
+                <Badge
+                  key={conversion.label}
+                  variant="secondary"
+                  className="rounded-full px-3 py-1 text-xs"
+                >
+                  1 {conversion.label} = {conversion.factor}{" "}
+                  {ingredient!.baseUnit.toLowerCase()}
                 </Badge>
               ))}
             </div>
@@ -1021,6 +1033,12 @@ export default function IngredientDetailPage() {
                   </span>
                   <span>
                     <span className="font-semibold text-foreground">
+                      {conversionRows.filter((row) => row.label.trim() && Number(row.factor) > 0).length}
+                    </span>{" "}
+                    conversions
+                  </span>
+                  <span>
+                    <span className="font-semibold text-foreground">
                       {form.baseUnit}
                     </span>{" "}
                     base unit
@@ -1175,37 +1193,92 @@ export default function IngredientDetailPage() {
               </div>
             </AdminEditorSection>
 
-            {getCrossUnitOptions(form.baseUnit).length > 0 ? (
-              <AdminEditorSection
-                title="Unit conversions"
-                description={`Optional. Define how invoice units convert to ${form.baseUnit}. Used when suppliers bill in different units.`}
-              >
-                <div className="grid gap-4 sm:grid-cols-2">
-                  {getCrossUnitOptions(form.baseUnit).map((unit) => (
-                    <div key={unit} className="flex items-center gap-3">
-                      <Label className="w-16 shrink-0 text-right">1 {unit} =</Label>
-                      <Input
-                        type="number"
-                        inputMode="decimal"
-                        step="any"
-                        min="0"
-                        placeholder="—"
-                        value={crossUnits[unit.toLowerCase()] ?? ""}
-                        onChange={(e) =>
-                          setCrossUnits((prev) => ({
-                            ...prev,
-                            [unit.toLowerCase()]: e.target.value,
-                          }))
-                        }
-                        className="max-w-32"
-                        aria-label={`Conversion factor from ${unit} to ${form.baseUnit}`}
-                      />
-                      <span className="text-sm text-muted-foreground">{form.baseUnit.toLowerCase()}</span>
-                    </div>
+            <AdminEditorSection
+              title="Invoice conversions"
+              description={`Optional. Define explicit invoice or vendor labels that normalize into ${form.baseUnit}. Example: box, case, tray, bucket.`}
+              action={
+                <Button
+                  variant="outline"
+                  size="sm"
+                  type="button"
+                  onClick={addConversionRow}
+                >
+                  <Plus data-icon="inline-start" />
+                  Add conversion
+                </Button>
+              }
+            >
+              {conversionRows.length > 0 ? (
+                <div className="flex flex-col gap-4">
+                  {conversionRows.map((row, index) => (
+                    <Card
+                      key={`conversion-${index}`}
+                      className="gap-0 rounded-xl border-border/45 bg-card/40 shadow-none"
+                    >
+                      <CardContent className="grid gap-4 px-5 py-5 md:grid-cols-[minmax(0,1fr)_12rem_auto] md:items-end">
+                        <div className="flex flex-col gap-2">
+                          <Label htmlFor={`conversion-label-${index}`}>Invoice label</Label>
+                          <Input
+                            id={`conversion-label-${index}`}
+                            value={row.label}
+                            onChange={(event) =>
+                              updateConversionRow(index, "label", event.target.value)
+                            }
+                            placeholder="e.g. case, tray, bucket"
+                          />
+                        </div>
+                        <div className="flex flex-col gap-2">
+                          <Label htmlFor={`conversion-factor-${index}`}>
+                            Base quantity
+                          </Label>
+                          <Input
+                            id={`conversion-factor-${index}`}
+                            type="number"
+                            inputMode="decimal"
+                            min="0.001"
+                            step="any"
+                            value={row.factor}
+                            onChange={(event) =>
+                              updateConversionRow(index, "factor", event.target.value)
+                            }
+                            placeholder={`qty in ${form.baseUnit.toLowerCase()}`}
+                          />
+                        </div>
+                        <div className="flex items-center gap-3 md:justify-end">
+                          <Badge variant="outline" className="rounded-full px-2.5 py-1">
+                            1 {row.label.trim() || "label"} ={" "}
+                            {row.factor || "—"} {form.baseUnit.toLowerCase()}
+                          </Badge>
+                          <Button
+                            variant="ghost"
+                            size="icon-sm"
+                            type="button"
+                            onClick={() => removeConversionRow(index)}
+                            aria-label={`Remove conversion ${index + 1}`}
+                            className="size-8 shrink-0 rounded-full p-1 text-muted-foreground hover:text-foreground"
+                          >
+                            <X />
+                          </Button>
+                        </div>
+                      </CardContent>
+                    </Card>
                   ))}
                 </div>
-              </AdminEditorSection>
-            ) : null}
+              ) : (
+                <AdminEmptyState
+                  icon={<ArrowRightLeft />}
+                  title="No explicit conversions yet"
+                  description="Add only the invoice labels your suppliers actually use. Purchase normalization will reuse these mappings directly."
+                  action={
+                    <Button variant="outline" size="sm" onClick={addConversionRow}>
+                      <Plus data-icon="inline-start" />
+                      Add conversion
+                    </Button>
+                  }
+                  className="border-0 bg-transparent px-0 py-2"
+                />
+              )}
+            </AdminEditorSection>
 
             <AdminEditorSection
               title="Packs & vendors"

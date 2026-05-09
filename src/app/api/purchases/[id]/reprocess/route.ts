@@ -4,12 +4,14 @@
 
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
-import { requireTenantRestaurantId, handleTenantError } from "@/lib/tenant";
+import { handleTenantError } from "@/lib/tenant";
+import { requirePermission } from "@/lib/route-guards";
 import { mapMeasureUnit } from "@/validators/purchaseInvoiceJson";
 import {
   normalizeToBaseQuantity,
   NormalizationError,
   tryNormalizeFallback,
+  mergeConversions,
   packsToConversions,
 } from "@/domain/purchases/normalize";
 import {
@@ -46,7 +48,7 @@ export async function POST(
   { params }: { params: Promise<{ id: string }> },
 ) {
   try {
-    const { restaurantId, brandId } = await requireTenantRestaurantId();
+    const { restaurantId, brandId } = await requirePermission("purchases:write");
     const { id } = await params;
 
     const batch = await prisma.purchaseBatch.findFirst({
@@ -81,13 +83,16 @@ export async function POST(
     const allIngredients: IngredientLite[] = (
       await prisma.ingredient.findMany({
         where: { restaurantId: brandId },
-        select: { id: true, name: true, baseUnit: true, packs: { select: { packName: true, factor: true } } },
+        select: { id: true, name: true, baseUnit: true, conversions: true, packs: { select: { packName: true, factor: true } } },
       })
     ).map((ing) => ({
       id: ing.id,
       name: ing.name,
       baseUnit: ing.baseUnit,
-      conversions: packsToConversions(ing.packs),
+      conversions: mergeConversions(
+        (ing.conversions as Record<string, number> | null | undefined) ?? null,
+        packsToConversions(ing.packs),
+      ),
     }));
 
     console.log("[reprocess] ingredients loaded:", allIngredients.length);

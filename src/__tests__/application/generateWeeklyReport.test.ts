@@ -131,6 +131,8 @@ vi.mock("@/domain/engine/calculateWeeklyMetrics", () => ({
 
 vi.mock("@/services/llm/generateNarrative", () => ({
   generateNarrative: vi.fn(),
+  parseNarrativeMode: vi.fn(() => null),
+  getDefaultNarrativeMode: vi.fn(() => "deterministic"),
 }));
 
 vi.mock("@/services/email/sendReport", () => ({

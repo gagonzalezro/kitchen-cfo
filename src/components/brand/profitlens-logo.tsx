@@ -72,7 +72,7 @@ export function ProfitLensLogo({
       <text
         x="170"
         y="115"
-        fontFamily="var(--font-manrope), Manrope, Inter, sans-serif"
+        fontFamily="var(--font-inter), Inter, sans-serif"
         fontSize="60"
         fill={textPrimary}
         fontWeight="600"

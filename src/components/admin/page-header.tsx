@@ -36,7 +36,7 @@ export function AdminPageHeader({
       <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
         <div className="flex max-w-3xl flex-col gap-1.5">
           {eyebrow ? <p className="eyebrow">{eyebrow}</p> : null}
-          <h1 className="text-2xl font-bold tracking-[-0.025em] text-foreground">{title}</h1>
+          <h1 className="text-3xl font-bold text-[var(--brand-primary)]">{title}</h1>
           <p className="text-sm leading-6 text-muted-foreground max-w-2xl">{description}</p>
         </div>
         {action ? (

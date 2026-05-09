@@ -8,6 +8,7 @@ import { requirePermission } from "@/lib/route-guards";
 import { z } from "zod";
 import { createRouteLogger } from "@/lib/logger";
 import { recordCalibrations } from "@/domain/config/calibration-service";
+import { Prisma } from "@prisma/client";
 
 const UpdateSchema = z.object({
   name: z.string().min(1).max(100).optional(),
@@ -15,6 +16,7 @@ const UpdateSchema = z.object({
   ownerEmail: z.string().email().optional().nullable(),
   chefEmail: z.string().email().optional().nullable(),
   foodCostTargetPct: z.number().min(1).max(99).optional(),
+  onboardingState: z.record(z.string(), z.unknown()).optional().nullable(),
 });
 
 export async function GET(request: NextRequest) {
@@ -31,6 +33,7 @@ export async function GET(request: NextRequest) {
         ownerEmail: true,
         chefEmail: true,
         foodCostTargetPct: true,
+        onboardingState: true,
       },
     });
 
@@ -67,9 +70,19 @@ export async function PUT(request: NextRequest) {
       select: { foodCostTargetPct: true },
     });
 
+    const { onboardingState, ...restData } = parsed.data;
+
     const updated = await prisma.restaurant.update({
       where: { id: restaurantId },
-      data: parsed.data,
+      data: {
+        ...restData,
+        onboardingState:
+          onboardingState === undefined
+            ? undefined
+            : onboardingState === null
+              ? Prisma.JsonNull
+              : (onboardingState as Prisma.InputJsonValue),
+      },
       select: {
         id: true,
         name: true,
@@ -77,6 +90,7 @@ export async function PUT(request: NextRequest) {
         ownerEmail: true,
         chefEmail: true,
         foodCostTargetPct: true,
+        onboardingState: true,
       },
     });
 

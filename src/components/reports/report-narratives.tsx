@@ -19,12 +19,18 @@ import {
 } from "@/components/ui/empty";
 import { Separator } from "@/components/ui/separator";
 import { cn } from "@/lib/utils";
+import { ReportEvidenceList } from "@/components/reports/report-evidence-list";
+import type { ReportEvidenceItem } from "@/services/reports/report-artifacts";
 
 const PARA_SPLIT = /\n\n+/;
 
 type Props = {
   ownerNarrative: string | null;
   chefNarrative: string | null;
+  ownerEvidence: ReportEvidenceItem[];
+  chefEvidence: ReportEvidenceItem[];
+  narrativeStatus?: string | null;
+  narrativeError?: string | null;
 };
 
 type NarrativeBlockProps = {
@@ -38,6 +44,8 @@ type NarrativeBlockProps = {
   emptyMessage: string;
   accentClass: string;
   accentBadge: string;
+  evidenceItems: ReportEvidenceItem[];
+  evidenceTitle: string;
 };
 
 function NarrativeBlock({
@@ -51,6 +59,8 @@ function NarrativeBlock({
   emptyMessage,
   accentClass,
   accentBadge,
+  evidenceItems,
+  evidenceTitle,
 }: NarrativeBlockProps) {
   const paragraphs = content ? content.split(PARA_SPLIT).filter(Boolean) : [];
   const firstParagraph = paragraphs[0];
@@ -137,6 +147,7 @@ function NarrativeBlock({
                   ))}
                 </div>
               </div>
+              <ReportEvidenceList title={evidenceTitle} items={evidenceItems} />
               <div className="rounded-[1.3rem] border border-border/55 bg-background/28 px-4 py-4">
                 <p className="metric-label">Intent</p>
                 <p className="mt-2 text-sm leading-6 text-muted-foreground">
@@ -147,22 +158,46 @@ function NarrativeBlock({
             </div>
           </div>
         ) : (
-          <Empty className="border-border/55 bg-background/30 py-10">
-            <EmptyHeader>
-              <EmptyMedia variant="icon">
-                <Icon />
-              </EmptyMedia>
-              <EmptyTitle>No narrative available</EmptyTitle>
-              <EmptyDescription>{emptyMessage}</EmptyDescription>
-            </EmptyHeader>
-          </Empty>
+          <div className="flex flex-col gap-4">
+            <Empty className="border-border/55 bg-background/30 py-10">
+              <EmptyHeader>
+                <EmptyMedia variant="icon">
+                  <Icon />
+                </EmptyMedia>
+                <EmptyTitle>No narrative available</EmptyTitle>
+                <EmptyDescription>{emptyMessage}</EmptyDescription>
+              </EmptyHeader>
+            </Empty>
+            <ReportEvidenceList title={evidenceTitle} items={evidenceItems} />
+          </div>
         )}
       </CardContent>
     </Card>
   );
 }
 
-export function ReportNarratives({ ownerNarrative, chefNarrative }: Props) {
+function getNarrativeEmptyMessage(
+  audience: "owner" | "chef",
+  narrativeStatus?: string | null,
+  narrativeError?: string | null,
+) {
+  if (narrativeStatus === "FAILED") {
+    return `Narrative generation failed. ${narrativeError ?? "Metrics, actions and evidence remain valid for this report."}`;
+  }
+
+  return audience === "owner"
+    ? "No owner brief was generated for this report."
+    : "No kitchen brief was generated for this report.";
+}
+
+export function ReportNarratives({
+  ownerNarrative,
+  chefNarrative,
+  ownerEvidence,
+  chefEvidence,
+  narrativeStatus,
+  narrativeError,
+}: Props) {
   return (
     <div className="grid gap-5 xl:grid-cols-[minmax(0,1.06fr)_minmax(0,0.94fr)]">
       <NarrativeBlock
@@ -177,9 +212,11 @@ export function ReportNarratives({ ownerNarrative, chefNarrative }: Props) {
         ]}
         icon={Building2}
         content={ownerNarrative}
-        emptyMessage="No owner brief was generated for this report."
+        emptyMessage={getNarrativeEmptyMessage("owner", narrativeStatus, narrativeError)}
         accentClass="bg-primary/10 text-primary"
         accentBadge="Ownership brief"
+        evidenceItems={ownerEvidence}
+        evidenceTitle="Evidence"
       />
       <NarrativeBlock
         title="Kitchen brief"
@@ -193,9 +230,11 @@ export function ReportNarratives({ ownerNarrative, chefNarrative }: Props) {
         ]}
         icon={ChefHat}
         content={chefNarrative}
-        emptyMessage="No kitchen brief was generated for this report."
+        emptyMessage={getNarrativeEmptyMessage("chef", narrativeStatus, narrativeError)}
         accentClass="bg-secondary/85 text-muted-foreground"
         accentBadge="Kitchen run sheet"
+        evidenceItems={chefEvidence}
+        evidenceTitle="Evidence"
       />
     </div>
   );

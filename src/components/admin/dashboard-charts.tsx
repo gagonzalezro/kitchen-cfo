@@ -15,7 +15,7 @@ import {
   ResponsiveContainer,
   ReferenceLine,
 } from "recharts";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { formatAud, formatPct } from "@/lib/format";
 
 export type TrendDataPoint = {
@@ -36,7 +36,7 @@ type ChartTooltipProps = {
 function FcTooltip({ active, payload, label }: ChartTooltipProps) {
   if (!active || !payload?.length) return null;
   return (
-    <div className="rounded-lg border border-border/60 bg-card px-3 py-2 shadow-md">
+    <div className="rounded-lg border border-border bg-white px-3 py-2 shadow-[var(--shadow-soft)]">
       <p className="text-xs font-medium">{label}</p>
       <p className="text-sm font-semibold tabular-nums">{formatPct(payload[0].value)}</p>
     </div>
@@ -46,7 +46,7 @@ function FcTooltip({ active, payload, label }: ChartTooltipProps) {
 function RevenueTooltip({ active, payload, label }: ChartTooltipProps) {
   if (!active || !payload?.length) return null;
   return (
-    <div className="rounded-lg border border-border/60 bg-card px-3 py-2 shadow-md">
+    <div className="rounded-lg border border-border bg-white px-3 py-2 shadow-[var(--shadow-soft)]">
       <p className="text-xs font-medium">{label}</p>
       {payload.map((p) => (
         <p key={p.dataKey} className="text-xs tabular-nums">
@@ -61,7 +61,7 @@ function RevenueTooltip({ active, payload, label }: ChartTooltipProps) {
 export function FcTrendChart({ data, targetPct }: { data: TrendDataPoint[]; targetPct?: number }) {
   if (data.length < 2) {
     return (
-      <Card className="gap-0 py-0 rounded-xl border-border/45 bg-card/40 shadow-none backdrop-blur-sm">
+      <Card className="rounded-3xl border-border bg-white shadow-[var(--shadow-soft)]">
         <CardContent className="flex flex-col items-center justify-center gap-2 px-6 py-12">
           <p className="text-sm text-muted-foreground">At least 2 weeks of data needed for FC% trend chart.</p>
         </CardContent>
@@ -70,24 +70,21 @@ export function FcTrendChart({ data, targetPct }: { data: TrendDataPoint[]; targ
   }
 
   return (
-    <Card className="gap-0 py-0 rounded-xl border-border/45 bg-card/40 shadow-none backdrop-blur-sm">
-      <CardHeader className="gap-3 px-6 py-6">
-        <p className="eyebrow">Food Cost Trajectory</p>
-        <CardTitle className="text-lg">FC% Trend</CardTitle>
-        <CardDescription className="text-sm leading-6">
-          Real food cost percentage across {data.length} reporting weeks.
-        </CardDescription>
+    <Card className="rounded-3xl border-border bg-white shadow-[var(--shadow-soft)]">
+      <CardHeader className="flex flex-row items-center justify-between gap-3 px-6 py-5">
+        <CardTitle className="text-lg font-bold text-[var(--text-primary)]">Food Cost vs Target</CardTitle>
+        <span className="rounded-lg border border-border px-3 py-2 text-sm font-medium text-[var(--text-primary)]">Last 6 weeks</span>
       </CardHeader>
       <CardContent className="px-4 pb-4 pt-0">
         <ResponsiveContainer width="100%" height={220}>
           <AreaChart data={data} margin={{ top: 5, right: 10, left: 0, bottom: 5 }}>
             <defs>
               <linearGradient id="fcGradient" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="5%" stopColor="var(--primary)" stopOpacity={0.3} />
-                <stop offset="95%" stopColor="var(--primary)" stopOpacity={0} />
+                <stop offset="5%" stopColor="var(--brand-accent)" stopOpacity={0.18} />
+                <stop offset="95%" stopColor="var(--brand-accent)" stopOpacity={0} />
               </linearGradient>
             </defs>
-            <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" strokeOpacity={0.3} />
+            <CartesianGrid strokeDasharray="4 4" stroke="var(--border)" strokeOpacity={0.9} vertical={false} />
             <XAxis
               dataKey="weekLabel"
               tick={{ fontSize: 10, fill: "var(--muted-foreground)" }}
@@ -106,7 +103,7 @@ export function FcTrendChart({ data, targetPct }: { data: TrendDataPoint[]; targ
             {targetPct && (
               <ReferenceLine
                 y={targetPct}
-                stroke="var(--destructive)"
+                stroke="var(--brand-primary)"
                 strokeDasharray="4 4"
                 strokeOpacity={0.5}
                 label={{ value: `Target ${targetPct}%`, position: "right", fontSize: 9, fill: "var(--muted-foreground)" }}
@@ -115,10 +112,10 @@ export function FcTrendChart({ data, targetPct }: { data: TrendDataPoint[]; targ
             <Area
               type="monotone"
               dataKey="fcPct"
-              stroke="var(--primary)"
+              stroke="var(--brand-accent)"
               strokeWidth={2}
               fill="url(#fcGradient)"
-              dot={{ r: 3, fill: "var(--primary)" }}
+              dot={{ r: 3, fill: "white", stroke: "var(--brand-accent)", strokeWidth: 2 }}
               activeDot={{ r: 5 }}
             />
           </AreaChart>
@@ -131,7 +128,7 @@ export function FcTrendChart({ data, targetPct }: { data: TrendDataPoint[]; targ
 export function RevenueVarianceChart({ data }: { data: TrendDataPoint[] }) {
   if (data.length < 2) {
     return (
-      <Card className="gap-0 py-0 rounded-xl border-border/45 bg-card/40 shadow-none backdrop-blur-sm">
+      <Card className="rounded-3xl border-border bg-white shadow-[var(--shadow-soft)]">
         <CardContent className="flex flex-col items-center justify-center gap-2 px-6 py-12">
           <p className="text-sm text-muted-foreground">At least 2 weeks of data needed for revenue trend chart.</p>
         </CardContent>
@@ -140,15 +137,15 @@ export function RevenueVarianceChart({ data }: { data: TrendDataPoint[] }) {
   }
 
   return (
-    <Card className="gap-0 py-0 rounded-xl border-border/45 bg-card/40 shadow-none backdrop-blur-sm">
-      <CardHeader className="gap-3 px-6 py-6">
-        <p className="eyebrow">Revenue & Variance</p>
-        <CardTitle className="text-lg">Weekly Financial Trend</CardTitle>
+    <Card className="rounded-3xl border-border bg-white shadow-[var(--shadow-soft)]">
+      <CardHeader className="flex flex-row items-center justify-between gap-3 px-6 py-5">
+        <CardTitle className="text-lg font-bold text-[var(--text-primary)]">Sales Trend</CardTitle>
+        <span className="rounded-lg border border-border px-3 py-2 text-sm font-medium text-[var(--text-primary)]">Last 6 weeks</span>
       </CardHeader>
       <CardContent className="px-4 pb-4 pt-0">
         <ResponsiveContainer width="100%" height={200}>
           <BarChart data={data} margin={{ top: 5, right: 10, left: 0, bottom: 5 }}>
-            <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" strokeOpacity={0.3} />
+            <CartesianGrid strokeDasharray="4 4" stroke="var(--border)" strokeOpacity={0.9} vertical={false} />
             <XAxis
               dataKey="weekLabel"
               tick={{ fontSize: 10, fill: "var(--muted-foreground)" }}
@@ -163,8 +160,7 @@ export function RevenueVarianceChart({ data }: { data: TrendDataPoint[] }) {
               width={45}
             />
             <Tooltip content={<RevenueTooltip />} />
-            <Bar dataKey="revenue" name="Revenue" fill="var(--primary)" radius={[4, 4, 0, 0]} opacity={0.7} />
-            <Bar dataKey="variance" name="Variance" fill="var(--destructive)" radius={[4, 4, 0, 0]} opacity={0.5} />
+            <Bar dataKey="revenue" name="Revenue" fill="var(--brand-accent)" radius={[5, 5, 0, 0]} opacity={0.85} />
           </BarChart>
         </ResponsiveContainer>
       </CardContent>

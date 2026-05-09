@@ -8,6 +8,7 @@ type FileDropzoneProps = {
   file: File | null;
   onSelect: (file: File | null | undefined) => void;
   accept?: string;
+  capture?: "user" | "environment";
   title: string;
   hint: string;
   ariaLabel: string;
@@ -18,6 +19,7 @@ export function FileDropzone({
   file,
   onSelect,
   accept,
+  capture,
   title,
   hint,
   ariaLabel,
@@ -93,6 +95,7 @@ export function FileDropzone({
         ref={inputRef}
         type="file"
         accept={accept}
+        capture={capture}
         className="hidden"
         aria-label={ariaLabel}
         onChange={(event) => onSelect(event.target.files?.[0])}

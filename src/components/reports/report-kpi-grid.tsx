@@ -26,6 +26,7 @@ type Props = {
     | "foodCostTargetPct"
     | "varianceAud"
     | "varianceDirection"
+    | "recoverableMarginAud"
     | "potentialSavingsAud"
     | "salesDaysCount"
     | "wowSalesChangePct"
@@ -173,6 +174,7 @@ export function ReportKpiGrid({ metrics }: Props) {
 
   const salesWow = wowLabel(metrics.wowSalesChangePct, "%");
   const fcWow = wowLabel(metrics.wowFoodCostPtChange, "pp");
+  const recoverableMarginAud = metrics.recoverableMarginAud ?? metrics.potentialSavingsAud;
 
   const marginLeakLabel = isOver ? "Margin leak" : "Execution efficiency";
   const marginLeakValue = isOver
@@ -232,19 +234,19 @@ export function ReportKpiGrid({ metrics }: Props) {
       <KpiCard
         label="Recoverable profit"
         value={
-          metrics.potentialSavingsAud > 0
-            ? formatRoundedAud(metrics.potentialSavingsAud)
+          recoverableMarginAud > 0
+            ? formatRoundedAud(recoverableMarginAud)
             : "No leaks"
         }
         description={
-          metrics.potentialSavingsAud > 0
-            ? `${formatAud(metrics.potentialSavingsAud)} recoverable this week. ~${formatRoundedAud(metrics.potentialSavingsAud * 4)}/month if sustained.`
+          recoverableMarginAud > 0
+            ? `${formatAud(recoverableMarginAud)} recoverable this week. ~${formatRoundedAud(recoverableMarginAud * 4)}/month if sustained.`
             : "No margin leaks detected — current operations are within plan."
         }
-        icon={metrics.potentialSavingsAud > 0 ? TrendingUp : CheckCircle2}
-        tone={metrics.potentialSavingsAud > 0 ? "warning" : "success"}
-        badge={metrics.potentialSavingsAud > 0 ? "Opportunity" : "On track"}
-        emphasis={metrics.potentialSavingsAud > 0 ? "primary" : "secondary"}
+        icon={recoverableMarginAud > 0 ? TrendingUp : CheckCircle2}
+        tone={recoverableMarginAud > 0 ? "warning" : "success"}
+        badge={recoverableMarginAud > 0 ? "Opportunity" : "On track"}
+        emphasis={recoverableMarginAud > 0 ? "primary" : "secondary"}
         className="xl:col-span-3"
       />
     </section>

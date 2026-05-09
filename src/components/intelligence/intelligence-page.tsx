@@ -4,9 +4,11 @@ import { useCallback, useEffect, useState } from "react";
 import { Archive, Brain, Download, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { useSession } from "@/lib/auth-client";
+import { useLocalAiAvailability } from "@/hooks/use-local-ai-availability";
 import { AdminPageHeader } from "@/components/admin/page-header";
 import { AdminSavedViews } from "@/components/admin/saved-views";
 import { TableToolbar } from "@/components/admin/table-toolbar";
+import { LocalAiSummaryCard } from "@/components/ai/local-ai-summary-card";
 import { IntelligenceTrendChart } from "@/components/intelligence/intelligence-trend-chart";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -194,10 +196,14 @@ export function IntelligencePage() {
   const [ingredientData, setIngredientData] = useState<IngredientIntelligenceResult | null>(null);
   const [supplierData, setSupplierData] = useState<SupplierScorecardResult | null>(null);
   const [memories, setMemories] = useState<ActionMemorySnapshot[]>([]);
+  const [summary, setSummary] = useState<string | null>(null);
+  const [summaryLoading, setSummaryLoading] = useState(false);
+  const [summaryError, setSummaryError] = useState<string | null>(null);
   const [selectedIngredientId, setSelectedIngredientId] = useState<string | null>(null);
   const [selectedSupplierId, setSelectedSupplierId] = useState<string | null>(null);
   const [savingKey, setSavingKey] = useState<string | null>(null);
   const [editingMemory, setEditingMemory] = useState<ActionMemorySnapshot | null>(null);
+  const localAi = useLocalAiAvailability(!session.isPending && Boolean(session.data));
 
   const loadData = useCallback(async (targetWeeks: WeeksOption = weeks) => {
     setLoading(true);
@@ -230,10 +236,58 @@ export function IntelligencePage() {
     }
   }, [weeks]);
 
+  const loadSummary = useCallback(async (
+    targetView: IntelligenceView = view,
+    targetWeeks: WeeksOption = weeks,
+  ) => {
+    setSummaryLoading(true);
+    setSummaryError(null);
+    try {
+      const response = await fetch(
+        `/api/admin/intelligence/summary?view=${targetView}&weeks=${targetWeeks}`,
+        { cache: "no-store" },
+      );
+      const payload = (await response.json()) as { summary?: string; error?: string };
+
+      if (!response.ok || !payload.summary) {
+        throw new Error(payload.error ?? "Failed to generate intelligence summary");
+      }
+
+      setSummary(payload.summary);
+    } catch (error) {
+      setSummary(null);
+      setSummaryError(
+        error instanceof Error ? error.message : "Failed to generate intelligence summary",
+      );
+    } finally {
+      setSummaryLoading(false);
+    }
+  }, [view, weeks]);
+
   useEffect(() => {
     if (session.isPending || !session.data) return;
     void loadData();
   }, [loadData, session.isPending, session.data]);
+
+  useEffect(() => {
+    if (session.isPending || !session.data || localAi.checking) return;
+
+    if (!localAi.available) {
+      setSummary(null);
+      setSummaryError(localAi.error);
+      setSummaryLoading(false);
+      return;
+    }
+
+    void loadSummary();
+  }, [
+    loadSummary,
+    localAi.available,
+    localAi.checking,
+    localAi.error,
+    session.isPending,
+    session.data,
+  ]);
 
   async function refreshAfterMutation() {
     await loadData();
@@ -452,10 +506,33 @@ export function IntelligencePage() {
         }
       />
 
+      <LocalAiSummaryCard
+        title={
+          view === "suppliers"
+            ? "Supplier summary"
+            : view === "memory"
+              ? "Action memory summary"
+              : "Ingredient summary"
+        }
+        description="Short local-model readout layered on top of the deterministic intelligence views."
+        summary={summary}
+        loading={summaryLoading}
+        error={summaryError}
+        onRefresh={() => void loadSummary()}
+        disabledReason={!localAi.checking && !localAi.available ? localAi.error : null}
+      />
+
       <div className="flex flex-col gap-6">
         <AdminSavedViews
           value={view}
-          onValueChange={setView}
+          onValueChange={(nextValue) => {
+            const nextView = nextValue as IntelligenceView;
+            setView(nextView);
+            setSummary(null);
+            if (localAi.available) {
+              void loadSummary(nextView, weeks);
+            }
+          }}
           options={VIEW_OPTIONS.map((option) => ({
             ...option,
             count:
@@ -489,6 +566,9 @@ export function IntelligencePage() {
                     const nextValue = value as WeeksOption;
                     setWeeks(nextValue);
                     void loadData(nextValue);
+                    if (localAi.available) {
+                      void loadSummary(view, nextValue);
+                    }
                   }}
                 >
                   <SelectTrigger size="sm" className="min-w-28">
@@ -502,7 +582,16 @@ export function IntelligencePage() {
                 </Select>
               }
               actions={
-                <Button variant="outline" size="sm" onClick={() => void loadData()}>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => {
+                    void loadData();
+                    if (localAi.available) {
+                      void loadSummary();
+                    }
+                  }}
+                >
                   {loading ? <Loader2 data-icon="inline-start" className="animate-spin" /> : null}
                   Refresh
                 </Button>

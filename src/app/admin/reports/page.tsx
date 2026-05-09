@@ -91,6 +91,7 @@ interface Report {
   weekStart: string;
   weekEnd: string;
   status: string;
+  narrativeStatus: string;
   dataConfidence: string;
   savingsEstimated: number;
   generatedAt: string;
@@ -108,6 +109,8 @@ interface GenerateResult {
   ok: boolean;
   reportId?: string;
   status?: string;
+  narrativeStatus?: string;
+  narrativeError?: string | null;
   dci?: string;
   salesTotal?: number;
   foodCostRealPct?: number;
@@ -388,10 +391,21 @@ export default function ReportsPage() {
                 latestReport.status === "FAILED" ? "attention" : "complete",
             },
             {
+              label: "Narrative layer",
+              detail:
+                latestReport.narrativeStatus === "FAILED"
+                  ? "Metrics are valid, but the narrative layer failed. Use the action plan and evidence in the full report."
+                  : "Narrative layer completed cleanly for the latest report.",
+              status:
+                latestReport.narrativeStatus === "FAILED"
+                  ? "attention"
+                  : "complete",
+            },
+            {
               label: "Confidence quality",
               detail:
                 latestReport.dataConfidence === "HIGH"
-                  ? "Confidence is strong enough to trust the narrative and weekly recommendations."
+                  ? "Confidence is strong enough to trust the action plan and weekly recommendations."
                   : latestReport.dataConfidence === "MEDIUM"
                     ? "Confidence is usable, but there may still be missing mappings or data gaps."
                     : "Confidence is low enough to require manual review before acting on the story.",
@@ -853,10 +867,20 @@ export default function ReportsPage() {
                       {genResult.reportId?.slice(0, 8) ?? "pending"}…
                     </AlertDescription>
                   </Alert>
+                  {genResult.narrativeStatus === "FAILED" ? (
+                    <Alert className="rounded-[1.35rem] border-border/55 bg-background/34 shadow-none">
+                      <Sparkles className="h-4 w-4" />
+                      <AlertTitle>Narrative layer unavailable for this run</AlertTitle>
+                      <AlertDescription>
+                        {genResult.narrativeError ??
+                          "The metrics and action plan were generated correctly, but the narrative layer failed."}
+                      </AlertDescription>
+                    </Alert>
+                  ) : null}
                   <AdminRailNote
                     icon={<Sparkles className="size-4" />}
                     title="Next step"
-                    description="Open the full report to review the narrative, or leave it in history if you only needed the weekly batch recorded."
+                    description="Open the full report to review the action plan, evidence and narrative status, or leave it in history if you only needed the weekly batch recorded."
                   />
                 </div>
                 <AdminSummaryCard

@@ -19,10 +19,9 @@ import {
 } from "@/components/reports/report-detector-panels";
 import { Button } from "@/components/ui/button";
 import { deriveInsights } from "@/domain/insights/derive";
-import type { WeeklyMetricsJSON } from "@/domain/types";
-import { prisma } from "@/lib/db";
 import { formatAud, formatPct } from "@/lib/format";
 import { requireTenantRestaurantId } from "@/lib/tenant";
+import { getWeeklyReportContext } from "@/services/reports/report-context";
 
 type PageProps = {
   params: Promise<{ id: string }>;
@@ -40,31 +39,10 @@ export default async function ChefPanelPage({ params }: PageProps) {
     return;
   }
 
-  const report = await prisma.weeklyReport.findUnique({
-    where: { id },
-  });
+  const reportContext = await getWeeklyReportContext(id, restaurantId);
+  if (!reportContext) notFound();
 
-  if (!report || report.restaurantId !== restaurantId) notFound();
-
-  const metrics = report.metricsJson as unknown as WeeklyMetricsJSON;
-
-  const priorReports = await prisma.weeklyReport.findMany({
-    where: {
-      restaurantId: report.restaurantId,
-      weekStart: { lt: report.weekStart },
-      status: { in: ["GENERATED", "SENT"] },
-    },
-    orderBy: { weekStart: "desc" },
-    take: 4,
-    select: { metricsJson: true },
-  });
-
-  const priorMetrics = priorReports[0]?.metricsJson
-    ? (priorReports[0].metricsJson as unknown as WeeklyMetricsJSON)
-    : null;
-  const priorWeeks = priorReports
-    .slice(1)
-    .map((r) => r.metricsJson as unknown as WeeklyMetricsJSON);
+  const { report, metrics, priorMetrics, priorWeeks } = reportContext;
 
   // Chef-relevant insights: usage, compound, price drift, FC trend, multi-week
   const allInsights = deriveInsights(metrics, priorMetrics, priorWeeks);
@@ -91,20 +69,7 @@ export default async function ChefPanelPage({ params }: PageProps) {
           </Link>
         </Button>
       }
-      summary={
-        <ReportSummary
-          restaurant={metrics.restaurant}
-          weekStart={metrics.weekStart}
-          weekEnd={metrics.weekEnd}
-          dci={metrics.dci}
-          dciScore={metrics.dciScore}
-          status={report.status}
-          foodCostTargetPct={metrics.foodCostTargetPct}
-          recipeCoveragePct={metrics.recipeCoveragePct}
-          salesDaysCount={metrics.salesDaysCount}
-          dciReasons={metrics.dciReasons}
-        />
-      }
+      summary={<ReportSummary brief={reportContext.decisionBrief} />}
       aside={
         <>
           <AdminSummaryCard
@@ -119,6 +84,11 @@ export default async function ChefPanelPage({ params }: PageProps) {
                 label: "Food Cost",
                 value: formatPct(metrics.foodCostRealPct),
                 emphasis: "primary",
+              },
+              {
+                label: "Narrative",
+                value: report.narrativeStatus,
+                emphasis: report.narrativeStatus === "FAILED" ? "secondary" : undefined,
               },
               { label: "Variance", value: formatAud(metrics.varianceAud) },
               {

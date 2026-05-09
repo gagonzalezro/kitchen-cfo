@@ -6,6 +6,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { requireTenantRestaurantId, handleTenantError } from "@/lib/tenant";
+import { requirePermission } from "@/lib/route-guards";
 import { UpdateRecipeSchema } from "@/domain/schemas/recipes";
 import {
   computeRecipeBatchCost,
@@ -108,7 +109,7 @@ export async function PUT(
   { params }: { params: Promise<{ id: string }> },
 ) {
   try {
-    const { brandId } = await requireTenantRestaurantId();
+    const { brandId } = await requirePermission("recipes:write");
     const { id } = await params;
 
     const existing = await prisma.recipe.findFirst({
@@ -160,6 +161,19 @@ export async function PUT(
           {
             error: "Adding these sub-recipes would create a circular reference",
           },
+          { status: 400 },
+        );
+      }
+    }
+
+    if (posItems !== undefined && posItems.length > 0) {
+      const posItemIds = Array.from(new Set(posItems.map((p) => p.posItemId)));
+      const dbPosItemCount = await prisma.posItem.count({
+        where: { id: { in: posItemIds }, restaurantId: brandId },
+      });
+      if (dbPosItemCount !== posItemIds.length) {
+        return NextResponse.json(
+          { error: "One or more POS items not found for this restaurant" },
           { status: 400 },
         );
       }
@@ -234,7 +248,7 @@ export async function DELETE(
   { params }: { params: Promise<{ id: string }> },
 ) {
   try {
-    const { brandId } = await requireTenantRestaurantId();
+    const { brandId } = await requirePermission("recipes:write");
     const { id } = await params;
 
     const existing = await prisma.recipe.findFirst({

@@ -4,6 +4,7 @@
 
 export type InsightType =
   | "price_spike"
+  | "over_purchase"     // volume-driven overspend — price flat or improved
   | "usage_anomaly"
   | "compound_issue"    // ingredient has BOTH price + usage problem
   | "cost_target_breach"

@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Script from "next/script";
-import { IBM_Plex_Mono, Manrope } from "next/font/google";
+import { IBM_Plex_Mono, Inter } from "next/font/google";
 import { NeonAuthUIProvider } from "@neondatabase/auth/react";
 import { PaletteProvider } from "@/components/brand/palette-provider";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -9,8 +9,8 @@ import { DEFAULT_PALETTE, PALETTE_INIT_SCRIPT } from "@/lib/palette";
 import "@neondatabase/auth/ui/css";
 import "./globals.css";
 
-const manrope = Manrope({
-  variable: "--font-manrope",
+const inter = Inter({
+  variable: "--font-inter",
   subsets: ["latin"],
 });
 
@@ -45,7 +45,7 @@ export default function RootLayout({
   return (
     <html lang="en" suppressHydrationWarning data-palette={DEFAULT_PALETTE}>
       <body
-        className={`${manrope.variable} ${plexMono.variable} antialiased`}
+        className={`${inter.variable} ${plexMono.variable} antialiased`}
       >
         <Script id="profitlens-palette-init" strategy="beforeInteractive">
           {PALETTE_INIT_SCRIPT}

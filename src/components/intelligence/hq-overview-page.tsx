@@ -4,6 +4,8 @@ import { useCallback, useEffect, useState } from "react";
 import { Download, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { useSession } from "@/lib/auth-client";
+import { useLocalAiAvailability } from "@/hooks/use-local-ai-availability";
+import { LocalAiSummaryCard } from "@/components/ai/local-ai-summary-card";
 import { AdminPageHeader } from "@/components/admin/page-header";
 import { TableToolbar } from "@/components/admin/table-toolbar";
 import { Button } from "@/components/ui/button";
@@ -38,6 +40,10 @@ export function HqOverviewPage() {
   const [weeks, setWeeks] = useState<WeeksOption>("8");
   const [loading, setLoading] = useState(true);
   const [data, setData] = useState<HqOverviewResult | null>(null);
+  const [summary, setSummary] = useState<string | null>(null);
+  const [summaryLoading, setSummaryLoading] = useState(false);
+  const [summaryError, setSummaryError] = useState<string | null>(null);
+  const localAi = useLocalAiAvailability(!session.isPending && Boolean(session.data));
 
   const loadData = useCallback(async (targetWeeks: WeeksOption = weeks) => {
     setLoading(true);
@@ -56,10 +62,52 @@ export function HqOverviewPage() {
     }
   }, [weeks]);
 
+  const loadSummary = useCallback(async (targetWeeks: WeeksOption = weeks) => {
+    setSummaryLoading(true);
+    setSummaryError(null);
+    try {
+      const response = await fetch(`/api/admin/hq/summary?weeks=${targetWeeks}`, {
+        cache: "no-store",
+      });
+      const payload = (await response.json()) as { summary?: string; error?: string };
+
+      if (!response.ok || !payload.summary) {
+        throw new Error(payload.error ?? "Failed to generate HQ summary");
+      }
+
+      setSummary(payload.summary);
+    } catch (error) {
+      setSummary(null);
+      setSummaryError(error instanceof Error ? error.message : "Failed to generate HQ summary");
+    } finally {
+      setSummaryLoading(false);
+    }
+  }, [weeks]);
+
   useEffect(() => {
     if (session.isPending || !session.data) return;
     void loadData();
   }, [loadData, session.isPending, session.data]);
+
+  useEffect(() => {
+    if (session.isPending || !session.data || localAi.checking) return;
+
+    if (!localAi.available) {
+      setSummary(null);
+      setSummaryError(localAi.error);
+      setSummaryLoading(false);
+      return;
+    }
+
+    void loadSummary();
+  }, [
+    loadSummary,
+    localAi.available,
+    localAi.checking,
+    localAi.error,
+    session.isPending,
+    session.data,
+  ]);
 
   return (
     <div className="flex flex-col gap-8">
@@ -103,6 +151,16 @@ export function HqOverviewPage() {
         ]}
       />
 
+      <LocalAiSummaryCard
+        title="HQ summary"
+        description="Short local-model readout of the network view without changing the deterministic HQ data underneath."
+        summary={summary}
+        loading={summaryLoading}
+        error={summaryError}
+        onRefresh={() => void loadSummary()}
+        disabledReason={!localAi.checking && !localAi.available ? localAi.error : null}
+      />
+
       <Card className="gap-0 rounded-xl border-border/45 bg-card/40 py-0 shadow-none backdrop-blur-sm">
         <CardContent className="px-0 py-0">
           <TableToolbar
@@ -115,6 +173,9 @@ export function HqOverviewPage() {
                   const nextValue = value as WeeksOption;
                   setWeeks(nextValue);
                   void loadData(nextValue);
+                  if (localAi.available) {
+                    void loadSummary(nextValue);
+                  }
                 }}
               >
                 <SelectTrigger size="sm" className="min-w-28">
@@ -128,7 +189,16 @@ export function HqOverviewPage() {
               </Select>
             }
             actions={
-              <Button variant="outline" size="sm" onClick={() => void loadData()}>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  void loadData();
+                  if (localAi.available) {
+                    void loadSummary();
+                  }
+                }}
+              >
                 {loading ? <Loader2 data-icon="inline-start" className="animate-spin" /> : null}
                 Refresh
               </Button>
