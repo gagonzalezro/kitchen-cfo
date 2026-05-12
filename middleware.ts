@@ -16,6 +16,25 @@ export async function middleware(request: NextRequest): Promise<NextResponse> {
   const requestId = getOrCreateRequestId(request.headers);
   const requestHeaders = new Headers(request.headers);
   requestHeaders.set(REQUEST_ID_HEADER, requestId);
+  const isMobileInvoiceRoute = pathname === "/admin/purchases/scan/mobile";
+
+  if (isMobileInvoiceRoute) {
+    console.log(JSON.stringify({
+      level: "info",
+      route: "middleware/mobile-scan",
+      msg: "request-start",
+      requestId,
+      method: request.method,
+      pathname,
+      host: request.headers.get("host"),
+      forwardedHost: request.headers.get("x-forwarded-host"),
+      forwardedProto: request.headers.get("x-forwarded-proto"),
+      forwardedFor: request.headers.get("x-forwarded-for"),
+      realIp: request.headers.get("x-real-ip"),
+      userAgent: request.headers.get("user-agent"),
+      referer: request.headers.get("referer"),
+    }));
+  }
 
   // Run auth guard on protected page routes
   const isProtectedPage =
@@ -41,6 +60,19 @@ export async function middleware(request: NextRequest): Promise<NextResponse> {
   // No-cache for all API routes (sensitive data, always fresh)
   if (pathname.startsWith("/api/")) {
     noCache(response);
+  }
+
+  if (isMobileInvoiceRoute) {
+    console.log(JSON.stringify({
+      level: "info",
+      route: "middleware/mobile-scan",
+      msg: "response-ready",
+      requestId,
+      method: request.method,
+      pathname,
+      status: response.status,
+      location: response.headers.get("location"),
+    }));
   }
 
   return response;

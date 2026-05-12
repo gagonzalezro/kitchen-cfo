@@ -34,7 +34,19 @@ function checkScanRateLimit(restaurantId: string): boolean {
 export async function POST(request: NextRequest) {
   const log = createRouteLogger("/api/purchases/scan", request);
   try {
-    log.info("start");
+    log.info("start", {
+      method: request.method,
+      contentType: request.headers.get("content-type"),
+      contentLength: request.headers.get("content-length"),
+      host: request.headers.get("host"),
+      forwardedHost: request.headers.get("x-forwarded-host"),
+      forwardedProto: request.headers.get("x-forwarded-proto"),
+      forwardedFor: request.headers.get("x-forwarded-for"),
+      realIp: request.headers.get("x-real-ip"),
+      userAgent: request.headers.get("user-agent"),
+      referer: request.headers.get("referer"),
+      origin: request.headers.get("origin"),
+    });
     const { restaurantId } = await requireTenantRestaurantId();
 
     if (!(await isRestaurantFlagEnabled(restaurantId, "ai.purchaseScan"))) {
@@ -66,6 +78,7 @@ export async function POST(request: NextRequest) {
     const file = formData.get("file") as File | null;
 
     if (!file) {
+      log.warn("missing-file", { restaurantId });
       return NextResponse.json(
         { error: "No file uploaded. Send a 'file' field with the invoice PDF or image." },
         { status: 400 }
@@ -74,6 +87,12 @@ export async function POST(request: NextRequest) {
 
     const fileKind = resolvePurchaseScanFileKind(file.name, file.type);
     if (!fileKind) {
+      log.warn("unsupported-file-type", {
+        restaurantId,
+        fileName: file.name,
+        fileType: file.type,
+        fileSize: file.size,
+      });
       return NextResponse.json(
         { error: `Unsupported file type: ${file.type || file.name}. Use PDF, JPEG, PNG, WebP, or GIF.` },
         { status: 400 }
@@ -82,11 +101,25 @@ export async function POST(request: NextRequest) {
 
     // Max 10MB
     if (file.size > 10 * 1024 * 1024) {
+      log.warn("file-too-large", {
+        restaurantId,
+        fileName: file.name,
+        fileType: file.type,
+        fileSize: file.size,
+      });
       return NextResponse.json(
         { error: "File too large. Maximum 10MB." },
         { status: 400 }
       );
     }
+
+    log.info("file-accepted", {
+      restaurantId,
+      fileName: file.name,
+      fileType: file.type,
+      fileSize: file.size,
+      fileKind,
+    });
 
     // Load restaurant scan config from DB (overrides env var defaults)
     const restaurant = await prisma.restaurant.findUniqueOrThrow({

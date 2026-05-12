@@ -10,6 +10,7 @@ const securityHeaders = [
 
 const nextConfig: NextConfig = {
   reactCompiler: true,
+  allowedDevOrigins: ["192.168.100.112"],
   serverExternalPackages: ["@prisma/client", "prisma"],
   async headers() {
     return [{ source: "/(.*)", headers: securityHeaders }];
