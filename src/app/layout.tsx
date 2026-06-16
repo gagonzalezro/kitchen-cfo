@@ -1,10 +1,11 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import Script from "next/script";
 import { IBM_Plex_Mono, Inter } from "next/font/google";
 import { NeonAuthUIProvider } from "@neondatabase/auth/react";
 import { PaletteProvider } from "@/components/brand/palette-provider";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { authClient } from "@/lib/auth-client";
+import { isDevAuthBypass } from "@/lib/dev-bypass";
 import { DEFAULT_PALETTE, PALETTE_INIT_SCRIPT } from "@/lib/palette";
 import "@neondatabase/auth/ui/css";
 import "./globals.css";
@@ -23,11 +24,25 @@ const plexMono = IBM_Plex_Mono({
 export const metadata: Metadata = {
   title: "ProfitLens",
   description: "Find where your kitchen is losing money.",
+  appleWebApp: {
+    capable: true,
+    title: "ProfitLens",
+    statusBarStyle: "black-translucent",
+  },
+  icons: {
+    apple: "/apple-touch-icon.png",
+  },
+};
+
+export const viewport: Viewport = {
+  width: "device-width",
+  initialScale: 1,
+  themeColor: "#1F7A63",
 };
 
 type NeonAuthUIProviderProps = React.ComponentProps<typeof NeonAuthUIProvider>;
 
-const isDevBypass = process.env.DEV_AUTH_BYPASS === "true";
+const isDevBypass = isDevAuthBypass();
 
 export default function RootLayout({
   children,

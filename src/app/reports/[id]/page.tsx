@@ -34,6 +34,8 @@ import { requireTenantRestaurantId } from "@/lib/tenant";
 import { resolveFlags } from "@/services/feature-flags/feature-flag-service";
 import { getLocalModelAvailability } from "@/services/llm/local-model";
 import { getWeeklyReportContext } from "@/services/reports/report-context";
+import { buildFirstInsightFromMetrics } from "@/services/reports/report-first-insight";
+import { FirstInsightDisplay } from "@/app/admin/intake/components/first-insight-display";
 
 type PageProps = {
   params: Promise<{ id: string }>;
@@ -57,12 +59,15 @@ export default async function ReportDetailPage({ params }: PageProps) {
   const {
     report,
     metrics,
+    priorMetrics,
     insights,
     actions,
     ownerEvidence,
     chefEvidence,
     decisionBrief,
   } = reportContext;
+
+  const firstInsight = buildFirstInsightFromMetrics(metrics, priorMetrics);
 
   const showReportQa = flags["ai.reportQa"] ?? true;
   const localAiAvailability = showReportQa
@@ -126,6 +131,8 @@ export default async function ReportDetailPage({ params }: PageProps) {
       }
       summary={<ReportSummary brief={decisionBrief} />}
     >
+      <FirstInsightDisplay insight={firstInsight} reportId={id} />
+
       <CollapsibleSection
         triggerLabel="View more"
         itemCount={hiddenSectionCount}

@@ -8,6 +8,7 @@ import {
   BookOpen,
   Building2,
   ChevronDown,
+  ClipboardList,
   Download,
   FileInput,
   Home,
@@ -72,10 +73,13 @@ export function AppTopNav({
     Dashboard: Home,
     Exports: Download,
     "Get Started": Rocket,
+    "Quick Start": Rocket,
     HQ: Building2,
     Import: FileInput,
     Intelligence: Lightbulb,
     Ingredients: Sprout,
+    "Prep List": ClipboardList,
+    "Prep Config": ClipboardList,
     Rules: ShieldCheck,
     Recipes: BookOpen,
     Sales: BarChart3,
@@ -107,7 +111,7 @@ export function AppTopNav({
 
   return (
     <header className={cn("sticky top-0 z-30 border-b border-border bg-white", className)}>
-      <div className="flex h-20 items-center gap-5 px-4 md:px-8">
+      <div className="flex h-16 items-center gap-2 px-3 md:h-20 md:gap-5 md:px-8">
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <Button variant="outline" size="icon-lg" aria-label="Open navigation menu">
@@ -132,7 +136,7 @@ export function AppTopNav({
           </DropdownMenuContent>
         </DropdownMenu>
 
-        <Link href="/admin" className="shrink-0 rounded-full focus-visible:outline-none">
+        <Link href="/admin" className="hidden shrink-0 rounded-full focus-visible:outline-none sm:block">
           <ProfitLensLogo className="h-8" />
         </Link>
 
@@ -146,9 +150,9 @@ export function AppTopNav({
           <kbd className="rounded-md bg-muted px-2 py-1 text-xs text-muted-foreground">⌘ K</kbd>
         </div>
 
-        <div className="ml-auto flex items-center gap-4">
+        <div className="ml-auto flex items-center gap-2 md:gap-4">
           {trailingAction}
-          <Button variant="ghost" size="icon" aria-label="Notifications">
+          <Button variant="ghost" size="icon" aria-label="Notifications" className="hidden sm:inline-flex">
             <Bell />
           </Button>
           <div className="flex items-center gap-3">

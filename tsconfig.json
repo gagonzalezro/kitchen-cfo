@@ -30,5 +30,392 @@
     ".next/dev/types/**/*.ts",
     "**/*.mts"
   ],
-  "exclude": ["node_modules"]
+  "exclude": ["node_modules"],
+  "/* SYSTEM ARCHITECTURE DIAGRAMS - Kitchen CFO": "See ARCHITECTURE.md or run: java -jar plantuml.jar -Tpng *.puml"
 }
+
+/*
+=================================================================================
+                    KITCHEN CFO - NEXT.JS APPLICATION
+                    SYSTEM ARCHITECTURE & CLASS DIAGRAMS
+=================================================================================
+
+PROJECT STRUCTURE:
+- Frontend: Next.js 16 (React 19) with TypeScript
+- Database: PostgreSQL with Prisma ORM
+- AI: Anthropic SDK for AI/ML features
+- Storage: Neon Database
+
+=================================================================================
+ARCHITECTURE DIAGRAM (PlantUML):
+=================================================================================
+
+@startuml Kitchen-CFO-Next-Architecture
+title Kitchen CFO - Next.js System Architecture
+
+package "Frontend - Next.js / React 19" #E8F4F8 {
+    component "Pages" as Pages {
+        component "/dashboard" 
+        component "/orders"
+        component "/inventory"
+        component "/reports"
+        component "/settings"
+    }
+    component "Components (shadcn/ui)" as Components {
+        component "Tables"
+        component "Charts (Recharts)"
+        component "Forms"
+        component "Modals"
+    }
+    component "Hooks" as Hooks {
+        component "useRestaurant()"
+        component "useOrders()"
+        component "useInventory()"
+    }
+}
+
+package "Server-Side - API Routes" #FFF4E6 {
+    component "API Routes" as APIRoutes {
+        component "/api/orders"
+        component "/api/inventory"
+        component "/api/reports"
+        component "/api/ai"
+        component "/api/auth"
+    }
+    component "Server Actions" as ServerActions {
+        component "createOrder()"
+        component "updateInventory()"
+        component "generateReport()"
+    }
+    component "Middleware" as Middleware {
+        component "Authentication"
+        component "Authorization"
+        component "Rate Limiting"
+    }
+}
+
+package "Business Logic - Services" #E8F5E9 {
+    component "OrderService" as OrderSvc
+    component "InventoryService" as InventorySvc
+    component "AIService" as AISvc {
+        component "Anthropic SDK"
+        component "ML Models"
+    }
+    component "ReportService" as ReportSvc
+    component "AuthService" as AuthSvc
+}
+
+package "Data Access - Prisma ORM" #F3E5F5 {
+    component "Prisma Client" as Prisma {
+        component "Order Model"
+        component "Inventory Model"
+        component "User Model"
+        component "Restaurant Model"
+    }
+    component "Database Migrations" as Migrations
+}
+
+package "Database - Neon PostgreSQL" #FFE6E6 {
+    database "PostgreSQL" {
+        table "users"
+        table "restaurants"
+        table "orders"
+        table "order_items"
+        table "inventory"
+        table "inventory_movements"
+        table "reports"
+    }
+}
+
+package "External Services" #FFEBEE {
+    component "Anthropic AI" as AnthropicAI
+    component "Resend (Email)" as Resend
+    component "PDF Parser" as PDFParser
+}
+
+UI/UX: Pages --> Components
+Components --> Hooks
+Hooks --> APIRoutes
+APIRoutes --> ServerActions
+ServerActions --> Middleware
+Middleware --> Services
+Services --> Prisma
+Prisma --> PostgreSQL
+Services --> AnthropicAI
+Services --> Resend
+
+@enduml
+
+=================================================================================
+CLASS DIAGRAM (PlantUML):
+=================================================================================
+
+@startuml Kitchen-CFO-Classes-Next
+title Kitchen CFO - Domain Model & Class Diagram
+
+package "Prisma Schema Models" {
+    class User {
+        -id: String @id
+        -email: String @unique
+        -name: String
+        -role: UserRole
+        -restaurantId: String
+        -createdAt: DateTime
+        -updatedAt: DateTime
+        +hasPermission(action: string): boolean
+        +isAdmin(): boolean
+    }
+
+    class Restaurant {
+        -id: String @id
+        -name: String
+        -address: String
+        -phone: String
+        -email: String
+        -cuisine: String
+        -settings: RestaurantSettings
+        -subscription: SubscriptionLevel
+        -users: User[]
+        -orders: Order[]
+        -inventory: Inventory[]
+    }
+
+    class Order {
+        -id: String @id
+        -restaurantId: String
+        -customerId: String
+        -items: OrderItem[]
+        -totalPrice: Decimal
+        -status: OrderStatus
+        -prepTime: Int
+        -deliveryTime: DateTime?
+        -createdAt: DateTime
+        -updatedAt: DateTime
+        +calculateTotal(): Decimal
+        +updateStatus(status: OrderStatus): void
+    }
+
+    class OrderItem {
+        -id: String @id
+        -orderId: String
+        -menuItemId: String
+        -quantity: Int
+        -price: Decimal
+        -specialInstructions: String?
+    }
+
+    class Inventory {
+        -id: String @id
+        -restaurantId: String
+        -itemName: String
+        -quantity: Int
+        -unit: String
+        -minThreshold: Int
+        -maxCapacity: Int
+        -supplierId: String?
+        -lastRestocked: DateTime
+        -movements: InventoryMovement[]
+        +checkStock(required: int): boolean
+        +updateQuantity(delta: int): void
+        +needsReorder(): boolean
+    }
+
+    class InventoryMovement {
+        -id: String @id
+        -inventoryId: String
+        -quantity: Int
+        -type: MovementType
+        -reason: String
+        -createdAt: DateTime
+    }
+
+    class Report {
+        -id: String @id
+        -restaurantId: String
+        -type: ReportType
+        -data: JSON
+        -generatedAt: DateTime
+        -period: String
+    }
+}
+
+package "Service Layer" {
+    class OrderService {
+        -prisma: PrismaClient
+        +createOrder(data: OrderCreateInput): Promise<Order>
+        +updateOrderStatus(id: string, status: OrderStatus): Promise<Order>
+        +getOrderById(id: string): Promise<Order>
+        +getRestaurantOrders(restaurantId: string): Promise<Order[]>
+        +cancelOrder(id: string): Promise<void>
+        +calculatePrepTime(items: OrderItem[]): Promise<number>
+    }
+
+    class InventoryService {
+        -prisma: PrismaClient
+        -aiService: AIService
+        +getInventory(restaurantId: string): Promise<Inventory[]>
+        +updateStock(id: string, quantity: int): Promise<Inventory>
+        +getLowStockItems(restaurantId: string): Promise<Inventory[]>
+        +suggestReorder(restaurantId: string): Promise<ReorderSuggestion[]>
+        +predictDemand(restaurantId: string): Promise<DemandPrediction>
+        +optimizeInventory(restaurantId: string): Promise<OptimizationResult>
+    }
+
+    class AIService {
+        -anthropicClient: AnthropicClient
+        -prisma: PrismaClient
+        +analyzeOrderPatterns(restaurantId: string): Promise<Analysis>
+        +generateOptimization(data: InventoryData): Promise<string>
+        +predictSales(historicalData: SalesData[]): Promise<Prediction>
+        +suggestMenuItems(data: RestaurantData): Promise<Suggestion[]>
+        +extractDataFromPDF(file: Buffer): Promise<ExtractedData>
+    }
+
+    class ReportService {
+        -prisma: PrismaClient
+        -aiService: AIService
+        +generateSalesReport(restaurantId: string, period: DateRange): Promise<Report>
+        +generateInventoryReport(restaurantId: string): Promise<Report>
+        +generateProfitabilityReport(restaurantId: string): Promise<Report>
+        +generateCustomReport(criteria: ReportCriteria): Promise<Report>
+        +exportReportPDF(reportId: string): Promise<Buffer>
+    }
+
+    class AuthService {
+        -prisma: PrismaClient
+        +login(email: string, password: string): Promise<AuthToken>
+        +logout(userId: string): Promise<void>
+        +register(data: RegisterInput): Promise<User>
+        +validateToken(token: string): Promise<UserPayload>
+        +refreshToken(token: string): Promise<AuthToken>
+    }
+}
+
+package "API Route Handlers" {
+    class OrderAPIHandler {
+        -orderService: OrderService
+        +POST(): Response<Order>
+        +GET(id: string): Response<Order>
+        +PUT(id: string): Response<Order>
+        +DELETE(id: string): Response<void>
+        +PATCH(id: string): Response<Order>
+    }
+
+    class InventoryAPIHandler {
+        -inventoryService: InventoryService
+        +GET(restaurantId: string): Response<Inventory[]>
+        +PUT(id: string): Response<Inventory>
+        +POST(predict: true): Response<Prediction>
+    }
+
+    class ReportAPIHandler {
+        -reportService: ReportService
+        +GET(type: string): Response<Report>
+        +POST(criteria: ReportCriteria): Response<Report>
+        +GET(id: string, format: 'pdf'): Response<Buffer>
+    }
+
+    class AIAPIHandler {
+        -aiService: AIService
+        +POST(action: string): Response<Result>
+    }
+}
+
+package "UI Components" {
+    class OrderTable {
+        -orders: Order[]
+        +render(): JSX
+        +onStatusChange(orderId, status): void
+        +onDelete(orderId): void
+    }
+
+    class InventoryChart {
+        -data: InventoryData[]
+        +render(): JSX
+    }
+
+    class ReportGenerator {
+        -reportService: ReportService
+        +generateReport(type: string): void
+        +downloadPDF(): void
+    }
+}
+
+User "many" --> "1" Restaurant
+Restaurant "1" --> "many" Order
+Restaurant "1" --> "many" Inventory
+Order "1" --> "many" OrderItem
+Inventory "1" --> "many" InventoryMovement
+Restaurant "1" --> "many" Report
+
+OrderService --> OrderAPIHandler
+InventoryService --> InventoryAPIHandler
+AIService --> AIAPIHandler
+ReportService --> ReportAPIHandler
+
+OrderAPIHandler --> OrderTable
+InventoryAPIHandler --> InventoryChart
+ReportAPIHandler --> ReportGenerator
+
+OrderService --> User
+OrderService --> Order
+InventoryService --> Inventory
+AIService --> "uses" AnthropicAI
+ReportService --> Report
+
+@enduml
+
+=================================================================================
+GUÍA DE COMPILACIÓN CON PLANTUML.JAR
+=================================================================================
+
+REQUISITOS:
+- Java instalado (JRE 8 o superior)
+- plantuml.jar descargado de https://plantuml.com/download
+
+PASOS:
+
+1. Crea dos archivos .puml:
+   - architecture.puml (con el diagrama @startuml Kitchen-CFO-Next-Architecture)
+   - classes.puml (con el diagrama @startuml Kitchen-CFO-Classes-Next)
+
+2. Ejecuta los siguientes comandos:
+
+   # Generar PNG (resolución estándar):
+   java -jar plantuml.jar -Tpng architecture.puml
+   java -jar plantuml.jar -Tpng classes.puml
+
+   # Generar SVG (escalable):
+   java -jar plantuml.jar -Tsvg architecture.puml
+   java -jar plantuml.jar -Tsvg classes.puml
+
+   # Generar ambos formatos en una pasada:
+   java -jar plantuml.jar -Tpng -Tsvg *.puml
+
+   # Generar con mayor resolución (2x - recomendado para impresión):
+   java -jar plantuml.jar -Tpng -r 2 architecture.puml
+   java -jar plantuml.jar -Tpng -r 2 classes.puml
+
+   # Generar en directorio específico:
+   java -jar plantuml.jar -Tpng -o ./diagrams *.puml
+
+3. Los archivos generados estarán en el mismo directorio:
+   - architecture.png / architecture.svg
+   - classes.png / classes.svg
+
+OPCIONES ÚTILES:
+- -Tpng: Generar PNG
+- -Tsvg: Generar SVG
+- -Tpdf: Generar PDF
+- -r 2: Duplicar resolución (2x)
+- -o ./directorio: Especificar directorio de salida
+- -charset UTF-8: Especificar codificación
+
+VISUALIZACIÓN ONLINE (sin plantuml.jar):
+https://www.plantuml.com/plantuml/uml/
+
+Copia y pega el código PlantUML en el editor online para visualizar.
+
+=================================================================================
+*/
+

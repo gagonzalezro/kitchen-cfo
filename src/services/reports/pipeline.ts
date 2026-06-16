@@ -39,6 +39,10 @@ import {
   getPriceSnapshot,
   type PriceSnapshot,
 } from "@/services/reports/report-snapshot";
+import {
+  buildFirstInsightFromMetrics,
+  type FirstInsight,
+} from "@/services/reports/report-first-insight";
 
 // Re-export so callers can catch it without importing from engine
 export { EngineGuardrailError };
@@ -66,6 +70,7 @@ export interface PipelineResult {
   varianceAud: number;
   recoverableMarginAud: number;
   potentialSavingsAud: number;
+  firstInsight: FirstInsight | null;
 }
 
 /** Thrown when another run is already in progress for the same week. */
@@ -239,6 +244,14 @@ export async function runReportPipeline(input: PipelineInput): Promise<PipelineR
       deriveInsights(metricsJson, priorMetrics, priorWeeks),
     );
 
+    // First Insight Engine — pure, non-fatal
+    let firstInsight: FirstInsight | null = null;
+    try {
+      firstInsight = buildFirstInsightFromMetrics(metricsJson, priorMetrics);
+    } catch (insightError) {
+      log.error("firstInsightEngine failed (non-fatal)", insightError);
+    }
+
     // Build snapshot only on first generation; preserve original on re-gen.
     const reportSnapshot = buildReportSnapshot(engineInput);
     const snapshotToStore: Prisma.InputJsonValue | Prisma.NullableJsonNullValueInput =
@@ -375,6 +388,7 @@ export async function runReportPipeline(input: PipelineInput): Promise<PipelineR
         varianceAud: metricsJson.varianceAud,
         recoverableMarginAud: metricsJson.recoverableMarginAud ?? metricsJson.potentialSavingsAud,
         potentialSavingsAud: metricsJson.potentialSavingsAud,
+        firstInsight,
       };
     }
 
@@ -439,6 +453,7 @@ export async function runReportPipeline(input: PipelineInput): Promise<PipelineR
       varianceAud: metricsJson.varianceAud,
       recoverableMarginAud: metricsJson.recoverableMarginAud ?? metricsJson.potentialSavingsAud,
       potentialSavingsAud: metricsJson.potentialSavingsAud,
+      firstInsight,
     };
   } catch (error) {
     if (error instanceof ConcurrentRunError || error instanceof ReportAlreadySentError) {

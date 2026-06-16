@@ -5,8 +5,9 @@
 "use client";
 
 import { createAuthClient } from "@neondatabase/auth/next";
+import { isDevAuthBypassClient } from "@/lib/dev-bypass";
 
-const isDevBypass = process.env.NEXT_PUBLIC_DEV_AUTH_BYPASS === "true";
+const isDevBypass = isDevAuthBypassClient();
 
 // Stable object — must be outside the hook so React sees the same reference every render.
 // If this were inline `() => ({ data: {...} })`, every call would produce a new object,

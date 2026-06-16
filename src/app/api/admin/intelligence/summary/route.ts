@@ -81,7 +81,7 @@ export async function GET(request: NextRequest) {
       return handleTenantError(error);
     } catch {
       return NextResponse.json(
-        { error: error instanceof Error ? error.message : "Failed to generate intelligence summary" },
+        { error: "Failed to generate intelligence summary" },
         { status: 500 },
       );
     }

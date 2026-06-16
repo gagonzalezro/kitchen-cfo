@@ -93,6 +93,22 @@ enum ActionMemoryKind {
   HQ
 }
 
+enum PrepItemType {
+  PREPARATION
+  INGREDIENT
+}
+
+enum PrepFeedback {
+  LEFTOVER
+  JUST_RIGHT
+  RAN_OUT
+}
+
+enum PrepTaskStatus {
+  PENDING
+  DONE
+}
+
 // — Core Entities —
 
 model Restaurant {
@@ -128,6 +144,7 @@ model Restaurant {
   featureFlags        RestaurantFeatureFlag[]
   insightRules        InsightRule[]
   actionMemories      ActionMemory[]
+  prepItems           PrepItem[]
 
   @@index([parentId])
 }
@@ -192,6 +209,7 @@ model Ingredient {
   recipeLines   RecipeIngredient[]
   purchaseLines PurchaseLine[]
   packs         IngredientPack[]
+  prepItems     PrepItem[]
 
   @@unique([restaurantId, name])
   @@index([restaurantId])
@@ -569,4 +587,49 @@ model ActionMemory {
 
   @@unique([restaurantId, memoryKey])
   @@index([restaurantId, status])
+}
+
+// — Prep List —
+
+model PrepItem {
+  id           String       @id @default(cuid())
+  restaurantId String
+  name         String
+  type         PrepItemType
+  ingredientId String?      // optional link to catalog Ingredient when type = INGREDIENT
+  unitLabel    String       // free text: "L", "kg", "tandas", "bandejas"
+  baseQty      Decimal      @db.Decimal(10, 3) // initial suggestion until feedback history exists
+  station      String?      // optional grouping: "Salsas", "Proteínas", etc.
+  sortOrder    Int          @default(0)
+  isActive     Boolean      @default(true)
+  createdAt    DateTime     @default(now())
+  updatedAt    DateTime     @updatedAt
+
+  restaurant Restaurant  @relation(fields: [restaurantId], references: [id])
+  ingredient Ingredient? @relation(fields: [ingredientId], references: [id])
+  tasks      PrepTask[]
+
+  @@unique([restaurantId, name])
+  @@index([restaurantId, isActive])
+}
+
+model PrepTask {
+  id           String         @id @default(cuid())
+  restaurantId String
+  prepItemId   String
+  date         DateTime       @db.Date
+  suggestedQty Decimal        @db.Decimal(10, 3) // snapshot of suggestion at generation time
+  plannedQty   Decimal?       @db.Decimal(10, 3) // chef override (null = use suggestedQty)
+  status       PrepTaskStatus @default(PENDING)
+  feedback     PrepFeedback?
+  feedbackQty  Decimal?       @db.Decimal(10, 3) // how much was left over / ran short (optional)
+  notes        String?
+  completedAt  DateTime?
+  createdAt    DateTime       @default(now())
+  updatedAt    DateTime       @updatedAt
+
+  prepItem PrepItem @relation(fields: [prepItemId], references: [id], onDelete: Cascade)
+
+  @@unique([prepItemId, date])
+  @@index([restaurantId, date])
 }

@@ -5,15 +5,29 @@ import { NextResponse } from "next/server";
 
 type CsvValue = string | number | boolean | null | undefined;
 
+// Characters that trigger formula evaluation when a CSV cell is opened in
+// Excel / Google Sheets / LibreOffice. Values starting with one of these are
+// prefixed with a single quote so the spreadsheet treats them as plain text.
+const FORMULA_TRIGGERS = ["=", "+", "-", "@", "\t", "\r"];
+
+function neutralizeFormula(value: string): string {
+  // Genuine numbers (incl. negatives like -579.76) are safe and must keep
+  // their type so spreadsheet sums still work.
+  if (value.trim() !== "" && Number.isFinite(Number(value))) return value;
+  return FORMULA_TRIGGERS.some((c) => value.startsWith(c)) ? `'${value}` : value;
+}
+
 function escapeCsvValue(value: CsvValue): string {
   if (value == null) return "";
 
-  const normalized =
+  const raw =
     typeof value === "string"
       ? value
       : typeof value === "boolean"
         ? String(value)
         : String(value);
+
+  const normalized = neutralizeFormula(raw);
 
   if (
     normalized.includes(",") ||

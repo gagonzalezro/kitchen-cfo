@@ -73,7 +73,7 @@ export async function PUT(
       return handleTenantError(error);
     } catch {
       return NextResponse.json(
-        { error: error instanceof Error ? error.message : "Failed to update What-If scenario" },
+        { error: "Failed to update What-If scenario" },
         { status: 500 },
       );
     }
@@ -108,7 +108,7 @@ export async function DELETE(
       return handleTenantError(error);
     } catch {
       return NextResponse.json(
-        { error: error instanceof Error ? error.message : "Failed to delete What-If scenario" },
+        { error: "Failed to delete What-If scenario" },
         { status: 500 },
       );
     }

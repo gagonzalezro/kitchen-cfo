@@ -11,6 +11,22 @@ import { getOrCreateRequestId, REQUEST_ID_HEADER } from "@/lib/request-id";
 
 const authMiddleware = auth.middleware({ loginUrl: "/auth/sign-in" });
 
+// API routes that authenticate themselves (bearer secret) or are intentionally
+// public. Everything else under /api/* requires a session as defense-in-depth,
+// so a route that forgets requirePermission() is not silently exposed.
+const PUBLIC_API_PREFIXES = [
+  "/api/health",
+  "/api/auth", // Neon Auth handshake
+  "/api/cron", // validates its own CRON_SECRET bearer token
+  "/api/onboarding/preview", // pre-signup, rate-limited in the handler
+];
+
+function isPublicApi(pathname: string): boolean {
+  return PUBLIC_API_PREFIXES.some(
+    (p) => pathname === p || pathname.startsWith(`${p}/`),
+  );
+}
+
 export async function middleware(request: NextRequest): Promise<NextResponse> {
   const { pathname } = request.nextUrl;
   const requestId = getOrCreateRequestId(request.headers);
@@ -40,13 +56,37 @@ export async function middleware(request: NextRequest): Promise<NextResponse> {
   const isProtectedPage =
     pathname.startsWith("/admin") ||
     pathname.startsWith("/reports") ||
-    pathname.startsWith("/chef");
+    pathname.startsWith("/chef") ||
+    pathname.startsWith("/prep");
+
+  // Defense-in-depth: gate private /api/* on a session. Handlers still enforce
+  // tenant + permission; this stops an unguarded route from leaking data.
+  const isPrivateApi =
+    pathname.startsWith("/api/") && !isPublicApi(pathname);
 
   let response: NextResponse;
 
   if (isProtectedPage) {
     // auth.middleware returns NextResponse (redirect or next)
     response = (await authMiddleware(request)) as NextResponse;
+  } else if (isPrivateApi) {
+    // Reuse the auth guard; if it would redirect an unauthenticated user,
+    // return 401 JSON instead (APIs must not 30x to an HTML login page).
+    const guarded = (await authMiddleware(request)) as NextResponse;
+    const isRedirect = guarded.status >= 300 && guarded.status < 400;
+    if (isRedirect) {
+      response = NextResponse.json(
+        { error: "Not authenticated" },
+        { status: 401 },
+      );
+    } else {
+      // Authenticated: forward the request-id header to the handler and
+      // preserve any session-refresh cookies the auth guard set.
+      response = NextResponse.next({ request: { headers: requestHeaders } });
+      for (const cookie of guarded.cookies.getAll()) {
+        response.cookies.set(cookie);
+      }
+    }
   } else {
     response = pathname.startsWith("/api/")
       ? NextResponse.next({ request: { headers: requestHeaders } })
@@ -83,6 +123,8 @@ export const config = {
     "/admin/:path*",
     "/reports/:path*",
     "/chef/:path*",
+    "/prep/:path*",
+    "/prep",
     "/api/:path*",
     "/auth/:path*",
   ],

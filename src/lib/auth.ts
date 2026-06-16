@@ -5,8 +5,9 @@
 
 import { createNeonAuth } from "@neondatabase/auth/next/server";
 import { NextResponse } from "next/server";
+import { isDevAuthBypass } from "@/lib/dev-bypass";
 
-const isDevBypass = process.env.DEV_AUTH_BYPASS === "true";
+const isDevBypass = isDevAuthBypass();
 
 const DEV_SESSION = {
   data: {

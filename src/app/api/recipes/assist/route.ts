@@ -46,7 +46,7 @@ export async function POST(request: NextRequest) {
       return handleTenantError(error);
     } catch {
       return NextResponse.json(
-        { error: error instanceof Error ? error.message : "Failed to generate recipe draft" },
+        { error: "Failed to generate recipe draft" },
         { status: 500 },
       );
     }

@@ -16,9 +16,13 @@ export type Permission =
   | "recipes:write"
   | "suppliers:write"
   | "pos-items:write"
+  | "prep:write"
   | "settings:write"
   | "admin:all";
 
+// Prep V1 intentionally uses a single prep:write permission for chef/admin flows.
+// Route-level role split for prep configuration is V2 debt unless the app grows
+// a broader RBAC helper pattern.
 const ROLE_PERMISSIONS: Record<Role, Permission[]> = {
   FOUNDER_ADMIN: [
     "reports:generate",
@@ -32,6 +36,7 @@ const ROLE_PERMISSIONS: Record<Role, Permission[]> = {
     "recipes:write",
     "suppliers:write",
     "pos-items:write",
+    "prep:write",
     "settings:write",
     "admin:all",
   ],
@@ -47,6 +52,7 @@ const ROLE_PERMISSIONS: Record<Role, Permission[]> = {
     "recipes:write",
     "suppliers:write",
     "pos-items:write",
+    "prep:write",
     "settings:write",
   ],
   CHEF: [
@@ -54,6 +60,7 @@ const ROLE_PERMISSIONS: Record<Role, Permission[]> = {
     "purchases:write",
     "sales:write",
     "recipes:write",
+    "prep:write",
   ],
 };
 

@@ -219,6 +219,42 @@ async function main() {
   }
   console.log("  POS Items: 8 created with recipe mappings");
 
+  // ─── Prep Items (6) ───
+
+  const prepItems: Array<{
+    name: string;
+    type: "PREPARATION" | "INGREDIENT";
+    ingredientName?: string;
+    unitLabel: string;
+    baseQty: number;
+    station: string;
+    sortOrder: number;
+  }> = [
+    { name: "Salsa verde", type: "PREPARATION", unitLabel: "L", baseQty: 3, station: "Salsas", sortOrder: 10 },
+    { name: "Pollo marinado", type: "INGREDIENT", ingredientName: "Chicken Thigh (bone-in)", unitLabel: "kg", baseQty: 5, station: "Proteínas", sortOrder: 20 },
+    { name: "Arroz", type: "PREPARATION", unitLabel: "kg", baseQty: 2, station: "Guarniciones", sortOrder: 30 },
+    { name: "Guacamole", type: "PREPARATION", unitLabel: "L", baseQty: 2, station: "Salsas", sortOrder: 40 },
+    { name: "Pico de gallo", type: "PREPARATION", unitLabel: "L", baseQty: 1.5, station: "Salsas", sortOrder: 50 },
+    { name: "Totopos", type: "PREPARATION", unitLabel: "kg", baseQty: 3, station: "Frituras", sortOrder: 60 },
+  ];
+
+  for (const item of prepItems) {
+    const { ingredientName, ...data } = item;
+    await prisma.prepItem.upsert({
+      where: { restaurantId_name: { restaurantId: restaurant.id, name: item.name } },
+      update: {
+        ...data,
+        ingredientId: ingredientName ? (ingredients[ingredientName] ?? null) : null,
+      },
+      create: {
+        restaurantId: restaurant.id,
+        ...data,
+        ingredientId: ingredientName ? (ingredients[ingredientName] ?? null) : null,
+      },
+    });
+  }
+  console.log(`  Prep Items: ${prepItems.length} created`);
+
   console.log("✅ Seed complete.");
   console.log("\n⚠️  IMPORTANT: After setting up Neon Auth, run this SQL to");
   console.log("   link the founder's auth user ID to the seed User record:");

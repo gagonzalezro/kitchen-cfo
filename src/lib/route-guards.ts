@@ -9,6 +9,7 @@ import {
   TenantError,
 } from "@/lib/tenant";
 import { hasPermission, type Permission, type Role } from "@/lib/permissions";
+import { isDevAuthBypass } from "@/lib/dev-bypass";
 
 export type { Permission, Role };
 
@@ -33,7 +34,7 @@ export async function requirePermission(
   const { restaurantId, brandId, userId } = await requireTenantRestaurantId();
 
   // Dev bypass: skip DB role lookup
-  if (process.env.DEV_AUTH_BYPASS === "true") {
+  if (isDevAuthBypass()) {
     return { restaurantId, brandId, userId, role: "FOUNDER_ADMIN" };
   }
 

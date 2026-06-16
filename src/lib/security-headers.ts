@@ -28,25 +28,36 @@ export function applySecurityHeaders(response: NextResponse): NextResponse {
   // HSTS (1 year) — only effective over HTTPS
   response.headers.set(
     "Strict-Transport-Security",
-    "max-age=31536000; includeSubDomains"
+    "max-age=31536000; includeSubDomains; preload"
   );
 
   // Content Security Policy
   // - default-src: self only
-  // - script-src: self + nonce-less inline for Next.js hydration
+  // - script-src: self + inline for Next.js hydration. 'unsafe-eval' is only
+  //   needed by the Turbopack/webpack dev runtime, so it is dropped in
+  //   production builds to keep the policy as tight as the framework allows.
   // - style-src: self + unsafe-inline (Tailwind)
   // - img-src: self + data URIs (charts, avatars)
-  // - connect-src: self + Neon Auth base URL
+  // - connect-src: self
+  const isProd =
+    process.env.NODE_ENV === "production" || Boolean(process.env.VERCEL);
+  const scriptSrc = isProd
+    ? "script-src 'self' 'unsafe-inline'"
+    : "script-src 'self' 'unsafe-inline' 'unsafe-eval'";
+
   response.headers.set(
     "Content-Security-Policy",
     [
       "default-src 'self'",
-      "script-src 'self' 'unsafe-inline' 'unsafe-eval'",
+      scriptSrc,
       "style-src 'self' 'unsafe-inline'",
       "img-src 'self' data: blob:",
       "font-src 'self'",
       "connect-src 'self'",
       "frame-ancestors 'none'",
+      "object-src 'none'",
+      "base-uri 'self'",
+      "form-action 'self'",
     ].join("; ")
   );
 

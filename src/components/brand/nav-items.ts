@@ -12,14 +12,17 @@ export const APP_NAV_ITEMS: AppNavItem[] = [
   { href: "/admin/recipes", label: "Recipes" },
   { href: "/admin/sales", label: "Sales" },
   { href: "/admin/purchases", label: "Purchases", matchPrefixes: ["/admin/purchases"] },
+  { href: "/prep", label: "Prep List", matchPrefixes: ["/prep"] },
   { href: "/admin/reports", label: "Reports", matchPrefixes: ["/admin/reports", "/reports", "/chef"] },
   { href: "/admin/settings", label: "Settings" },
 ];
 
 /** Secondary nav — collapsed under "More" dropdown */
 export const APP_NAV_MORE_ITEMS: AppNavItem[] = [
+  { href: "/admin/intake", label: "Quick Start", matchPrefixes: ["/admin/intake"] },
   { href: "/admin/bulk-upload", label: "Bulk Upload" },
   { href: "/admin/import", label: "Import" },
+  { href: "/admin/prep", label: "Prep Config", matchPrefixes: ["/admin/prep"] },
   { href: "/admin/suppliers", label: "Suppliers" },
   { href: "/admin/hq", label: "HQ", matchPrefixes: ["/admin/hq"] },
   { href: "/admin/rules", label: "Rules", matchPrefixes: ["/admin/rules"] },

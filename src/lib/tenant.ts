@@ -12,6 +12,7 @@
 import { cookies } from "next/headers";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db";
+import { isDevAuthBypass } from "@/lib/dev-bypass";
 import { NextResponse } from "next/server";
 
 /** Cookie name for the currently active restaurant/branch */
@@ -46,7 +47,7 @@ export async function resolveBrandId(restaurantId: string): Promise<string> {
  * Used by routes that need userId but don't need tenant resolution.
  */
 export async function getAuthUserId(): Promise<string> {
-  if (process.env.DEV_AUTH_BYPASS === "true") {
+  if (isDevAuthBypass()) {
     const first = await prisma.userRestaurant.findFirst({
       select: { userId: true },
       orderBy: { createdAt: "asc" },
@@ -89,7 +90,7 @@ export async function requireTenantRestaurantId(): Promise<{
 }> {
   // DEV_AUTH_BYPASS: skip Neon Auth, use local DB.
   // Respect the active-restaurant cookie so branch switching works in dev.
-  if (process.env.DEV_AUTH_BYPASS === "true") {
+  if (isDevAuthBypass()) {
     const first = await prisma.userRestaurant.findFirst({
       select: { restaurantId: true, userId: true },
       orderBy: { createdAt: "asc" },

@@ -19,7 +19,6 @@ function buildMetrics(overrides: Partial<WeeklyMetricsJSON>): WeeklyMetricsJSON 
     wasteFlags: [],
     topMarginDrops: [],
     dciReasons: ["Coverage is partial"],
-    narrativeStatus: "GENERATED",
     recoverableMarginAud: 120,
     supplierRecommendations: [],
     healthcheck: [],

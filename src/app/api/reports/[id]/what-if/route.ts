@@ -51,7 +51,7 @@ export async function GET(
       return handleTenantError(error);
     } catch {
       return NextResponse.json(
-        { error: error instanceof Error ? error.message : "Failed to load What-If scenarios" },
+        { error: "Failed to load What-If scenarios" },
         { status: 500 },
       );
     }
@@ -122,7 +122,7 @@ export async function POST(
       return handleTenantError(error);
     } catch {
       return NextResponse.json(
-        { error: error instanceof Error ? error.message : "Failed to create What-If scenario" },
+        { error: "Failed to create What-If scenario" },
         { status: 500 },
       );
     }

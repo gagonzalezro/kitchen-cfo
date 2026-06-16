@@ -57,7 +57,7 @@ export async function POST(
       return handleTenantError(error);
     } catch {
       return NextResponse.json(
-        { error: error instanceof Error ? error.message : "Failed to simulate What-If scenario" },
+        { error: "Failed to simulate What-If scenario" },
         { status: 500 },
       );
     }

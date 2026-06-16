@@ -72,7 +72,7 @@ export async function POST(
       return handleTenantError(error);
     } catch {
       return NextResponse.json(
-        { error: error instanceof Error ? error.message : "Failed to answer report question" },
+        { error: "Failed to answer report question" },
         { status: 500 },
       );
     }

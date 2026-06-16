@@ -141,7 +141,7 @@ export function RestaurantSwitcher() {
 
   if (loading) {
     return (
-      <Button variant="outline" size="lg" className="max-w-64 justify-between rounded-lg bg-white text-foreground">
+      <Button variant="outline" size="lg" className="max-w-44 justify-between rounded-lg bg-white text-foreground sm:max-w-64">
         <Building2 data-icon="inline-start" />
         <span className="truncate">Fonda Mexican</span>
         <ChevronDown data-icon="inline-end" />
@@ -169,7 +169,7 @@ export function RestaurantSwitcher() {
             variant="outline"
             size="lg"
             disabled={switching}
-            className="max-w-64 justify-between rounded-lg bg-white text-foreground"
+            className="max-w-44 justify-between rounded-lg bg-white text-foreground sm:max-w-64"
           >
             {switching ? (
               <Loader2 data-icon="inline-start" className="animate-spin" />
