@@ -9,6 +9,8 @@ import { formatAud, formatDateLabel } from "@/lib/format";
 import { BackLink } from "@/components/admin/back-link";
 import { AdminDetailHeader } from "@/components/admin/detail-header";
 import { AdminEmptyState } from "@/components/admin/empty-state";
+import { ErrorState } from "@/components/admin/error-state";
+import { PageSkeleton } from "@/components/admin/loading-skeleton";
 import { AdminSummaryCard } from "@/components/admin/summary-card";
 import {
   SortableTableHead,
@@ -23,7 +25,6 @@ import {
   CardTitle,
   CardDescription,
 } from "@/components/ui/card";
-import { Skeleton } from "@/components/ui/skeleton";
 import {
   Table,
   TableBody,
@@ -112,6 +113,7 @@ export default function PurchaseDetailPage() {
   const [batch, setBatch] = useState<BatchDetail | null>(null);
   const [loading, setLoading] = useState(true);
   const [notFound, setNotFound] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [reprocessing, setReprocessing] = useState(false);
   const trackedSort = useTableSort<TrackedLineSortKey>({
     key: "ingredient",
@@ -124,6 +126,7 @@ export default function PurchaseDetailPage() {
 
   const fetchBatch = useCallback(async () => {
     setLoading(true);
+    setLoadError(null);
     try {
       const r = await fetch(`/api/purchases/${id}`);
       if (r.status === 404) {
@@ -132,8 +135,9 @@ export default function PurchaseDetailPage() {
       }
       if (!r.ok) throw new Error("Failed to load");
       setBatch(await r.json());
+      setNotFound(false);
     } catch {
-      setNotFound(true);
+      setLoadError("Could not load this invoice. Your purchase data was not changed.");
     } finally {
       setLoading(false);
     }
@@ -260,31 +264,35 @@ export default function PurchaseDetailPage() {
   );
 
   if (loading) {
-    return (
-      <div className="flex flex-col gap-6">
-        <Skeleton className="h-5 w-32" />
-        <div className="flex flex-col gap-2">
-          <Skeleton className="h-8 w-64" />
-          <Skeleton className="h-4 w-48" />
-        </div>
-        <Skeleton className="h-64 w-full" />
-        <div className="flex justify-end">
-          <Skeleton className="h-36 w-72" />
-        </div>
-      </div>
-    );
+    return <PageSkeleton />;
   }
 
   if (notFound || !batch) {
     return (
       <div className="flex flex-col gap-4">
         <BackLink href="/admin/purchases" label="Purchases" />
-        <AdminEmptyState
-          icon={<Search />}
-          title="Invoice not found"
-          description="This purchase batch no longer exists or is not available for the current restaurant."
-          className="py-10"
-        />
+        {loadError ? (
+          <ErrorState
+            title="Invoice could not be loaded"
+            description={loadError}
+            dataSaved="unknown"
+            action={{
+              label: "Try again",
+              onClick: () => {
+                void fetchBatch();
+              },
+            }}
+          />
+        ) : (
+          <AdminEmptyState
+            icon={<Search />}
+            title="Invoice not found"
+            description="This purchase batch no longer exists or is not available for the current restaurant."
+            reason="The invoice ID could not be loaded for this restaurant."
+            impact="No purchase lines were changed."
+            className="py-10"
+          />
+        )}
       </div>
     );
   }
@@ -458,8 +466,8 @@ export default function PurchaseDetailPage() {
           </CardDescription>
         </CardHeader>
         <CardContent>
-          <div className="table-shell-muted">
-            <Table>
+          <div className="table-shell-muted overflow-x-auto">
+            <Table className="min-w-[920px]">
               <TableHeader>
                 <TableRow>
                   <SortableTableHead
@@ -684,8 +692,8 @@ export default function PurchaseDetailPage() {
             </div>
           </CardHeader>
           <CardContent>
-            <div className="rounded-md border border-dashed">
-              <Table>
+            <div className="overflow-x-auto rounded-md border border-dashed">
+              <Table className="min-w-[720px]">
                 <TableHeader>
                   <TableRow>
                     <SortableTableHead

@@ -10,6 +10,8 @@ type ReportPageShellProps = {
   backHref: string;
   backLabel: string;
   actions?: ReactNode;
+  meta?: ReactNode;
+  notice?: ReactNode;
   summary: ReactNode;
   aside?: ReactNode;
   children: ReactNode;
@@ -20,6 +22,8 @@ export function ReportPageShell({
   backHref,
   backLabel,
   actions,
+  meta,
+  notice,
   summary,
   aside,
   children,
@@ -50,6 +54,11 @@ export function ReportPageShell({
                     commercial outcome, kitchen follows with execution focus,
                     both grounded in the same evidence.
                   </p>
+                  {meta ? (
+                    <div className="mt-2 flex flex-wrap items-center gap-2">
+                      {meta}
+                    </div>
+                  ) : null}
                 </div>
                 {actions ? (
                   <div className="flex flex-wrap items-center gap-2">
@@ -59,6 +68,8 @@ export function ReportPageShell({
               </div>
 
               <Separator className="bg-border/45" />
+
+              {notice ? <div>{notice}</div> : null}
 
               <div
                 className={cn(

@@ -28,6 +28,10 @@ import { EngineHealthCard } from "@/components/admin/engine-health-card";
 import { AdminSavedViews } from "@/components/admin/saved-views";
 import { AdminSummaryCard } from "@/components/admin/summary-card";
 import { AdminTableCellStack } from "@/components/admin/table-cell-stack";
+import {
+  ConfidenceBadge,
+  type ConfidenceLevel,
+} from "@/components/reports/confidence-badge";
 import { TableToolbar } from "@/components/admin/table-toolbar";
 import {
   TablePagination,
@@ -58,14 +62,6 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import {
-  Empty,
-  EmptyContent,
-  EmptyDescription,
-  EmptyHeader,
-  EmptyMedia,
-  EmptyTitle,
-} from "@/components/ui/empty";
 import { TableSkeleton } from "@/components/admin/table-skeleton";
 import {
   Select,
@@ -130,20 +126,16 @@ const STATUS_VARIANT: Record<
   FAILED: "destructive",
 };
 
-const DCI_VARIANT: Record<
-  string,
-  "default" | "secondary" | "destructive" | "outline"
-> = {
-  HIGH: "default",
-  MEDIUM: "secondary",
-  LOW: "destructive",
-};
-
 const DCI_SORT_ORDER: Record<string, number> = {
   LOW: 1,
   MEDIUM: 2,
   HIGH: 3,
 };
+
+function asConfidenceLevel(value: string | undefined | null): ConfidenceLevel | null {
+  if (value === "HIGH" || value === "MEDIUM" || value === "LOW") return value;
+  return null;
+}
 
 const STATUS_FILTERS = [
   { value: "all", label: "All" },
@@ -466,10 +458,20 @@ export default function ReportsPage() {
           },
           {
             label: "Latest DCI",
-            value: latestReport?.dataConfidence ?? "—",
+            value: latestReport ? (
+              <ConfidenceBadge
+                level={asConfidenceLevel(latestReport.dataConfidence) ?? "LOW"}
+              />
+            ) : undefined,
             description: latestReport
               ? latestReport.status
               : "no report generated yet",
+            unavailable: latestReport
+              ? undefined
+              : {
+                  reason: "No weekly report has been generated yet.",
+                  nextAction: "Generate a report after sales and purchase data are ready.",
+                },
           },
           {
             label: "Tracked Savings",
@@ -529,25 +531,17 @@ export default function ReportsPage() {
               <TableSkeleton columns={6} />
             ) : reports.length === 0 ? (
               <div className="py-8">
-                <Empty>
-                  <EmptyHeader>
-                    <EmptyMedia variant="icon">
-                      <BarChart3 />
-                    </EmptyMedia>
-                    <EmptyTitle>No reports generated yet</EmptyTitle>
-                    <EmptyDescription>
-                      When the weekly engine finishes a run, each result appears
-                      here with DCI, status, savings and direct access to the
-                      full report.
-                    </EmptyDescription>
-                  </EmptyHeader>
-                  <EmptyContent>
-                    <Button onClick={openGenerateForm}>
-                      <Zap data-icon="inline-start" />
-                      Generate first report
-                    </Button>
-                  </EmptyContent>
-                </Empty>
+                <AdminEmptyState
+                  icon={<BarChart3 />}
+                  title="No reports generated yet"
+                  description="Generate the first Weekly Decision Brief after sales and purchase data are ready."
+                  reason="There is no completed report run for this restaurant yet."
+                  impact="Lost margin, recoverable margin, confidence, and the action plan are not available until the first report is generated."
+                  action={{
+                    label: "Generate first report",
+                    onClick: openGenerateForm,
+                  }}
+                />
               </div>
             ) : filteredReports.length === 0 ? (
               <div className="py-8">
@@ -572,8 +566,8 @@ export default function ReportsPage() {
                 />
               </div>
             ) : (
-              <div className="table-shell-muted">
-                <Table>
+              <div className="table-shell-muted overflow-x-auto">
+                <Table className="min-w-[760px]">
                   <TableHeader>
                     <TableRow>
                       <SortableTableHead
@@ -661,15 +655,15 @@ export default function ReportsPage() {
                         <TableCell>
                           <AdminTableCellStack
                             title={
-                              <Badge
-                                variant={
-                                  DCI_VARIANT[report.dataConfidence] ?? "outline"
-                                }
-                              >
-                                {report.dataConfidence}
-                              </Badge>
+                              <ConfidenceBadge
+                                level={asConfidenceLevel(report.dataConfidence) ?? "LOW"}
+                              />
                             }
-                            description={`Score ${Math.round(report.dciScore)} · FC ${formatPct(report.foodCostRealPct)}`}
+                            description={
+                              report.dataConfidence === "HIGH"
+                                ? `Score ${Math.round(report.dciScore)} · FC ${formatPct(report.foodCostRealPct)}`
+                                : `${report.dataConfidence === "LOW" ? "Low confidence" : "Some data is incomplete"} · Score ${Math.round(report.dciScore)}`
+                            }
                             titleClassName="w-fit"
                           />
                         </TableCell>
@@ -755,7 +749,11 @@ export default function ReportsPage() {
                 },
                 {
                   label: "DCI",
-                  value: latestReport.dataConfidence,
+                  value: (
+                    <ConfidenceBadge
+                      level={asConfidenceLevel(latestReport.dataConfidence) ?? "LOW"}
+                    />
+                  ),
                   emphasis: "primary",
                 },
                 {
@@ -795,27 +793,18 @@ export default function ReportsPage() {
                 </CardDescription>
               </CardHeader>
               <CardContent className="px-6 pb-6 pt-0">
-                <Empty>
-                  <EmptyHeader>
-                    <EmptyMedia variant="icon">
-                      <Sparkles />
-                    </EmptyMedia>
-                    <EmptyTitle>Awaiting first run</EmptyTitle>
-                    <EmptyDescription>
-                      Generate the first weekly report to unlock the preview
-                      rail and downstream review flow.
-                    </EmptyDescription>
-                  </EmptyHeader>
-                  <EmptyContent>
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={openGenerateForm}
-                    >
-                      Generate now
-                    </Button>
-                  </EmptyContent>
-                </Empty>
+                <AdminEmptyState
+                  icon={<Sparkles />}
+                  title="Awaiting first run"
+                  description="Generate the first weekly report to unlock the preview rail and review flow."
+                  reason="There is no latest report yet."
+                  impact="Current confidence, lost margin, and recoverable margin cannot be reviewed from this rail."
+                  action={{
+                    label: "Generate now",
+                    onClick: openGenerateForm,
+                  }}
+                  className="border-0 bg-transparent py-2"
+                />
               </CardContent>
             </Card>
           )}
@@ -903,7 +892,13 @@ export default function ReportsPage() {
                   ]}
                   footer={{
                     label: "DCI",
-                    value: genResult.dci ?? "—",
+                    value: genResult.dci ? (
+                      <ConfidenceBadge
+                        level={asConfidenceLevel(genResult.dci) ?? "LOW"}
+                      />
+                    ) : (
+                      "Not available"
+                    ),
                     emphasis: "primary",
                   }}
                   className="max-w-none"

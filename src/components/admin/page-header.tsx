@@ -5,11 +5,15 @@ import { cn } from "@/lib/utils";
 
 type HeaderMetric = {
   label: string;
-  value: React.ReactNode;
+  value?: React.ReactNode;
   description: string;
   emphasis?: "default" | "primary" | "secondary";
   trend?: MetricTrend;
   health?: MetricHealth;
+  unavailable?: {
+    reason: string;
+    nextAction?: string;
+  };
 };
 
 type AdminPageHeaderProps = {
@@ -17,7 +21,9 @@ type AdminPageHeaderProps = {
   title: string;
   description: string;
   action?: React.ReactNode;
+  notice?: React.ReactNode;
   metrics?: HeaderMetric[];
+  children?: React.ReactNode;
   className?: string;
   metricsClassName?: string;
 };
@@ -27,7 +33,9 @@ export function AdminPageHeader({
   title,
   description,
   action,
+  notice,
   metrics,
+  children,
   className,
   metricsClassName,
 }: AdminPageHeaderProps) {
@@ -43,6 +51,9 @@ export function AdminPageHeader({
           <div className="w-full shrink-0 lg:w-auto lg:pt-1">{action}</div>
         ) : null}
       </div>
+
+      {notice ? <div className="max-w-4xl">{notice}</div> : null}
+      {children}
 
       {metrics?.length ? (
         <div
@@ -60,6 +71,7 @@ export function AdminPageHeader({
               emphasis={metric.emphasis}
               trend={metric.trend}
               health={metric.health}
+              unavailable={metric.unavailable}
             />
           ))}
         </div>

@@ -1,6 +1,7 @@
 import { ChevronDown } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Separator } from "@/components/ui/separator";
+import { ConfidenceBadge, type ConfidenceLevel } from "@/components/reports/confidence-badge";
 import { cn } from "@/lib/utils";
 import {
   formatBriefAud,
@@ -163,6 +164,7 @@ function HiddenSignalTile({ driver }: { driver: DecisionDriver }) {
 
 export function ReportSummary({ brief }: Props) {
   const tone = TONE_STYLES[brief.confidenceTone];
+  const confidenceLevel = brief.confidenceLabel.split(" ")[0]?.toUpperCase() as ConfidenceLevel;
   const visibleDrivers = brief.drivers.slice(0, 3);
   const hiddenDrivers = brief.drivers.slice(3);
 
@@ -183,12 +185,7 @@ export function ReportSummary({ brief }: Props) {
             </p>
           </div>
 
-          <Badge
-            variant="outline"
-            className={cn("rounded-full px-3 py-1 text-[0.72rem] font-medium", tone.badge)}
-          >
-            {brief.confidenceLabel}
-          </Badge>
+          <ConfidenceBadge level={confidenceLevel} />
         </div>
 
         {brief.confidenceNote ? (

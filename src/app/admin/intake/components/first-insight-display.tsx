@@ -9,21 +9,17 @@ import { AlertCircle, ArrowRight, BarChart3, CheckCircle2, DollarSign, Info, Tre
 import type { FirstInsight, FirstInsightDriver } from "@/domain/insights/firstInsightEngine";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { ConfidenceBadge } from "@/components/reports/confidence-badge";
 import {
   Card,
   CardContent,
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
+import { formatAud } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
-
-function confidenceBadge(confidence: "HIGH" | "MEDIUM" | "LOW") {
-  if (confidence === "HIGH") return { label: "High confidence", className: "bg-[var(--soft-green)] text-[var(--success)] border-[var(--success)]/30" };
-  if (confidence === "MEDIUM") return { label: "Medium confidence", className: "bg-[var(--soft-amber)] text-[#c56f00] border-[#c56f00]/30" };
-  return { label: "Low confidence", className: "bg-[var(--soft-coral)] text-[var(--danger)] border-[var(--danger)]/30" };
-}
 
 function driverReasonBadge(reason: FirstInsightDriver["reason"]) {
   const map: Record<typeof reason, string> = {
@@ -35,14 +31,6 @@ function driverReasonBadge(reason: FirstInsightDriver["reason"]) {
     stable: "Stable",
   };
   return map[reason] ?? reason;
-}
-
-function formatAud(amount: number): string {
-  return new Intl.NumberFormat("en-AU", {
-    style: "currency",
-    currency: "AUD",
-    maximumFractionDigits: 0,
-  }).format(amount);
 }
 
 function modeLabel(mode: FirstInsight["mode"]): string {
@@ -60,8 +48,6 @@ type FirstInsightDisplayProps = {
 };
 
 export function FirstInsightDisplay({ insight, reportId, className }: FirstInsightDisplayProps) {
-  const badge = confidenceBadge(insight.confidence);
-
   const isStable = insight.candidateType === "stable";
   const isInsufficient = insight.candidateType === "insufficient_data";
   const hasAmount = insight.amountAud !== null && insight.amountAud > 0;
@@ -94,9 +80,7 @@ export function FirstInsightDisplay({ insight, reportId, className }: FirstInsig
             </div>
             <div className="flex-1 min-w-0">
               <div className="flex flex-wrap items-center gap-2 mb-1">
-                <Badge variant="outline" className={cn("text-xs font-semibold", badge.className)}>
-                  {badge.label}
-                </Badge>
+                <ConfidenceBadge level={insight.confidence} />
                 <Badge variant="outline" className="text-xs text-muted-foreground">
                   {modeLabel(insight.mode)}
                 </Badge>
@@ -195,7 +179,7 @@ export function FirstInsightDisplay({ insight, reportId, className }: FirstInsig
             <Button asChild variant="outline" size="sm" className="rounded-lg">
               <Link href={`/admin/reports/${reportId}`}>
                 View full report
-                <ArrowRight className="size-4" />
+                <ArrowRight data-icon="inline-end" />
               </Link>
             </Button>
           </div>

@@ -20,6 +20,10 @@ import { ReportSectionHeader } from "@/components/reports/report-section-header"
 import { ReportSummary } from "@/components/reports/report-summary";
 import { ReportTrendCards } from "@/components/reports/report-trend-cards";
 import { ReportWhatIfLab } from "@/components/reports/report-what-if-lab";
+import { ConfidenceBadge } from "@/components/reports/confidence-badge";
+import { CoverageGapAlert } from "@/components/reports/coverage-gap-alert";
+import { DegradedModeBanner } from "@/components/reports/degraded-mode-banner";
+import { DataQualityPanel } from "@/components/admin/data-quality-panel";
 import {
   ActionFollowUpPanel,
   PrepLossPanel,
@@ -104,6 +108,41 @@ export default async function ReportDetailPage({ params }: PageProps) {
     true,
   ];
   const hiddenSectionCount = hiddenSections.filter(Boolean).length;
+  const coverageHealthchecks = (metrics.healthcheck ?? []).filter((item) =>
+    item.code === "INCOMPLETE_RECIPES" ||
+    item.code === "LOW_COVERAGE" ||
+    item.code === "MISSING_PURCHASES" ||
+    item.code === "MISSING_CONVERSIONS" ||
+    item.code === "SALES_WITHOUT_PURCHASES"
+  );
+  const unavailableCalculations = metrics.wowSalesChangePct == null || metrics.wowFoodCostPtChange == null
+    ? [
+        {
+          label: "Week-over-week comparison",
+          reason:
+            "Week-over-week comparison is not available because last week has fewer than 3 sales days.",
+          nextAction: "Import or enter at least 3 sales days for the prior week.",
+        },
+      ]
+    : [];
+  const dataQualityCoverageGaps = coverageHealthchecks.map((item) => ({
+    label: item.title,
+    impact: item.detail,
+    unlockAction: item.action,
+  }));
+  const degradedBanner =
+    metrics.dci === "HIGH" ? null : (
+      <DegradedModeBanner
+        level={metrics.dci}
+        reasons={metrics.dciReasons}
+        affectedAreas={[
+          "Weekly Decision Brief",
+          "Q&A answers",
+          "Variance and recoverable margin interpretation",
+        ]}
+        nextAction="Fill missing sales, purchase, recipe, or conversion data before making large operating changes."
+      />
+    );
 
   return (
     <ReportPageShell
@@ -129,9 +168,30 @@ export default async function ReportDetailPage({ params }: PageProps) {
           </Button>
         </div>
       }
+      meta={<ConfidenceBadge level={metrics.dci} />}
+      notice={degradedBanner}
       summary={<ReportSummary brief={decisionBrief} />}
     >
       <FirstInsightDisplay insight={firstInsight} reportId={id} />
+      {coverageHealthchecks.length > 0 ? (
+        <div className="grid gap-4 lg:grid-cols-2">
+          {coverageHealthchecks.map((item) => (
+            <CoverageGapAlert
+              key={item.code}
+              coveragePct={
+                item.code === "INCOMPLETE_RECIPES"
+                  ? metrics.recipeCoveragePct
+                  : item.code === "LOW_COVERAGE"
+                    ? metrics.dciPurchaseCoverage
+                    : null
+              }
+              missingInputs={[item.title]}
+              affectedCalculation={item.detail}
+              unlockAction={item.action}
+            />
+          ))}
+        </div>
+      ) : null}
 
       <CollapsibleSection
         triggerLabel="View more"
@@ -146,7 +206,7 @@ export default async function ReportDetailPage({ params }: PageProps) {
                 title="Ask this report a direct question."
                 description="Use the local model to clarify the report without recalculating anything. Answers stay grounded in this report's data only."
               />
-              <ReportQaPanel reportId={id} />
+              <ReportQaPanel reportId={id} confidenceLevel={metrics.dci} />
             </section>
           ) : null}
 
@@ -157,6 +217,18 @@ export default async function ReportDetailPage({ params }: PageProps) {
               description="Revenue, food cost and recoverable profit at a glance."
             />
             <ReportKpiGrid metrics={metrics} />
+          </section>
+
+          <section className="flex flex-col gap-4">
+            <ReportSectionHeader
+              eyebrow="Data Quality"
+              title="What can and cannot be trusted yet."
+              description="Coverage gaps and unavailable calculations are shown separately from confirmed operating issues."
+            />
+            <DataQualityPanel
+              coverageGaps={dataQualityCoverageGaps}
+              unavailableCalculations={unavailableCalculations}
+            />
           </section>
 
           <section className="flex flex-col gap-4">

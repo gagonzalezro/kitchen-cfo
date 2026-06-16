@@ -7,7 +7,6 @@ import {
   AlertCircle,
   CalendarDays,
   ChevronsUpDown,
-  CheckCircle2,
   Eye,
   Loader2,
   PenLine,
@@ -18,6 +17,7 @@ import {
 } from "lucide-react";
 import { useSession } from "@/lib/auth-client";
 import { formatAud, formatDateLabel } from "@/lib/format";
+import { AdminEmptyState } from "@/components/admin/empty-state";
 import { AdminHistoryPreviewDialog } from "@/components/admin/history-preview-dialog";
 import { AdminPageHeader } from "@/components/admin/page-header";
 import {
@@ -52,15 +52,10 @@ import {
   CollapsibleContent,
   CollapsibleTrigger,
 } from "@/components/ui/collapsible";
-import {
-  Empty,
-  EmptyHeader,
-  EmptyTitle,
-  EmptyDescription,
-  EmptyMedia,
-} from "@/components/ui/empty";
 import { TableSkeleton } from "@/components/admin/table-skeleton";
 import { Alert, AlertTitle, AlertDescription } from "@/components/ui/alert";
+import { ErrorState } from "@/components/admin/error-state";
+import { ImportReviewPanel } from "@/components/admin/import-review-panel";
 import { TableToolbar } from "@/components/admin/table-toolbar";
 import {
   TablePagination,
@@ -743,7 +738,10 @@ export default function SalesPage() {
 
       <div className="grid gap-8 xl:grid-cols-[minmax(0,1.18fr)_minmax(20rem,0.82fr)]">
         {mode === "upload" ? (
-        <Card className="gap-0 py-0 rounded-xl border-border/45 bg-card/40 shadow-none backdrop-blur-sm">
+        <Card
+          id="upload"
+          className="gap-0 py-0 rounded-xl border-border/45 bg-card/40 shadow-none backdrop-blur-sm"
+        >
           <CardHeader className="gap-3 px-6 py-6">
             <CardTitle className="text-lg">Upload POS Export</CardTitle>
             <CardDescription className="max-w-2xl text-sm leading-6">
@@ -924,54 +922,56 @@ export default function SalesPage() {
           />
 
           {validationResult?.ok && !result?.ok ? (
-            <Alert className="rounded-[1.35rem] border-border/60 bg-background/45 shadow-none">
-              <CheckCircle2 className="h-4 w-4 text-(--tone-success-foreground)" />
-              <AlertTitle>Validation ready</AlertTitle>
-              <AlertDescription className="text-sm leading-6">
-                {validationResult.format?.toUpperCase()} ·{" "}
-                {validationResult.mappedRows ?? 0} mapped line
-                {validationResult.mappedRows === 1 ? "" : "s"} ready for import
-                {" · "}
-                {validationResult.linesRejected ?? 0} unmapped
-                {validationResult.weekStart && validationResult.weekEnd
-                  ? ` · ${formatSalesWeekRange(validationResult.weekStart, validationResult.weekEnd)}`
-                  : ""}
-                {validationResult.duplicateBatch
-                  ? ` · duplicate of ${validationResult.duplicateBatch.importedAt.slice(0, 10)}`
-                  : ""}
-              </AlertDescription>
-            </Alert>
+            <ImportReviewPanel
+              accepted={validationResult.mappedRows ?? 0}
+              rejected={validationResult.linesRejected ?? 0}
+              warnings={
+                validationResult.duplicateBatch
+                  ? [
+                      `Duplicate of ${validationResult.duplicateBatch.importedAt.slice(0, 10)}.`,
+                    ]
+                  : []
+              }
+              assumptions={[
+                `${validationResult.format?.toUpperCase() ?? "POS export"}${validationResult.weekStart && validationResult.weekEnd ? ` · ${formatSalesWeekRange(validationResult.weekStart, validationResult.weekEnd)}` : ""}`,
+              ]}
+              canContinue
+              nextAction="Upload the file when the unmapped rows are acceptable, or fix the POS export and validate again."
+            />
           ) : null}
 
           {validationResult && !validationResult.ok ? (
-            <Alert
-              variant="destructive"
-              className="rounded-[1.35rem] border-destructive/35 bg-destructive/6 shadow-none"
-            >
-              <AlertCircle className="h-4 w-4" />
-              <AlertTitle>Validation failed</AlertTitle>
-              <AlertDescription>
-                {validationResult.error ?? "The server rejected the file."}
-              </AlertDescription>
-            </Alert>
+            <ErrorState
+              title="Validation failed"
+              description={
+                validationResult.error ?? "The server rejected the file."
+              }
+              dataSaved="unknown"
+              action={{
+                label: "Validate again",
+                onClick: () => {
+                  void handleValidate();
+                },
+              }}
+            />
           ) : null}
 
           {result && !result.ok ? (
-            <Alert
-              variant="destructive"
-              className="rounded-[1.35rem] border-destructive/35 bg-destructive/6 shadow-none"
-            >
-              <AlertCircle className="h-4 w-4" />
-              <AlertTitle>Upload failed</AlertTitle>
-              <AlertDescription>
-                {result.error ?? "The server rejected the file."}
-                {result.detail ? (
-                  <p className="mt-2 break-all font-mono text-xs text-current/75">
-                    {result.detail.slice(0, 220)}
-                  </p>
-                ) : null}
-              </AlertDescription>
-            </Alert>
+            <ErrorState
+              title="Upload failed"
+              description={
+                result.detail
+                  ? `${result.error ?? "The server rejected the file."} ${result.detail.slice(0, 220)}`
+                  : (result.error ?? "The server rejected the file.")
+              }
+              dataSaved={false}
+              action={{
+                label: "Try upload again",
+                onClick: () => {
+                  void handleUpload();
+                },
+              }}
+            />
           ) : null}
 
           {result?.ok && unmappedCount > 0 ? (
@@ -1060,18 +1060,15 @@ export default function SalesPage() {
             <TableSkeleton columns={5} rows={3} />
           ) : batches.length === 0 ? (
             <div className="py-8">
-              <Empty>
-                <EmptyHeader>
-                  <EmptyMedia variant="icon">
-                    <UploadCloud />
-                  </EmptyMedia>
-                  <EmptyTitle>No sales uploads yet</EmptyTitle>
-                  <EmptyDescription>
-                    Drop a CSV or JSON export to bring weekly POS data into the
-                    operating model.
-                  </EmptyDescription>
-                </EmptyHeader>
-              </Empty>
+              <AdminEmptyState
+                icon={<UploadCloud />}
+                title="No sales uploads yet"
+                description="Drop a CSV or JSON export to bring weekly POS data into the operating model."
+                reason="No sales week has been saved."
+                impact="Food cost percentage, recoverable margin and WoW comparison stay unavailable until sales coverage exists."
+                action={{ label: "Upload POS export", href: "#upload" }}
+                className="border-0 bg-transparent py-2"
+              />
             </div>
           ) : (
             <>
@@ -1079,8 +1076,8 @@ export default function SalesPage() {
                 title="Saved batches"
                 count={sortedBatches.length}
               />
-              <div className="table-shell-muted">
-                <Table>
+              <div className="table-shell-muted overflow-x-auto">
+                <Table className="min-w-[760px]">
                   <TableHeader>
                     <TableRow>
                       <SortableTableHead
@@ -1395,8 +1392,8 @@ export default function SalesPage() {
               </CardDescription>
             </CardHeader>
             <CardContent>
-              <div className="table-shell-muted">
-                <Table>
+              <div className="table-shell-muted overflow-x-auto">
+                <Table className="min-w-[520px]">
                   <TableHeader>
                     <TableRow>
                       <TableHead>Item</TableHead>
@@ -1432,18 +1429,14 @@ export default function SalesPage() {
             </CardContent>
           </Card>
         ) : (
-          <Empty>
-            <EmptyHeader>
-              <EmptyMedia variant="icon">
-                <Sparkles />
-              </EmptyMedia>
-              <EmptyTitle>No sales lines in this batch</EmptyTitle>
-              <EmptyDescription>
-                The upload exists, but there are no sales rows available for
-                preview.
-              </EmptyDescription>
-            </EmptyHeader>
-          </Empty>
+          <AdminEmptyState
+            icon={<Sparkles />}
+            title="No sales lines in this batch"
+            description="The upload exists, but there are no sales rows available for preview."
+            reason="The saved batch did not return mapped sales rows."
+            impact="Revenue coverage for this week is incomplete until the source file is corrected."
+            className="border-0 bg-transparent py-8"
+          />
         )}
       </AdminHistoryPreviewDialog>
     </div>

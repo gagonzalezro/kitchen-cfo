@@ -2,8 +2,6 @@
 
 import { useState } from "react";
 import {
-  AlertCircle,
-  CheckCircle2,
   ClipboardPaste,
   Database,
   Leaf,
@@ -15,6 +13,8 @@ import {
   UtensilsCrossed,
 } from "lucide-react";
 import { useSession } from "@/lib/auth-client";
+import { ErrorState } from "@/components/admin/error-state";
+import { ImportReviewPanel } from "@/components/admin/import-review-panel";
 import { AdminPageHeader } from "@/components/admin/page-header";
 import { FileDropzone } from "@/components/admin/file-dropzone";
 import {
@@ -24,7 +24,6 @@ import {
   CardDescription,
   CardContent,
 } from "@/components/ui/card";
-import { Alert, AlertTitle, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { toast } from "sonner";
@@ -170,41 +169,81 @@ const TYPE_LABELS: Record<string, string> = {
   menuprofit: "Menu Profit Report → PosItem",
 };
 
-function formatImportSummary(result: ImportResult) {
-  const resolvedType = result.detectedType ?? result.type ?? "";
-  const label = (TYPE_LABELS[resolvedType] ?? resolvedType) || "Import";
+function buildImportReview(result: ImportResult) {
+  const totalRejected =
+    (result.skipped ?? 0) +
+    (result.filteredNoPosCode ?? 0) +
+    (result.ingredientsNotFound ?? 0);
+  const accepted =
+    (result.created ?? 0) +
+    (result.updated ?? 0) +
+    (result.ingredientsLinked ?? 0) +
+    (result.ingredientsAutoCreated ?? 0) +
+    (result.posItemsLinked ?? 0) +
+    (result.suppliersCreated ?? 0) +
+    (result.suppliersUpdated ?? 0);
 
-  const segments = [
-    label,
-    result.format ? result.format.toUpperCase() : null,
-    result.total != null ? `${result.total} total` : null,
-    result.created != null ? `${result.created} created` : null,
-    result.updated != null ? `${result.updated} updated` : null,
-    (result.skipped ?? 0) > 0 ? `${result.skipped} skipped` : null,
+  const warnings = [
+    (result.skipped ?? 0) > 0 ? `${result.skipped} row(s) skipped` : null,
     (result.filteredNoPosCode ?? 0) > 0
-      ? `${result.filteredNoPosCode} without POS code`
+      ? `${result.filteredNoPosCode} row(s) missing POS code`
       : null,
-    (result.ingredientsLinked ?? 0) > 0
-      ? `${result.ingredientsLinked} ingredients linked`
+    (result.ingredientsNotFound ?? 0) > 0
+      ? `${result.ingredientsNotFound} ingredient link(s) not found`
       : null,
-    (result.ingredientsAutoCreated ?? 0) > 0
-      ? `${result.ingredientsAutoCreated} ingredients auto-created`
-      : null,
-    (result.posItemsLinked ?? 0) > 0
-      ? `${result.posItemsLinked} POS links`
-      : null,
-    (result.suppliersCreated ?? 0) > 0
-      ? `${result.suppliersCreated} suppliers created`
-      : null,
-    (result.suppliersUpdated ?? 0) > 0
-      ? `${result.suppliersUpdated} suppliers already present`
-      : null,
-    (result.archivedCount ?? 0) > 0
-      ? `${result.archivedCount} archived`
-      : null,
-  ].filter(Boolean);
+  ].filter((item): item is string => Boolean(item));
 
-  return segments.join(" · ");
+  const assumptions = [
+    result.format ? `Detected format: ${result.format.toUpperCase()}` : null,
+    result.detectedType
+      ? `Detected import type: ${TYPE_LABELS[result.detectedType] ?? result.detectedType}`
+      : null,
+    result.total != null ? `Source rows reviewed: ${result.total}` : null,
+  ].filter((item): item is string => Boolean(item));
+
+  return {
+    accepted,
+    rejected: totalRejected,
+    warnings,
+    assumptions,
+  };
+}
+
+function ImportOutcome({
+  result,
+  mode,
+}: {
+  result: ImportResult;
+  mode: "preview" | "import";
+}) {
+  if (!result.ok) {
+    return (
+      <ErrorState
+        title={mode === "preview" ? "Validation failed" : "Import failed"}
+        description={result.error ?? "The server rejected this file."}
+        dataSaved={mode === "preview" ? "unknown" : false}
+      />
+    );
+  }
+
+  const review = buildImportReview(result);
+
+  return (
+    <ImportReviewPanel
+      accepted={review.accepted}
+      rejected={review.rejected}
+      warnings={review.warnings}
+      assumptions={review.assumptions}
+      canContinue={mode === "preview" || review.accepted > 0}
+      nextAction={
+        mode === "preview"
+          ? "If the counts match the export, run the import. Fix warnings first if they affect report coverage."
+          : review.rejected > 0
+            ? "Review rejected rows before relying on this data for a Weekly Decision Brief."
+            : "This data is ready for review in its matching admin section."
+      }
+    />
+  );
 }
 
 function PasteImportCard() {
@@ -327,7 +366,7 @@ function PasteImportCard() {
         >
           {previewing ? (
             <>
-              <Loader2 className="size-4 animate-spin" />
+              <Loader2 data-icon="inline-start" className="animate-spin" />
               Validating…
             </>
           ) : (
@@ -342,56 +381,19 @@ function PasteImportCard() {
         >
           {uploading ? (
             <>
-              <Loader2 className="size-4 animate-spin" />
+              <Loader2 data-icon="inline-start" className="animate-spin" />
               Detecting &amp; importing…
             </>
           ) : (
             <>
-              <Database className="size-4" />
+              <Database data-icon="inline-start" />
               Auto-detect &amp; Import
             </>
           )}
         </Button>
 
-        {preview &&
-          (preview.ok ? (
-            <Alert>
-              <CheckCircle2 className="size-4 text-(--tone-success-foreground)" />
-              <AlertTitle>Preview ready</AlertTitle>
-              <AlertDescription className="text-xs">
-                {formatImportSummary(preview)}
-              </AlertDescription>
-            </Alert>
-          ) : (
-            <Alert variant="destructive">
-              <AlertCircle className="size-4" />
-              <AlertTitle>Validation failed</AlertTitle>
-              <AlertDescription className="text-xs">
-                {preview.error}
-              </AlertDescription>
-            </Alert>
-          ))}
-
-        {result &&
-          (result.ok ? (
-            <Alert>
-              <CheckCircle2 className="size-4 text-(--tone-success-foreground)" />
-              <AlertTitle>
-                {TYPE_LABELS[result.type ?? ""] ?? "Import"} complete
-              </AlertTitle>
-              <AlertDescription className="text-xs">
-                {formatImportSummary(result)}
-              </AlertDescription>
-            </Alert>
-          ) : (
-            <Alert variant="destructive">
-              <AlertCircle className="size-4" />
-              <AlertTitle>Import failed</AlertTitle>
-              <AlertDescription className="text-xs">
-                {result.error}
-              </AlertDescription>
-            </Alert>
-          ))}
+        {preview ? <ImportOutcome result={preview} mode="preview" /> : null}
+        {result ? <ImportOutcome result={result} mode="import" /> : null}
       </CardContent>
     </Card>
   );
@@ -521,7 +523,7 @@ function ImportCard({ config }: { config: ImportConfig }) {
         >
           {previewing ? (
             <>
-              <Loader2 className="size-4 animate-spin" />
+              <Loader2 data-icon="inline-start" className="animate-spin" />
               Validating…
             </>
           ) : (
@@ -537,55 +539,19 @@ function ImportCard({ config }: { config: ImportConfig }) {
         >
           {uploading ? (
             <>
-              <Loader2 className="size-4 animate-spin" />
+              <Loader2 data-icon="inline-start" className="animate-spin" />
               Importing…
             </>
           ) : (
             <>
-              <Database className="size-4" />
+              <Database data-icon="inline-start" />
               Import
             </>
           )}
         </Button>
 
-        {preview &&
-          (preview.ok ? (
-            <Alert>
-              <CheckCircle2 className="size-4 text-(--tone-success-foreground)" />
-              <AlertTitle>Preview ready</AlertTitle>
-              <AlertDescription className="text-xs">
-                {formatImportSummary(preview)}
-              </AlertDescription>
-            </Alert>
-          ) : (
-            <Alert variant="destructive">
-              <AlertCircle className="size-4" />
-              <AlertTitle>Validation failed</AlertTitle>
-              <AlertDescription className="text-xs">
-                {preview.error}
-              </AlertDescription>
-            </Alert>
-          ))}
-
-        {/* Result */}
-        {result &&
-          (result.ok ? (
-            <Alert>
-              <CheckCircle2 className="size-4 text-(--tone-success-foreground)" />
-              <AlertTitle>Import complete</AlertTitle>
-              <AlertDescription className="text-xs">
-                {formatImportSummary(result)}
-              </AlertDescription>
-            </Alert>
-          ) : (
-            <Alert variant="destructive">
-              <AlertCircle className="size-4" />
-              <AlertTitle>Import failed</AlertTitle>
-              <AlertDescription className="text-xs">
-                {result.error}
-              </AlertDescription>
-            </Alert>
-          ))}
+        {preview ? <ImportOutcome result={preview} mode="preview" /> : null}
+        {result ? <ImportOutcome result={result} mode="import" /> : null}
       </CardContent>
     </Card>
   );

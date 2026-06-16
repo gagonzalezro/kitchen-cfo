@@ -33,7 +33,7 @@ const HEALTH_BORDER: Record<MetricHealth, string> = {
 
 type MetricCardProps = {
   label: string;
-  value: React.ReactNode;
+  value?: React.ReactNode;
   description: string;
   emphasis?: "default" | "primary" | "secondary";
   trend?: MetricTrend;
@@ -41,6 +41,10 @@ type MetricCardProps = {
   health?: MetricHealth;
   /** Override tooltip text. Falls back to glossary lookup by label. */
   tooltip?: string;
+  unavailable?: {
+    reason: string;
+    nextAction?: string;
+  };
 };
 
 export function MetricCard({
@@ -51,6 +55,7 @@ export function MetricCard({
   trend,
   health,
   tooltip,
+  unavailable,
 }: MetricCardProps) {
   const trendIsGood = trend
     ? trend.direction === (trend.positiveDirection ?? "up")
@@ -94,6 +99,7 @@ export function MetricCard({
           <div
             className={cn(
               "leading-none text-[var(--brand-primary)]",
+              unavailable && "text-muted-foreground",
               emphasis === "primary"
                 ? "text-3xl font-semibold"
                 : emphasis === "secondary"
@@ -101,9 +107,9 @@ export function MetricCard({
                   : "text-2xl font-semibold",
             )}
           >
-            {value}
+            {unavailable ? "Not available" : value}
           </div>
-          {trend && (
+          {trend && !unavailable && (
             <div
               className={cn(
                 "flex shrink-0 items-center gap-1 pb-0.5 text-xs font-semibold",
@@ -120,8 +126,13 @@ export function MetricCard({
           )}
         </div>
         <p className="mt-1 text-xs leading-5 text-muted-foreground">
-          {description}
+          {unavailable ? unavailable.reason : description}
         </p>
+        {unavailable?.nextAction ? (
+          <p className="mt-2 text-xs font-medium leading-5 text-foreground">
+            {unavailable.nextAction}
+          </p>
+        ) : null}
       </CardContent>
     </Card>
   );

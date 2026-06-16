@@ -39,61 +39,39 @@ const TONE_ICONS: Record<PulseTone, React.ElementType> = {
 };
 
 function derivePulse(props: InsightPulseProps): { tone: PulseTone; message: string } {
-  const {
-    foodCostRealPct,
-    foodCostTargetPct,
-    varianceAud,
-    varianceDirection,
-    potentialSavingsAud,
-    priorFcPct,
-    priorSalesTotal,
-    salesTotal,
-  } = props;
+  const { foodCostRealPct, foodCostTargetPct, varianceAud, varianceDirection, potentialSavingsAud, priorFcPct, salesTotal } = props;
 
   const isOver = varianceDirection === "OVER";
-  const fcDelta = priorFcPct !== null ? foodCostRealPct - priorFcPct : null;
   const isOnTarget = foodCostRealPct <= foodCostTargetPct;
 
-  // Danger: significant margin leak
   if (isOver && potentialSavingsAud > 500) {
-    const monthly = potentialSavingsAud * 4;
     return {
       tone: "danger",
-      message: `Margin leak of ${formatAud(Math.abs(varianceAud))} detected this week. If sustained, that's ~${formatAud(monthly)}/month in avoidable loss.`,
+      message: `Margin leak of ${formatAud(varianceAud)} detected this week. Review the latest report before acting on the recovery actions.`,
     };
   }
 
-  // Warning: FC% above target
-  if (!isOnTarget && Math.abs(foodCostRealPct - foodCostTargetPct) > 2) {
+  if (!isOnTarget) {
     return {
       tone: "warning",
-      message: `Food cost at ${formatPct(foodCostRealPct)} — ${formatPct(Math.abs(foodCostRealPct - foodCostTargetPct))} above your ${formatPct(foodCostTargetPct)} target. Check supplier pricing and portioning.`,
+      message: `Food cost at ${formatPct(foodCostRealPct)} is above the ${formatPct(foodCostTargetPct)} target. Check supplier pricing and portioning.`,
     };
   }
 
-  // Success: FC% improved vs prior week
-  if (fcDelta !== null && fcDelta < -1) {
+  if (priorFcPct !== null && isOnTarget) {
     return {
       tone: "success",
-      message: `Food cost dropped ${formatPct(Math.abs(fcDelta))} this week to ${formatPct(foodCostRealPct)} — trending in the right direction.`,
+      message: `Food cost is at ${formatPct(foodCostRealPct)} with prior-week context available in the report history.`,
     };
   }
 
-  // Success: on target
   if (isOnTarget) {
-    const revenueGrowth = priorSalesTotal && priorSalesTotal > 0
-      ? ((salesTotal - priorSalesTotal) / priorSalesTotal) * 100
-      : null;
-    const revMsg = revenueGrowth !== null && revenueGrowth > 3
-      ? ` Revenue up ${formatPct(revenueGrowth)} vs last week.`
-      : "";
     return {
       tone: "success",
-      message: `Food cost at ${formatPct(foodCostRealPct)} — within your ${formatPct(foodCostTargetPct)} target.${revMsg}`,
+      message: `Food cost at ${formatPct(foodCostRealPct)} is within the ${formatPct(foodCostTargetPct)} target.`,
     };
   }
 
-  // Neutral fallback
   return {
     tone: "neutral",
     message: `This week: ${formatPct(foodCostRealPct)} food cost on ${formatAud(salesTotal)} revenue. Generate more reports to unlock trend insights.`,

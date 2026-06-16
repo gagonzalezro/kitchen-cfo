@@ -166,6 +166,9 @@ function wowLabel(change: number | undefined | null, unit: "%" | "pp"): string |
   return `${val} vs prior`;
 }
 
+const WOW_UNAVAILABLE_COPY =
+  "Week-over-week comparison is not available because last week has fewer than 3 sales days.";
+
 export function ReportKpiGrid({ metrics }: Props) {
   const isOver = metrics.varianceDirection === "OVER";
   const isUnder = metrics.varianceDirection === "UNDER";
@@ -204,7 +207,7 @@ export function ReportKpiGrid({ metrics }: Props) {
         value={formatRoundedAud(metrics.salesTotal)}
         description={salesWow
           ? `${metrics.salesDaysCount} sales days. ${salesWow}.`
-          : `${metrics.salesDaysCount} sales days captured in this reporting week.`}
+          : `${metrics.salesDaysCount} sales days captured. ${WOW_UNAVAILABLE_COPY}`}
         icon={CircleDollarSign}
         badge="Weekly revenue"
         emphasis="secondary"
@@ -215,7 +218,7 @@ export function ReportKpiGrid({ metrics }: Props) {
         value={formatPct(metrics.foodCostRealPct)}
         description={fcWow
           ? `${isFcOver ? "+" : "−"}${formatPct(fcDelta)} vs target ${formatPct(metrics.foodCostTargetPct)}. ${fcWow}.`
-          : `${isFcOver ? "+" : "−"}${formatPct(fcDelta)} versus target ${formatPct(metrics.foodCostTargetPct)}.`}
+          : `${isFcOver ? "+" : "−"}${formatPct(fcDelta)} versus target ${formatPct(metrics.foodCostTargetPct)}. ${WOW_UNAVAILABLE_COPY}`}
         icon={isFcOver ? AlertTriangle : ShieldCheck}
         tone={isFcOver ? "warning" : "success"}
         badge={`Target ${formatPct(metrics.foodCostTargetPct)}`}
@@ -240,7 +243,7 @@ export function ReportKpiGrid({ metrics }: Props) {
         }
         description={
           recoverableMarginAud > 0
-            ? `${formatAud(recoverableMarginAud)} recoverable this week. ~${formatRoundedAud(recoverableMarginAud * 4)}/month if sustained.`
+            ? `${formatAud(recoverableMarginAud)} recoverable this week if the top actions land.`
             : "No margin leaks detected — current operations are within plan."
         }
         icon={recoverableMarginAud > 0 ? TrendingUp : CheckCircle2}

@@ -68,15 +68,10 @@ import {
   CollapsibleContent,
   CollapsibleTrigger,
 } from "@/components/ui/collapsible";
-import {
-  Empty,
-  EmptyHeader,
-  EmptyTitle,
-  EmptyDescription,
-  EmptyMedia,
-} from "@/components/ui/empty";
 import { TableSkeleton } from "@/components/admin/table-skeleton";
 import { Alert, AlertTitle, AlertDescription } from "@/components/ui/alert";
+import { ErrorState } from "@/components/admin/error-state";
+import { ImportReviewPanel } from "@/components/admin/import-review-panel";
 import { TableToolbar } from "@/components/admin/table-toolbar";
 import {
   TablePagination,
@@ -1159,7 +1154,10 @@ function PurchasesPageContent() {
       </div>
 
       <div className="grid gap-8 xl:grid-cols-[minmax(0,1.18fr)_minmax(20rem,0.82fr)]">
-        <Card className="gap-0 py-0 rounded-xl border-border/45 bg-card/40 shadow-none backdrop-blur-sm">
+        <Card
+          id="upload"
+          className="gap-0 py-0 rounded-xl border-border/45 bg-card/40 shadow-none backdrop-blur-sm"
+        >
           <CardHeader className="gap-3 px-6 py-6">
             <div className="flex items-center gap-3">
               <div className="flex size-10 items-center justify-center rounded-2xl bg-primary/10 text-primary">
@@ -1280,49 +1278,52 @@ function PurchasesPageContent() {
           />
 
           {uploadValidation?.ok && !uploadResult?.ok ? (
-            <Alert className="rounded-[1.35rem] border-border/60 bg-background/45 shadow-none">
-              <CheckCircle2 className="size-4 text-(--tone-success-foreground)" />
-              <AlertTitle>Validation ready</AlertTitle>
-              <AlertDescription className="text-sm leading-6">
-                {uploadValidation.supplier ?? "Supplier detected"} ·{" "}
-                {uploadValidation.matchedLines ?? 0} matched line
-                {uploadValidation.matchedLines === 1 ? "" : "s"}
-                {" · "}
-                {uploadValidation.unmatchedItems?.length ?? 0} skipped
-                {uploadValidation.invoiceDate
-                  ? ` · ${formatPurchaseDate(uploadValidation.invoiceDate)}`
-                  : ""}
-                {uploadValidation.duplicateBatch
-                  ? ` · duplicate of ${uploadValidation.duplicateBatch.importedAt.slice(0, 10)}`
-                  : ""}
-              </AlertDescription>
-            </Alert>
+            <ImportReviewPanel
+              accepted={uploadValidation.matchedLines ?? 0}
+              rejected={uploadValidation.unmatchedItems?.length ?? 0}
+              warnings={
+                uploadValidation.duplicateBatch
+                  ? [
+                      `Duplicate of ${uploadValidation.duplicateBatch.importedAt.slice(0, 10)}.`,
+                    ]
+                  : []
+              }
+              assumptions={[
+                `${uploadValidation.supplier ?? "Supplier detected"}${uploadValidation.invoiceDate ? ` · ${formatPurchaseDate(uploadValidation.invoiceDate)}` : ""}`,
+              ]}
+              canContinue
+              nextAction="Import the invoice when the skipped lines are acceptable, or fix the source file and validate again."
+            />
           ) : null}
 
           {uploadValidation && !uploadValidation.ok ? (
-            <Alert
-              variant="destructive"
-              className="rounded-[1.35rem] border-destructive/35 bg-destructive/6 shadow-none"
-            >
-              <AlertCircle className="size-4" />
-              <AlertTitle>Validation failed</AlertTitle>
-              <AlertDescription className="text-sm leading-6">
-                {uploadValidation.error ?? "The server rejected the invoice."}
-              </AlertDescription>
-            </Alert>
+            <ErrorState
+              title="Validation failed"
+              description={
+                uploadValidation.error ?? "The server rejected the invoice."
+              }
+              dataSaved="unknown"
+              action={{
+                label: "Validate again",
+                onClick: () => {
+                  void handleInvoiceValidate();
+                },
+              }}
+            />
           ) : null}
 
           {uploadResult && !uploadResult.ok ? (
-            <Alert
-              variant="destructive"
-              className="rounded-[1.35rem] border-destructive/35 bg-destructive/6 shadow-none"
-            >
-              <AlertCircle className="size-4" />
-              <AlertTitle>Import failed</AlertTitle>
-              <AlertDescription className="text-sm leading-6">
-                {uploadResult.error}
-              </AlertDescription>
-            </Alert>
+            <ErrorState
+              title="Import failed"
+              description={uploadResult.error ?? "The invoice was not imported."}
+              dataSaved={uploadResult.existingBatchId ? "unknown" : false}
+              action={{
+                label: "Try import again",
+                onClick: () => {
+                  void handleInvoiceUpload();
+                },
+              }}
+            />
           ) : null}
 
           {uploadResult?.ok && (uploadResult.linesSkipped ?? 0) > 0 ? (
@@ -1726,18 +1727,15 @@ function PurchasesPageContent() {
             <TableSkeleton columns={7} />
           ) : batches.length === 0 ? (
             <div className="py-8">
-              <Empty>
-                <EmptyHeader>
-                  <EmptyMedia variant="icon">
-                    <Receipt />
-                  </EmptyMedia>
-                  <EmptyTitle>No purchase batches yet</EmptyTitle>
-                  <EmptyDescription>
-                    Imported invoices will appear here with supplier, reference
-                    and line count once the first batch is saved.
-                  </EmptyDescription>
-                </EmptyHeader>
-              </Empty>
+              <AdminEmptyState
+                icon={<Receipt />}
+                title="No purchase batches yet"
+                description="Imported invoices will appear here with supplier, reference and line count once the first batch is saved."
+                reason="No supplier invoices have been saved."
+                impact="Food cost variance, price spike and overbuying checks will stay limited until purchase history is available."
+                action={{ label: "Import invoice", href: "#upload" }}
+                className="border-0 bg-transparent py-2"
+              />
             </div>
           ) : filteredBatches.length === 0 ? (
             <div className="py-8">
@@ -1758,8 +1756,8 @@ function PurchasesPageContent() {
               />
             </div>
           ) : (
-            <div className="table-shell-muted">
-              <Table>
+            <div className="table-shell-muted overflow-x-auto">
+              <Table className="min-w-[760px]">
                 <TableHeader>
                   <TableRow>
                     <SortableTableHead
@@ -2019,8 +2017,8 @@ function PurchasesPageContent() {
                 </CardDescription>
               </CardHeader>
               <CardContent>
-                <div className="table-shell-muted">
-                  <Table>
+                <div className="table-shell-muted overflow-x-auto">
+                  <Table className="min-w-[560px]">
                     <TableHeader>
                       <TableRow>
                         <TableHead>Ingredient</TableHead>
@@ -2072,18 +2070,14 @@ function PurchasesPageContent() {
             ) : null}
           </div>
         ) : (
-          <Empty>
-            <EmptyHeader>
-              <EmptyMedia variant="icon">
-                <Receipt />
-              </EmptyMedia>
-              <EmptyTitle>No tracked lines in this invoice</EmptyTitle>
-              <EmptyDescription>
-                The batch exists, but there are no normalized purchase lines
-                available for preview.
-              </EmptyDescription>
-            </EmptyHeader>
-          </Empty>
+          <AdminEmptyState
+            icon={<Receipt />}
+            title="No tracked lines in this invoice"
+            description="The batch exists, but there are no normalized purchase lines available for preview."
+            reason="The imported lines were not matched into tracked ingredients."
+            impact="This invoice cannot support price variance or usage checks until lines are matched."
+            className="border-0 bg-transparent py-8"
+          />
         )}
       </AdminHistoryPreviewDialog>
     </div>

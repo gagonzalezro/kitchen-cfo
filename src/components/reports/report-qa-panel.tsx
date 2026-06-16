@@ -3,6 +3,14 @@
 import { useState } from "react";
 import { Loader2, MessageSquareText } from "lucide-react";
 import { ReportPanel } from "@/components/reports/report-panel";
+import {
+  ConfidenceBadge,
+  type ConfidenceLevel,
+} from "@/components/reports/confidence-badge";
+import {
+  Alert,
+  AlertDescription,
+} from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
@@ -16,15 +24,25 @@ const SUGGESTED_QUESTIONS = [
 export function ReportQaPanel({
   reportId,
   disabledReason = null,
+  confidenceLevel = "HIGH",
+  structuredAnswer,
 }: {
   reportId: string;
   disabledReason?: string | null;
+  confidenceLevel?: ConfidenceLevel;
+  structuredAnswer?: {
+    facts: string[];
+    assumptions: string[];
+    risks: string[];
+    recommendations: string[];
+  };
 }) {
   const [question, setQuestion] = useState("");
   const [answer, setAnswer] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const isDisabled = Boolean(disabledReason);
+  const isLimitedConfidence = confidenceLevel === "LOW" || confidenceLevel === "MEDIUM";
 
   async function askReport(nextQuestion?: string) {
     if (isDisabled) return;
@@ -64,9 +82,22 @@ export function ReportQaPanel({
       icon={MessageSquareText}
       title="Report Q&A"
       description="Ask a direct question in plain English. The answer is grounded in this report's metrics, narratives and recent context only."
-      action={<Badge variant="outline">Local AI</Badge>}
+      action={
+        <div className="flex flex-wrap items-center gap-2">
+          {isLimitedConfidence ? <ConfidenceBadge level={confidenceLevel} /> : null}
+          <Badge variant="outline">Local AI</Badge>
+        </div>
+      }
       className="border-border/45 bg-card/26"
     >
+      {isLimitedConfidence ? (
+        <Alert className="rounded-[1.15rem] border-(--tone-warning-border) bg-(--tone-warning-bg)/14">
+          <AlertDescription>
+            This answer is based on limited data. Treat estimates with caution.
+          </AlertDescription>
+        </Alert>
+      ) : null}
+
       <div className="flex flex-wrap gap-2">
         {SUGGESTED_QUESTIONS.map((suggestion) => (
           <Button
@@ -115,6 +146,42 @@ export function ReportQaPanel({
       {answer ? (
         <div className="rounded-[1.4rem] border border-border/55 bg-background/34 px-5 py-5">
           <p className="text-sm leading-7 text-foreground">{answer}</p>
+          {isLimitedConfidence ? (
+            <p className="mt-4 text-xs leading-5 text-muted-foreground">
+              This answer is based on limited data. Treat estimates with caution.
+            </p>
+          ) : null}
+        </div>
+      ) : null}
+
+      {structuredAnswer ? (
+        <div className="grid gap-3 md:grid-cols-2">
+          {(
+            [
+              ["Facts", structuredAnswer.facts],
+              ["Assumptions", structuredAnswer.assumptions],
+              ["Risks", structuredAnswer.risks],
+              ["Recommendations", structuredAnswer.recommendations],
+            ] as const
+          ).map(([label, items]) => (
+            <div
+              key={label}
+              className="rounded-[1.15rem] border border-border/55 bg-background/34 px-4 py-4"
+            >
+              <p className="metric-label">{label}</p>
+              {items.length > 0 ? (
+                <ul className="mt-2 list-disc pl-5 text-sm leading-6 text-foreground">
+                  {items.map((item) => (
+                    <li key={item}>{item}</li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="mt-2 text-sm leading-6 text-muted-foreground">
+                  Not available from this report.
+                </p>
+              )}
+            </div>
+          ))}
         </div>
       ) : null}
     </ReportPanel>
