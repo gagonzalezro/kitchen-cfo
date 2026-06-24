@@ -80,6 +80,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
+import { DataQualityPanel } from "@/components/admin/data-quality-panel";
 import { sortItems } from "@/lib/table-sort";
 
 interface Report {
@@ -428,6 +429,36 @@ export default function ReportsPage() {
     () => reports.find((r) => r.id === selectedReport) ?? null,
     [reports, selectedReport],
   );
+
+  const latestReportQualityGaps = useMemo(() => {
+    if (!latestReport || latestReport.dataConfidence === "HIGH") {
+      return { gaps: [], unavailable: [] };
+    }
+    const gaps: Array<{ label: string; impact: string; unlockAction: string }> = [];
+    if (latestReport.salesDaysCount < 7) {
+      gaps.push({
+        label: "Sales coverage",
+        impact: `Only ${latestReport.salesDaysCount} of 7 trading days have captured sales data.`,
+        unlockAction: "Upload the missing days' sales data via Quick Start.",
+      });
+    }
+    if (latestReport.recipeCoveragePct < 0.87) {
+      gaps.push({
+        label: "Recipe coverage",
+        impact: `${formatPct(latestReport.recipeCoveragePct)} of revenue is mapped to recipes.`,
+        unlockAction: "Add recipe compositions for the top-selling menu items in Recipes.",
+      });
+    }
+    const unavailable: Array<{ label: string; reason: string; nextAction: string }> = [];
+    if (latestReport.dataConfidence === "LOW") {
+      unavailable.push({
+        label: "Week-on-week comparison",
+        reason: "Prior-week data is insufficient for a reliable comparison.",
+        nextAction: "Generate more weekly reports to enable trend analysis.",
+      });
+    }
+    return { gaps, unavailable };
+  }, [latestReport]);
 
   return (
     <div className="flex flex-col gap-8">
@@ -808,6 +839,15 @@ export default function ReportsPage() {
               </CardContent>
             </Card>
           )}
+
+          {latestReport && latestReport.dataConfidence !== "HIGH" && (
+            latestReportQualityGaps.gaps.length > 0 || latestReportQualityGaps.unavailable.length > 0
+          ) ? (
+            <DataQualityPanel
+              coverageGaps={latestReportQualityGaps.gaps}
+              unavailableCalculations={latestReportQualityGaps.unavailable}
+            />
+          ) : null}
 
           <AdminRailNote
             icon={<Sparkles className="size-4" />}

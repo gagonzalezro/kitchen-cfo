@@ -5,20 +5,17 @@ import { Download, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { useSession } from "@/lib/auth-client";
 import { useLocalAiAvailability } from "@/hooks/use-local-ai-availability";
-import { LocalAiSummaryCard } from "@/components/ai/local-ai-summary-card";
+import { AdminEmptyState } from "@/components/admin/empty-state";
 import { AdminPageHeader } from "@/components/admin/page-header";
+import { ErrorState } from "@/components/admin/error-state";
+import { TableSkeleton } from "@/components/admin/table-skeleton";
 import { TableToolbar } from "@/components/admin/table-toolbar";
+import { LocalAiSummaryCard } from "@/components/ai/local-ai-summary-card";
 import { Button } from "@/components/ui/button";
 import {
   Card,
   CardContent,
 } from "@/components/ui/card";
-import {
-  Empty,
-  EmptyHeader,
-  EmptyTitle,
-  EmptyDescription,
-} from "@/components/ui/empty";
 import {
   Select,
   SelectContent,
@@ -39,6 +36,7 @@ export function HqOverviewPage() {
   const session = useSession();
   const [weeks, setWeeks] = useState<WeeksOption>("8");
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [data, setData] = useState<HqOverviewResult | null>(null);
   const [summary, setSummary] = useState<string | null>(null);
   const [summaryLoading, setSummaryLoading] = useState(false);
@@ -47,6 +45,7 @@ export function HqOverviewPage() {
 
   const loadData = useCallback(async (targetWeeks: WeeksOption = weeks) => {
     setLoading(true);
+    setLoadError(null);
     try {
       const response = await fetch(`/api/admin/hq?weeks=${targetWeeks}`, {
         cache: "no-store",
@@ -56,7 +55,9 @@ export function HqOverviewPage() {
       }
       setData(await response.json());
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Failed to load HQ overview");
+      const msg = error instanceof Error ? error.message : "Failed to load HQ overview";
+      setLoadError(msg);
+      toast.error(msg);
     } finally {
       setLoading(false);
     }
@@ -206,18 +207,27 @@ export function HqOverviewPage() {
           />
 
           {loading ? (
-            <div className="flex items-center justify-center px-6 py-12">
-              <Loader2 className="size-5 animate-spin text-muted-foreground" />
+            <div className="px-6 pb-6">
+              <TableSkeleton columns={6} />
+            </div>
+          ) : loadError ? (
+            <div className="px-6 pb-6">
+              <ErrorState
+                title="HQ overview failed to load"
+                description={loadError}
+                dataSaved="unknown"
+                action={{ label: "Try again", onClick: () => void loadData() }}
+              />
             </div>
           ) : !data || data.summary.locations <= 1 ? (
-            <Empty className="px-6 pb-8">
-              <EmptyHeader>
-                <EmptyTitle>HQ needs more than one location</EmptyTitle>
-                <EmptyDescription>
-                  Add or switch to a brand with branches to unlock cross-location comparison.
-                </EmptyDescription>
-              </EmptyHeader>
-            </Empty>
+            <div className="px-6 pb-6">
+              <AdminEmptyState
+                title="HQ needs more than one location"
+                description="Add or switch to a brand with branches to unlock cross-location comparison."
+                reason="Cross-location comparison requires at least two restaurant locations under the same brand."
+                impact="Network sales, savings signal, and cross-branch ingredient patterns are not available."
+              />
+            </div>
           ) : (
             <div className="flex flex-col gap-8 px-6 pb-6">
               <div className="overflow-x-auto rounded-xl border border-border/45">

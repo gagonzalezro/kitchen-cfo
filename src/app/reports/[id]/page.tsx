@@ -244,6 +244,7 @@ export default async function ReportDetailPage({ params }: PageProps) {
               chefEvidence={chefEvidence}
               narrativeStatus={report.narrativeStatus}
               narrativeError={report.narrativeError}
+              confidenceLevel={metrics.dci}
             />
           </section>
 

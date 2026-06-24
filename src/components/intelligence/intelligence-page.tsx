@@ -5,8 +5,10 @@ import { Archive, Brain, Download, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { useSession } from "@/lib/auth-client";
 import { useLocalAiAvailability } from "@/hooks/use-local-ai-availability";
+import { AdminEmptyState } from "@/components/admin/empty-state";
 import { AdminPageHeader } from "@/components/admin/page-header";
 import { AdminSavedViews } from "@/components/admin/saved-views";
+import { TableSkeleton } from "@/components/admin/table-skeleton";
 import { TableToolbar } from "@/components/admin/table-toolbar";
 import { LocalAiSummaryCard } from "@/components/ai/local-ai-summary-card";
 import { IntelligenceTrendChart } from "@/components/intelligence/intelligence-trend-chart";
@@ -20,13 +22,6 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import {
-  Empty,
-  EmptyContent,
-  EmptyDescription,
-  EmptyHeader,
-  EmptyTitle,
-} from "@/components/ui/empty";
 import { Label } from "@/components/ui/label";
 import {
   Select,
@@ -599,8 +594,8 @@ export function IntelligencePage() {
             />
 
             {loading ? (
-              <div className="flex items-center justify-center px-6 py-12">
-                <Loader2 className="size-5 animate-spin text-muted-foreground" />
+              <div className="px-6 pb-6">
+                <TableSkeleton columns={7} />
               </div>
             ) : view === "ingredients" ? (
               filteredIngredients.length > 0 && selectedIngredient ? (
@@ -694,14 +689,15 @@ export function IntelligencePage() {
                   </div>
                 </div>
               ) : (
-                <Empty className="px-6 pb-8">
-                  <EmptyHeader>
-                    <EmptyTitle>No ingredient trends yet</EmptyTitle>
-                    <EmptyDescription>
-                      Generate more reports to build recurring leakage intelligence by ingredient.
-                    </EmptyDescription>
-                  </EmptyHeader>
-                </Empty>
+                <div className="px-6 pb-6">
+                  <AdminEmptyState
+                    title="No ingredient trends yet"
+                    description="Generate more reports to build recurring leakage intelligence by ingredient."
+                    reason="Ingredient signals accumulate across multiple report runs."
+                    impact="Recurring leakage, waste pressure, and price drift cannot be identified with fewer than two reports."
+                    action={{ label: "Generate a report", href: "/admin/reports" }}
+                  />
+                </div>
               )
             ) : view === "suppliers" ? (
               filteredSuppliers.length > 0 && selectedSupplier ? (
@@ -787,14 +783,15 @@ export function IntelligencePage() {
                   </div>
                 </div>
               ) : (
-                <Empty className="px-6 pb-8">
-                  <EmptyHeader>
-                    <EmptyTitle>No supplier scorecards yet</EmptyTitle>
-                    <EmptyDescription>
-                      Import more purchase history to score supplier stability and spend concentration.
-                    </EmptyDescription>
-                  </EmptyHeader>
-                </Empty>
+                <div className="px-6 pb-6">
+                  <AdminEmptyState
+                    title="No supplier scorecards yet"
+                    description="Import more purchase history to score supplier stability and spend concentration."
+                    reason="Supplier scorecards require at least two purchase batches from the same supplier."
+                    impact="Price volatility, spend concentration, and supplier risk cannot be assessed without purchase history."
+                    action={{ label: "Upload invoices", href: "/admin/intake" }}
+                  />
+                </div>
               )
             ) : filteredMemories.length > 0 ? (
               <div className="overflow-x-auto px-6 pb-6">
@@ -835,20 +832,15 @@ export function IntelligencePage() {
                 </Table>
               </div>
             ) : (
-              <Empty className="px-6 pb-8">
-                <EmptyHeader>
-                  <EmptyTitle>No Action Memory entries</EmptyTitle>
-                  <EmptyDescription>
-                    Track an ingredient or supplier from the other views to keep team decisions visible over time.
-                  </EmptyDescription>
-                </EmptyHeader>
-                <EmptyContent>
-                  <div className="flex items-center gap-2 text-xs text-muted-foreground">
-                    <Brain className="size-4" />
-                    ProfitLens will stay intelligent without turning into a heavy operations system.
-                  </div>
-                </EmptyContent>
-              </Empty>
+              <div className="px-6 pb-6">
+                <AdminEmptyState
+                  icon={<Brain />}
+                  title="No Action Memory entries"
+                  description="Track an ingredient or supplier from the Ingredients or Suppliers views to keep team decisions visible over time."
+                  reason="No ingredients or suppliers have been added to Action Memory yet."
+                  impact="Recurring signals will not carry decision context between weekly reports."
+                />
+              </div>
             )}
           </CardContent>
         </Card>

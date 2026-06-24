@@ -31,6 +31,7 @@ type Props = {
   chefEvidence: ReportEvidenceItem[];
   narrativeStatus?: string | null;
   narrativeError?: string | null;
+  confidenceLevel?: "HIGH" | "MEDIUM" | "LOW";
 };
 
 type NarrativeBlockProps = {
@@ -197,9 +198,11 @@ export function ReportNarratives({
   chefEvidence,
   narrativeStatus,
   narrativeError,
+  confidenceLevel,
 }: Props) {
+  const isLowConfidence = confidenceLevel === "LOW";
   return (
-    <div className="grid gap-5 xl:grid-cols-[minmax(0,1.06fr)_minmax(0,0.94fr)]">
+    <div className={cn("grid gap-5 xl:grid-cols-[minmax(0,1.06fr)_minmax(0,0.94fr)]", isLowConfidence && "opacity-80")}>
       <NarrativeBlock
         title="Owner brief"
         description="Short commercial framing: what changed, how reliable the week is and where ownership should move next."

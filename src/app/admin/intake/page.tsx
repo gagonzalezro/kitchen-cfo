@@ -23,7 +23,7 @@ export default function IntakePage() {
         <div>
           <h1 className="text-2xl font-bold text-[var(--text-primary)]">Quick Start</h1>
           <p className="mt-1 text-sm text-muted-foreground max-w-xl">
-            Add your first week of data to unlock food cost insights. Start with daily sales totals — you don&apos;t need recipes or invoices to see your first signal.
+            Add your first week of data to unlock your first food cost reading. Start with daily sales totals — you don&apos;t need recipes or invoices to see your first signal.
           </p>
         </div>
       </div>
@@ -49,7 +49,7 @@ export default function IntakePage() {
             2
           </span>
           <h2 className="text-base font-semibold text-[var(--text-primary)]">Add purchase data</h2>
-          <span className="text-xs text-muted-foreground">optional but unlocks deeper insights</span>
+          <span className="text-xs text-muted-foreground">optional but enables cost variance breakdown</span>
         </div>
         <div className="grid gap-4 lg:grid-cols-2">
           <CsvUploadCard />
