@@ -3,7 +3,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 const mockPrisma = vi.hoisted(() => ({
   moduleEntitlement: { findUnique: vi.fn(), upsert: vi.fn(), update: vi.fn() },
   restaurantModuleSetting: { findUnique: vi.fn(), upsert: vi.fn() },
-  moduleAccessEvent: { create: vi.fn(async () => ({ id: "evt-1" })) },
+  moduleAccessEvent: { create: vi.fn(async () => ({ id: "evt-1" })), findFirst: vi.fn() },
   chefAction: { update: vi.fn(), findMany: vi.fn() },
   $transaction: vi.fn(),
 }));
@@ -35,6 +35,11 @@ describe("module enforcement across entries", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockFlags.isRestaurantFlagEnabled.mockResolvedValue(true);
+    // E01: entitlement writes run inside $transaction; the callback receives
+    // a client exposing the same delegates.
+    mockPrisma.$transaction.mockImplementation(async (cb: (tx: unknown) => unknown) =>
+      cb(mockPrisma),
+    );
   });
 
   it("tenant A cannot use tenant B's grant (decision is per-restaurant)", async () => {
@@ -155,5 +160,99 @@ describe("module enforcement across entries", () => {
     expect(paused.canReadHistory).toBe(true);
     expect(paused.canWrite).toBe(true);
     expect(paused.canRunAutomation).toBe(false);
+  });
+
+  it("E01: identical grant replay writes nothing new (deduped)", async () => {
+    const from = new Date("2026-09-01");
+    const until = new Date("2026-12-31");
+    mockPrisma.moduleEntitlement.findUnique.mockResolvedValue({
+      origin: "PILOT",
+      validFrom: from,
+      validUntil: until,
+      trialEndsAt: null,
+      notes: null,
+      suspendedAt: null,
+    });
+    mockPrisma.moduleAccessEvent.findFirst.mockResolvedValue({
+      actor: "admin-1",
+      reason: "Staging run",
+      metadata: { origin: "PILOT" },
+    });
+    const grant = {
+      restaurantId: "rest-1",
+      moduleId: "BOOKINGS" as const,
+      origin: "PILOT" as const,
+      actor: "admin-1",
+      reason: "Staging run",
+      validFrom: from,
+      validUntil: until,
+    };
+    const result = await grantModuleEntitlement(grant);
+    expect(result.deduped).toBe(true);
+    expect(mockPrisma.moduleEntitlement.upsert).not.toHaveBeenCalled();
+    expect(mockPrisma.moduleAccessEvent.create).not.toHaveBeenCalled();
+  });
+
+  it("E01: renewal with new dates writes a new grant and event", async () => {
+    mockPrisma.moduleEntitlement.findUnique.mockResolvedValue({
+      origin: "PILOT",
+      validFrom: new Date("2026-09-01"),
+      validUntil: new Date("2026-09-30"),
+      trialEndsAt: null,
+      notes: null,
+      suspendedAt: null,
+    });
+    mockPrisma.moduleAccessEvent.findFirst.mockResolvedValue({
+      actor: "admin-1",
+      reason: null,
+      metadata: { origin: "PILOT" },
+    });
+    mockPrisma.moduleEntitlement.upsert.mockResolvedValue({ id: "e2" });
+    const result = await grantModuleEntitlement({
+      restaurantId: "rest-1",
+      moduleId: "BOOKINGS",
+      origin: "PILOT",
+      actor: "admin-1",
+      validUntil: new Date("2026-12-31"),
+    });
+    expect(result.deduped).toBe(false);
+    expect(mockPrisma.moduleEntitlement.upsert).toHaveBeenCalledOnce();
+    expect(mockPrisma.moduleAccessEvent.create).toHaveBeenCalledOnce();
+  });
+
+  it("E01: audit failure fails the grant instead of persisting silently", async () => {
+    mockPrisma.moduleEntitlement.findUnique.mockResolvedValue(null);
+    mockPrisma.moduleAccessEvent.findFirst.mockResolvedValue(null);
+    mockPrisma.moduleEntitlement.upsert.mockResolvedValue({ id: "e3" });
+    mockPrisma.moduleAccessEvent.create.mockRejectedValueOnce(new Error("audit down"));
+    await expect(
+      grantModuleEntitlement({
+        restaurantId: "rest-1",
+        moduleId: "BOOKINGS",
+        origin: "CONTRACT",
+        actor: "admin-1",
+      }),
+    ).rejects.toThrow("audit down");
+  });
+
+  it("E02: paused Bookings denies new reservations at the service guard", async () => {
+    const { assertReservationCreateAllowed } = await import(
+      "@/services/modules/module-access-service"
+    );
+    mockPrisma.moduleEntitlement.findUnique.mockResolvedValue({
+      graceUntil: null,
+      suspendedAt: null,
+      validFrom: null,
+      validUntil: null,
+      trialEndsAt: null,
+      origin: "CONTRACT",
+    });
+    mockPrisma.restaurantModuleSetting.findUnique.mockResolvedValue({ enabled: false });
+    await expect(assertReservationCreateAllowed("rest-1", "BOOKINGS")).rejects.toMatchObject({
+      name: "TenantError",
+    });
+    mockPrisma.restaurantModuleSetting.findUnique.mockResolvedValue({ enabled: true });
+    const decision = await assertReservationCreateAllowed("rest-1", "BOOKINGS");
+    expect(decision.canCreateReservation).toBe(true);
   });
 });
