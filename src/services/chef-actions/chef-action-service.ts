@@ -6,6 +6,7 @@
 // All queries are tenant-scoped (restaurantId from session, never client).
 // Bulk writes only: createMany + single $transaction (P6).
 
+import { createHash } from "node:crypto";
 import { prisma } from "@/lib/db";
 import { getOptionalPrismaDelegate } from "@/lib/prisma-compat";
 import { Prisma, ChefActionStatus, ChefActionOwner } from "@prisma/client";
@@ -260,11 +261,12 @@ export interface SerializedOutcomeAssessment {
  * legacy-spend-delta-v1, attributableBenefitAud always null).
  * Only chef-completed (DONE) actions close as VERIFIED (legacy execution
  * closure) — spend improvement alone never closes an unexecuted action and
- * never claims attributable benefit. Re-evaluation appends a new row.
+ * never claims attributable benefit. A new report appends; retries are idempotent.
  */
 export async function verifyPriorChefActions(params: {
   restaurantId: string;
   priorReportId: string;
+  evaluatedReportId: string;
   priorMetrics: Pick<WeeklyMetricsJSON, "ingredientBreakdown" | "salesTotal" | "salesDaysCount">;
   currentMetrics: Pick<WeeklyMetricsJSON, "ingredientBreakdown" | "salesTotal" | "salesDaysCount">;
 }): Promise<VerifySummary> {
@@ -291,13 +293,14 @@ export async function verifyPriorChefActions(params: {
   const priorMaps = spendMaps(priorMetrics.ingredientBreakdown ?? []);
   const currentMaps = spendMaps(currentMetrics.ingredientBreakdown ?? []);
 
-  const assessmentDelegate = getOptionalPrismaDelegate<{
-    create: (args: unknown) => Promise<unknown>;
-  }>("actionOutcomeAssessment", "Action outcome assessments");
-
-  const writes: Array<ReturnType<typeof prisma.chefAction.update>> = [];
-  const assessmentWrites: Array<Promise<unknown>> = [];
+  const writes: Prisma.PrismaPromise<unknown>[] = [];
+  const assessmentWrites: Prisma.PrismaPromise<Prisma.BatchPayload>[] = [];
   for (const action of open) {
+    // A retry of the same report/action/methodology is the same assessment.
+    // New evaluation reports append; existing evidence is never overwritten.
+    const assessmentId = createHash("sha256").update(JSON.stringify([
+      restaurantId, action.id, params.evaluatedReportId, "legacy-spend-delta-v1/2026-09-21",
+    ])).digest("hex");
     const priorSpend = lookupSpend(priorMaps, action.ingredientId, action.ingredientName);
     const currentSpend = lookupSpend(currentMaps, action.ingredientId, action.ingredientName);
     const observation = observeSpendMovement({
@@ -314,26 +317,27 @@ export async function verifyPriorChefActions(params: {
     if (!verification && observation.observedDeltaAud == null) {
       if (observation.status === "INSUFFICIENT_EVIDENCE") summary.insufficientEvidence++;
       // Still record the assessment: missing spend IS the evidence.
-      if (assessmentDelegate?.create) {
-        assessmentWrites.push(
-          assessmentDelegate.create({
-            data: {
-              restaurantId,
-              chefActionId: action.id,
-              methodologyType: "legacy_spend_delta_v1",
-              methodologyVersion: "legacy-spend-delta-v1/2026-09-21",
-              evidenceRefs: {
-                priorSpendAud: priorSpend,
-                currentSpendAud: currentSpend,
-              },
-              observedOutcome: "INSUFFICIENT_EVIDENCE",
-              attributableBenefitAud: null,
-              limitations: observation.reason,
+      assessmentWrites.push(
+        prisma.actionOutcomeAssessment.createMany({
+          skipDuplicates: true,
+          data: {
+            restaurantId,
+            chefActionId: action.id,
+            id: assessmentId,
+            methodologyType: "legacy_spend_delta_v1",
+            methodologyVersion: "legacy-spend-delta-v1/2026-09-21",
+            evidenceRefs: {
+              priorReportId,
+              evaluatedReportId: params.evaluatedReportId,
+              priorSpendAud: priorSpend,
+              currentSpendAud: currentSpend,
             },
-          }),
-        );
-        summary.assessmentsCreated++;
-      }
+            observedOutcome: "INSUFFICIENT_EVIDENCE",
+            attributableBenefitAud: null,
+            limitations: observation.reason,
+          },
+        }),
+      );
       continue;
     }
 
@@ -356,33 +360,36 @@ export async function verifyPriorChefActions(params: {
       }),
     );
 
-    if (assessmentDelegate?.create) {
-      assessmentWrites.push(
-        assessmentDelegate.create({
-          data: {
-            restaurantId,
-            chefActionId: action.id,
-            methodologyType: "legacy_spend_delta_v1",
-            methodologyVersion: "legacy-spend-delta-v1/2026-09-21",
-            evidenceRefs: {
-              priorSpendAud: priorSpend,
-              currentSpendAud: currentSpend,
-              priorSalesTotal: priorMetrics.salesTotal ?? null,
-              currentSalesTotal: currentMetrics.salesTotal ?? null,
-            },
-            observedOutcome: observation.status,
-            attributableBenefitAud: null,
-            limitations: observation.reason,
+    assessmentWrites.push(
+      prisma.actionOutcomeAssessment.createMany({
+        skipDuplicates: true,
+        data: {
+          restaurantId,
+          chefActionId: action.id,
+          id: assessmentId,
+          methodologyType: "legacy_spend_delta_v1",
+          methodologyVersion: "legacy-spend-delta-v1/2026-09-21",
+          evidenceRefs: {
+            priorReportId,
+            evaluatedReportId: params.evaluatedReportId,
+            priorSpendAud: priorSpend,
+            currentSpendAud: currentSpend,
+            priorSalesTotal: priorMetrics.salesTotal ?? null,
+            currentSalesTotal: currentMetrics.salesTotal ?? null,
           },
-        }),
-      );
-      summary.assessmentsCreated++;
-    }
+          observedOutcome: observation.status,
+          attributableBenefitAud: null,
+          limitations: observation.reason,
+        },
+      }),
+    );
   }
 
-  // P6: one transaction for chef_action stamps, then assessments (best-effort).
-  if (writes.length > 0) await prisma.$transaction(writes);
-  if (assessmentWrites.length > 0) await Promise.allSettled(assessmentWrites);
+  // Commit execution stamps and evidence atomically; surface persistence failures.
+  const results = await prisma.$transaction([...writes, ...assessmentWrites]);
+  summary.assessmentsCreated = results.slice(writes.length).reduce<number>(
+    (total, result) => total + (result as Prisma.BatchPayload).count, 0,
+  );
   return summary;
 }
 

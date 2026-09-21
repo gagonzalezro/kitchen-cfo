@@ -14,11 +14,13 @@ CREATE TYPE "OutcomeAssessmentStatus" AS ENUM (
 
 CREATE TYPE "OutcomeMethodologyType" AS ENUM (
   'legacy_spend_delta_v1',
-  'price_change_v1'
+  'price_change_v1',
+  'usage_portioning_v1',
+  'waste_reduction_v1'
 );
 
 CREATE TABLE "ActionOutcomeAssessment" (
-  "id" TIMESTAMPTZ NOT NULL DEFAULT gen_random_uuid(),
+  "id" TEXT NOT NULL,
   "restaurantId" TEXT NOT NULL,
   "chefActionId" TEXT NOT NULL,
   "baselineWeekStart" DATE,
@@ -30,15 +32,13 @@ CREATE TABLE "ActionOutcomeAssessment" (
   "evidenceRefs" JSONB,
   "observedOutcome" "OutcomeAssessmentStatus" NOT NULL DEFAULT 'NOT_EVALUATED',
   "attributableBenefitAud" DECIMAL(10,2),
+  "attributedSpendRefs" JSONB,
   "limitations" TEXT,
-  "evaluatedAt" TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  "createdAt" TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  "evaluatedAt" TIMESTAMP(3) NOT NULL DEFAULT NOW(),
+  "createdAt" TIMESTAMP(3) NOT NULL DEFAULT NOW(),
   CONSTRAINT "ActionOutcomeAssessment_pkey" PRIMARY KEY ("id")
 );
 
--- gen_random_uuid() needs pgcrypto; fall back to cuid-style ids from Prisma.
--- Prisma generates cuid() ids client-side, so no DB default dependency.
-ALTER TABLE "ActionOutcomeAssessment" ALTER COLUMN "id" DROP DEFAULT;
 
 ALTER TABLE "ActionOutcomeAssessment"
   ADD CONSTRAINT "ActionOutcomeAssessment_restaurantId_fkey"
@@ -53,3 +53,15 @@ CREATE INDEX "ActionOutcomeAssessment_chefActionId_evaluatedAt_idx"
 
 CREATE INDEX "ActionOutcomeAssessment_restaurantId_observedOutcome_idx"
   ON "ActionOutcomeAssessment"("restaurantId", "observedOutcome");
+
+CREATE TYPE "ChefActionExecutionStatus" AS ENUM ('PROPOSED', 'ACCEPTED', 'IN_PROGRESS', 'COMPLETED', 'REJECTED', 'CANCELLED');
+ALTER TABLE "ChefAction"
+  ADD COLUMN "executionStatus" "ChefActionExecutionStatus" NOT NULL DEFAULT 'PROPOSED',
+  ADD COLUMN "executionEvidence" JSONB,
+  ADD COLUMN "executedAt" TIMESTAMP(3);
+-- Preserve the existing lifecycle in the new representation.
+UPDATE "ChefAction" SET "executionStatus" = CASE
+  WHEN "status" IN ('DONE', 'VERIFIED') THEN 'COMPLETED'::"ChefActionExecutionStatus"
+  WHEN "status" = 'SKIPPED' THEN 'REJECTED'::"ChefActionExecutionStatus"
+  ELSE 'PROPOSED'::"ChefActionExecutionStatus" END,
+  "executedAt" = "completedAt";

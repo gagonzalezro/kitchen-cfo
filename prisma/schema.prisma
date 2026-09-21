@@ -161,12 +161,6 @@ enum ModuleId {
   INTELLIGENCE
 }
 
-enum CommercialTier {
-  STARTER
-  PROFESSIONAL
-  ENTERPRISE
-}
-
 enum ReservationStatus {
   PENDING
   CONFIRMED
@@ -202,7 +196,6 @@ model Restaurant {
   ollamaVisionModel   String?   // e.g. "llava:latest", "minicpm-v"
   ollamaBaseUrl       String?   // e.g. "http://127.0.0.1:11434" (null = use default)
   onboardingState     Json?
-  commercialTier      CommercialTier @default(STARTER)
   createdAt           DateTime  @default(now())
   updatedAt           DateTime  @updatedAt
 
@@ -823,8 +816,6 @@ model ModuleEntitlement {
   restaurantId String
   moduleId     ModuleId
   origin       ModuleEntitlementOrigin  @default(MANUAL_GRANT)
-  commercialTier CommercialTier?        // tier that granted this module (STARTER/PROFESSIONAL/ENTERPRISE)
-  concessionNote String?                // audit trail: why granted outside normal tier
   validFrom    DateTime?                @db.Date
   validUntil   DateTime?                @db.Date
   trialEndsAt  DateTime?

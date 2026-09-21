@@ -17,11 +17,11 @@ ALTER TABLE "ModuleEntitlement"
   ADD COLUMN "origin" "ModuleEntitlementOrigin" NOT NULL DEFAULT 'MANUAL_GRANT',
   ADD COLUMN "validFrom" DATE,
   ADD COLUMN "validUntil" DATE,
-  ADD COLUMN "trialEndsAt" TIMESTAMPTZ,
-  ADD COLUMN "suspendedAt" TIMESTAMPTZ,
+  ADD COLUMN "trialEndsAt" TIMESTAMP(3),
+  ADD COLUMN "suspendedAt" TIMESTAMP(3),
   ADD COLUMN "suspendReason" TEXT,
   ADD COLUMN "grantedBy" TEXT,
-  ADD COLUMN "grantedAt" TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  ADD COLUMN "grantedAt" TIMESTAMP(3) NOT NULL DEFAULT NOW(),
   ADD COLUMN "notes" TEXT;
 
 CREATE TABLE "RestaurantModuleSetting" (
@@ -30,8 +30,8 @@ CREATE TABLE "RestaurantModuleSetting" (
   "moduleId" "ModuleId" NOT NULL,
   "enabled" BOOLEAN NOT NULL DEFAULT true,
   "updatedBy" TEXT,
-  "createdAt" TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  "updatedAt" TIMESTAMPTZ NOT NULL,
+  "createdAt" TIMESTAMP(3) NOT NULL DEFAULT NOW(),
+  "updatedAt" TIMESTAMP(3) NOT NULL,
   CONSTRAINT "RestaurantModuleSetting_pkey" PRIMARY KEY ("id")
 );
 
@@ -62,7 +62,7 @@ CREATE TABLE "ModuleAccessEvent" (
   "actor" TEXT NOT NULL,
   "reason" TEXT,
   "metadata" JSONB,
-  "createdAt" TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  "createdAt" TIMESTAMP(3) NOT NULL DEFAULT NOW(),
   CONSTRAINT "ModuleAccessEvent_pkey" PRIMARY KEY ("id")
 );
 
