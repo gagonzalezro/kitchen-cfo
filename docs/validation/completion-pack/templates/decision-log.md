@@ -11,8 +11,8 @@ Registrar fecha, responsable, decisión final y cambio de código/test para cada
 | D05 | Unidad mínima de reserva de evidencia | Línea completa exclusiva inicialmente; parcial solo con ledger transaccional | PENDING |
 | D06 | Precio ponderado y aumentos dentro del periodo | Baseline ponderado; netear cambios del mismo producto/periodo para evitar cherry-picking | PENDING |
 | D07 | GST, flete, descuentos, créditos y packs | Base comparable documentada; excluir casos sin conciliación | PENDING |
-| D08 | Fallo parcial de entrega y significado SENT | Seguimiento por destinatario; accepted no es delivered; retry no regenera reporte | PENDING |
-| D09 | Intake compartido | No exigir FINANCIAL_CORE para importar; separar límites de intake y efectos de módulo | PENDING |
+| D08 | Fallo parcial de entrega y significado SENT | Seguimiento por destinatario; accepted no es delivered; retry no regenera reporte | DECIDED 2026-09-21 |
+| D09 | Intake compartido | No exigir FINANCIAL_CORE para importar; separar límites de intake y efectos de módulo | DECIDED 2026-09-21 |
 | D10 | Acciones en pausa/suspensión | Decisión explícita de operación/permiso, conservando historial y sin activar automatización | DECIDED 2026-09-21 |
 | D11 | Corrección de una atribución ya aceptada | Append-only/sustitución auditable, total vigente no suma original y corrección | PENDING |
 | D12 | Fechas de expiración/gracia/cron | Semántica por timezone del local y tests de borde | DECIDED 2026-09-21 |
@@ -39,8 +39,16 @@ Registrar fecha, responsable, decisión final y cambio de código/test para cada
 
 - ID: D10 — 2026-09-21 / Gus (vía agente, fase E05)
 - Decisión y motivo: cualquier miembro puede completar/reasignar (`PATCH chef-actions`), pero exige `requireModuleWrite(FINANCIAL_CORE)`: pausado permite completar trabajo planificado, suspendido/sin contrato deniega. Coherente con D02 (ejecución humana de lo planificado).
-- Implementación: `src/app/api/chef-actions/[id]/route.ts:24-30`. Sin test de ruta nuevo (harness pesado); cubierto por matriz MOD en staging.
+- Implementación: `src/app/api/chef-actions/[id]/route.ts`. Test de ruta añadido en cierre E01/E02/E05: `chef-action-patch-route.test.ts` (3: tenant ajeno 404, suspendido 403, pausado 200).
 
 - ID: D12 — 2026-09-21 / Gus (vía agente, fase E05)
 - Decisión y motivo: `validUntil` inclusivo hasta fin del día venue-local (defecto Australia/Sydney, parametrizable por restaurante); cron calcula la semana completada por restaurante con helper común DST-safe (`getPriorWeekDates(timeZone, now)`), cada resultado informa su semana aplicada.
 - Implementación y test: `restaurant-week.ts` + `module-access.ts` (`isPastValidUntil`); `restaurant-week.test.ts` (5, incluye borde AEDT 2026-10-04 y medianoche UTC/Sydney); `module-access.test.ts` (inclusividad + expiración).
+
+- ID: D08 — 2026-09-21 / Gus (vía agente, fase E04)
+- Alternativas consideradas: (a) reintentar regenerando; (b) ledger por destinatario con retry sin regenerar.
+- Decisión y motivo: (b). SENT = aceptación del proveedor por destinatario (HTTP 2xx + id), nunca recepción en buzón. Retry reenvía solo FAILED con la misma idempotencyKey de contenido; ACCEPTED se omite. Entrega pendiente revalida `requireModuleWrite(FINANCIAL_CORE)` por reporte antes de enviar: pausado permite entregar lo ya generado (canWrite), suspendido/sin contrato deniega. Sin destinatarios → nunca SENT.
+- Implementación y test: `delivery-service.ts` + migración `20260922000000_report_delivery_inbox`; pipeline paso 5 y cron con retry; `delivery-service.test.ts` (14), `delivery.pg.test.ts` (3, PG real).
+
+- ID: D09 — 2026-09-21 / Gus (vía agente, fase E04)
+- Decisión: inbound de compras/ventas sigue sin exigir FINANCIAL_CORE (verificado por test `shared purchase/sales sources are not gated`). Webhook persiste inbox y revalida restaurante/dominio, pero no contrato. Límites de intake/abuso y dedupe por clave de negocio quedan como follow-up (fileHash + eventId cubren replay y reenvío de bytes).
