@@ -25,7 +25,7 @@ function buildMetrics(weekStart: string, overrides: Record<string, unknown> = {}
     priceVarianceDetails: [],
     purchaseAnomalies: [],
     usageVarianceDetails: [],
-    wasteFlags: [],
+    purchaseExcessFlags: [],
     prepLossSignals: [],
     ...overrides,
   };
@@ -52,8 +52,8 @@ describe("getIngredientIntelligence", () => {
           priceVarianceDetails: [
             { ingredientId: "ing-1", ingredientName: "Avocado", impactAud: 40 },
           ],
-          wasteFlags: [
-            { ingredientId: "ing-1", ingredientName: "Avocado", estimatedWasteAud: 10 },
+          purchaseExcessFlags: [
+            { ingredientId: "ing-1", ingredientName: "Avocado", estimatedExcessAud: 10 },
           ],
         }),
       },

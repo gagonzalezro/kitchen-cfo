@@ -208,7 +208,8 @@ export async function getWeeklyReportContext(
   ]);
   const enrichedMetrics: WeeklyMetricsJSON = {
     ...metrics,
-    contractVersion: "2.0",
+    contractVersion: "2.1",
+    methodologyVersion: "v2.1-purchase-variance",
     recoverableMarginAud:
       metrics.recoverableMarginAud ?? metrics.potentialSavingsAud,
     recoverableBreakdown: metrics.recoverableBreakdown ?? [],

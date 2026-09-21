@@ -9,11 +9,13 @@ import { createRouteLogger } from "@/lib/logger";
 import { escapeHtml } from "@/lib/sanitize";
 import { getWeeklyReportContext } from "@/services/reports/report-context";
 
-function aud(n: number): string {
+function aud(n: number | null | undefined): string {
+  if (n == null || Number.isNaN(n)) return "n/a";
   return `$${Math.abs(n).toFixed(2)}`;
 }
 
-function pct(n: number): string {
+function pct(n: number | null | undefined): string {
+  if (n == null || Number.isNaN(n)) return "n/a";
   return `${n.toFixed(1)}%`;
 }
 
@@ -83,7 +85,7 @@ export async function GET(
     </div>
     <div class="kpi">
       <div class="kpi-label">Variance</div>
-      <div class="kpi-value">${aud(m.varianceAud)}</div>
+      <div class="kpi-value">${m.varianceAud != null ? aud(m.varianceAud) : "—"}</div>
       <div class="kpi-desc">${escapeHtml(m.varianceDirection)}</div>
     </div>
     <div class="kpi">

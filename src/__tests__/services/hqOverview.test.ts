@@ -37,7 +37,7 @@ function buildMetrics(params: {
       : [],
     purchaseAnomalies: [],
     usageVarianceDetails: [],
-    wasteFlags: [],
+    purchaseExcessFlags: [],
     prepLossSignals: [],
   };
 }

@@ -25,7 +25,7 @@ export interface SerializedEngineInputSnapshot {
 
 export interface ReportSnapshotJson {
   version: 2;
-  contractVersion: "2.0";
+  contractVersion: "2.1";
   capturedAt: string;
   ingredientPrices: PriceSnapshot;
   engineInput: SerializedEngineInputSnapshot;
@@ -43,7 +43,7 @@ function buildPriceSnapshot(ingredients: EngineInput["ingredients"]): PriceSnaps
 export function buildReportSnapshot(engineInput: EngineInput): ReportSnapshotJson {
   return {
     version: 2,
-    contractVersion: "2.0",
+    contractVersion: "2.1",
     capturedAt: new Date().toISOString(),
     ingredientPrices: buildPriceSnapshot(engineInput.ingredients),
     engineInput: serializeEngineInputSnapshot(engineInput),

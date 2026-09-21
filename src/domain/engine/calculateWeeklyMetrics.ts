@@ -54,7 +54,7 @@ export interface EngineInput {
 
   previousReport?: {
     foodCostRealPct: number;
-    varianceAud: number;
+    varianceAud: number | null;
     salesTotal: number;
     salesDaysCount?: number;
     suggestedChefActions?: string[];
@@ -147,6 +147,19 @@ function aggregatePurchases(
     }
   }
   return result;
+}
+
+/**
+ * v2.1 unit rule: kg totals aggregate mass-compatible units only (KG/G → KG).
+ * L/ML/EACH are never mixed into kg totals; AUD stays additive.
+ */
+function isMassUnit(unit: string): boolean {
+  return unit === "KG" || unit === "G";
+}
+
+function toKg(qty: Decimal, unit: string): Decimal {
+  if (unit === "G") return qty.div(1000);
+  return qty; // KG
 }
 
 function buildHealthcheck(params: {
@@ -327,18 +340,19 @@ export function calculateWeeklyMetrics(input: EngineInput): WeeklyMetricsJSON {
   const foodCostRealPct = foodCostRealAud.div(salesTotal).mul(100);
 
   // ─── Variance ───
+  // v2.1: unavailable theoretical baseline → null, never 0-as-unknown.
   const variancePct = degradedMode
-    ? new Decimal(0)
+    ? null
     : foodCostRealPct.minus(foodCostTheoreticalPct);
   const varianceAud = degradedMode
-    ? new Decimal(0)
+    ? null
     : foodCostRealAud.minus(foodCostTheoreticalAud);
 
   const varianceDirection: "OVER" | "UNDER" | "ON_TARGET" = degradedMode
     ? "ON_TARGET"
-    : varianceAud.greaterThan(RULES.VARIANCE_OVER_THRESHOLD_AUD)
+    : varianceAud!.greaterThan(RULES.VARIANCE_OVER_THRESHOLD_AUD)
       ? "OVER"
-      : varianceAud.lessThan(RULES.VARIANCE_UNDER_THRESHOLD_AUD)
+      : varianceAud!.lessThan(RULES.VARIANCE_UNDER_THRESHOLD_AUD)
         ? "UNDER"
         : "ON_TARGET";
 
@@ -349,6 +363,7 @@ export function calculateWeeklyMetrics(input: EngineInput): WeeklyMetricsJSON {
   let totalPurchasesAP_kg = new Decimal(0);
   let totalTheoreticalAP_kg = new Decimal(0);
   let totalPurchaseExcessAud = new Decimal(0);
+  let hasMassIngredient = false;
 
   const ingredientBreakdown: IngredientMetric[] = [];
   const purchaseExcessFlags: PurchaseExcessAlert[] = [];
@@ -374,8 +389,12 @@ export function calculateWeeklyMetrics(input: EngineInput): WeeklyMetricsJSON {
     const purchasedAP = purchased?.qty ?? new Decimal(0);
     const purchasedCost = purchased?.cost ?? new Decimal(0);
 
-    totalPurchasesAP_kg = totalPurchasesAP_kg.plus(purchasedAP);
-    totalTheoreticalAP_kg = totalTheoreticalAP_kg.plus(theoreticalAP);
+    // v2.1: kg totals aggregate mass-compatible units only — never mix L/ML/EACH.
+    if (isMassUnit(ing.baseUnit)) {
+      hasMassIngredient = true;
+      totalPurchasesAP_kg = totalPurchasesAP_kg.plus(toKg(purchasedAP, ing.baseUnit));
+      totalTheoreticalAP_kg = totalTheoreticalAP_kg.plus(toKg(theoreticalAP, ing.baseUnit));
+    }
 
     const differenceAP = purchasedAP.minus(theoreticalAP);
     const costTheoretical = theoreticalAP.mul(ing.currentPriceAP);
@@ -459,12 +478,22 @@ export function calculateWeeklyMetrics(input: EngineInput): WeeklyMetricsJSON {
   // topWins deferred — action follow-up may add more wins below
 
   // ─── Purchase Excess totals (NOT waste — requires stock counts) ───
-  const totalPurchaseExcess_kg = degradedMode
-    ? new Decimal(0)
-    : Decimal.max(0, totalPurchasesAP_kg.minus(totalTheoreticalAP_kg));
-  const totalPurchaseExcessPct = degradedMode || totalPurchasesAP_kg.isZero()
-    ? new Decimal(0)
-    : totalPurchaseExcess_kg.div(totalPurchasesAP_kg).mul(100);
+  // v2.1: null when baseline unavailable or no mass-compatible ingredients.
+  const totalPurchaseExcess_kg: Decimal | null =
+    degradedMode || !hasMassIngredient
+      ? null
+      : Decimal.max(0, totalPurchasesAP_kg.minus(totalTheoreticalAP_kg));
+  const totalPurchaseExcessPct: Decimal | null =
+    degradedMode || !hasMassIngredient || totalPurchasesAP_kg.isZero() || !totalPurchaseExcess_kg
+      ? null
+      : totalPurchaseExcess_kg.div(totalPurchasesAP_kg).mul(100);
+  const totalPurchasesAPorNull: Decimal | null =
+    degradedMode || !hasMassIngredient ? null : totalPurchasesAP_kg;
+  const totalTheoreticalAPorNull: Decimal | null =
+    degradedMode || !hasMassIngredient ? null : totalTheoreticalAP_kg;
+  const totalPurchaseExcessAudOrNull: Decimal | null = degradedMode
+    ? null
+    : totalPurchaseExcessAud;
 
   // ─── DCI ───
   const dciResult = computeDCI({
@@ -610,8 +639,10 @@ export function calculateWeeklyMetrics(input: EngineInput): WeeklyMetricsJSON {
     : [];
 
   // ─── Variance Breakdown (formal PV/UV/unexplained) ───
+  // price/usage/unexplained are exclusive parts of the SAME variance.
+  // purchaseExcess is an alternative lens — never added on top (no double count).
   let varianceBreakdownResult: VarianceBreakdown | null = null;
-  if (!degradedMode && varianceAud.abs().greaterThan(0)) {
+  if (!degradedMode && varianceAud && varianceAud.abs().greaterThan(0)) {
     // Sum price impacts from price variance detector
     const totalPriceVar = priceVarianceDetails.reduce(
       (sum, pv) => sum.plus(pv.impactAud), new Decimal(0)
@@ -673,13 +704,14 @@ export function calculateWeeklyMetrics(input: EngineInput): WeeklyMetricsJSON {
   }
 
   // ─── Recoverable Margin ───
-  // Use real PV/UV from detectors when available, else estimate from total variance
+  // Use real PV/UV from detectors when available, else estimate from total variance.
+  // Recovery rates are estimation assumptions (v2.1-purchase-variance), not recovered cash.
   const priceVar = varianceBreakdownResult
     ? Math.max(0, varianceBreakdownResult.priceVarianceAud)
-    : varianceAud.isPositive() ? varianceAud.mul(0.6).toNumber() : 0;
+    : !degradedMode && varianceAud && varianceAud.isPositive() ? varianceAud.mul(0.6).toNumber() : 0;
   const usageVar = varianceBreakdownResult
     ? Math.max(0, varianceBreakdownResult.usageVarianceAud)
-    : varianceAud.isPositive() ? varianceAud.mul(0.4).toNumber() : 0;
+    : !degradedMode && varianceAud && varianceAud.isPositive() ? varianceAud.mul(0.4).toNumber() : 0;
   const unexplainedVar = varianceBreakdownResult
     ? Math.max(0, varianceBreakdownResult.unexplainedAud)
     : 0;
@@ -741,7 +773,7 @@ export function calculateWeeklyMetrics(input: EngineInput): WeeklyMetricsJSON {
         .toDecimalPlaces(1)
         .toNumber();
     }
-    if (priorHasSufficientData && !degradedMode) {
+    if (priorHasSufficientData && !degradedMode && varianceAud != null && prev.varianceAud != null) {
       wowVarianceAudChange = varianceAud
         .minus(prev.varianceAud)
         .toDecimalPlaces(2)
@@ -867,9 +899,21 @@ export function calculateWeeklyMetrics(input: EngineInput): WeeklyMetricsJSON {
     }
   }
 
+  if (degradedMode) {
+    narrativeNotes.push(
+      "Theoretical baseline unavailable — variance and purchase-excess totals are null (not zero). Use purchase pressure only."
+    );
+  }
+  if (!hasMassIngredient && !degradedMode) {
+    narrativeNotes.push(
+      "No mass-compatible (KG/G) ingredients — kg totals are null; AUD totals remain additive."
+    );
+  }
+
   // ─── Assemble ───
   return {
-    contractVersion: "2.0",
+    contractVersion: "2.1",
+    methodologyVersion: "v2.1-purchase-variance",
     restaurant: restaurant.name,
     restaurantId: restaurant.id,
     weekStart,
@@ -889,15 +933,15 @@ export function calculateWeeklyMetrics(input: EngineInput): WeeklyMetricsJSON {
     foodCostRealPct: foodCostRealPct.toDecimalPlaces(2).toNumber(),
     foodCostTargetPct: restaurant.foodCostTargetPct,
 
-    variancePct: variancePct.toDecimalPlaces(2).toNumber(),
-    varianceAud: varianceAud.toDecimalPlaces(2).toNumber(),
+    variancePct: variancePct == null ? null : variancePct.toDecimalPlaces(2).toNumber(),
+    varianceAud: varianceAud == null ? null : varianceAud.toDecimalPlaces(2).toNumber(),
     varianceDirection,
 
-    totalPurchasesAP_kg: totalPurchasesAP_kg.toDecimalPlaces(2).toNumber(),
-    totalTheoreticalAP_kg: totalTheoreticalAP_kg.toDecimalPlaces(2).toNumber(),
-    totalPurchaseExcess_kg: totalPurchaseExcess_kg.toDecimalPlaces(2).toNumber(),
-    totalPurchaseExcessPct: totalPurchaseExcessPct.toDecimalPlaces(2).toNumber(),
-    totalPurchaseExcessAud: degradedMode ? 0 : totalPurchaseExcessAud.toDecimalPlaces(2).toNumber(),
+    totalPurchasesAP_kg: totalPurchasesAPorNull == null ? null : totalPurchasesAPorNull.toDecimalPlaces(2).toNumber(),
+    totalTheoreticalAP_kg: totalTheoreticalAPorNull == null ? null : totalTheoreticalAPorNull.toDecimalPlaces(2).toNumber(),
+    totalPurchaseExcess_kg: totalPurchaseExcess_kg == null ? null : totalPurchaseExcess_kg.toDecimalPlaces(2).toNumber(),
+    totalPurchaseExcessPct: totalPurchaseExcessPct == null ? null : totalPurchaseExcessPct.toDecimalPlaces(2).toNumber(),
+    totalPurchaseExcessAud: totalPurchaseExcessAudOrNull == null ? null : totalPurchaseExcessAudOrNull.toDecimalPlaces(2).toNumber(),
 
     weeklyTargetPct: restaurant.foodCostTargetPct,
     recoverableMarginAud: recoverableMarginAud.toDecimalPlaces(2).toNumber(),

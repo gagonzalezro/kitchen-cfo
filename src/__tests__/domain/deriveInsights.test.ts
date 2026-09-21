@@ -7,7 +7,7 @@ import type { WeeklyMetricsJSON } from "@/domain/types";
 // 100 × Pollo Taco @ $10 = $1000 revenue
 // Theoretical: 12.5 KG × $20/KG = $250 (25% FC)
 // Purchases:   15 KG × $22/KG = $330 (33% FC), variance = +$80 (OVER)
-// Waste:       15 − 12.5 = 2.5 KG → 16.7% (> 8% threshold → flagged)
+// Purchase Excess: 15 − 12.5 = 2.5 KG → 16.7% (> 8% threshold → flagged)
 
 const BASE_METRICS: WeeklyMetricsJSON = {
   restaurant: "Fonda Test",
@@ -33,9 +33,9 @@ const BASE_METRICS: WeeklyMetricsJSON = {
 
   totalPurchasesAP_kg: 15,
   totalTheoreticalAP_kg: 12.5,
-  totalWaste_kg: 2.5,
-  totalWastePct: 16.67,
-  totalWasteAud: 50,
+  totalPurchaseExcess_kg: 2.5,
+  totalPurchaseExcessPct: 16.67,
+  totalPurchaseExcessAud: 50,
 
   weeklyTargetPct: 29,
   potentialSavingsAud: 56,
@@ -49,6 +49,8 @@ const BASE_METRICS: WeeklyMetricsJSON = {
   recipeCoveragePct: 100,
 
   engineMode: "FULL_VARIANCE",
+  contractVersion: "2.1",
+  methodologyVersion: "v2.1-purchase-variance",
   confidence: {
     foodCostTheoretical: "HIGH",
     foodCostReal: "HIGH",
@@ -80,15 +82,15 @@ const BASE_METRICS: WeeklyMetricsJSON = {
     },
   ],
 
-  wasteFlags: [
+  purchaseExcessFlags: [
     {
       ingredientName: "Chicken",
       ingredientId: "ing-1",
       purchasedAP_kg: 15,
       theoreticalAP_kg: 12.5,
       differenceKg: 2.5,
-      wastePct: 16.67,
-      estimatedWasteAud: 50,
+      excessPct: 16.67,
+      estimatedExcessAud: 50,
     },
   ],
 
@@ -148,7 +150,7 @@ describe("deriveInsights", () => {
     expect(spikes[0].impactAud).toBe(80);
   });
 
-  it("detects usage anomaly from wasteFlags", () => {
+  it("detects usage anomaly from purchaseExcessFlags", () => {
     const insights = deriveInsights(BASE_METRICS);
     const anomalies = insights.filter((i) => i.type === "usage_anomaly");
     expect(anomalies.length).toBe(1);
@@ -213,7 +215,7 @@ describe("deriveInsights", () => {
       foodCostRealPct: 17,
       foodCostRealAud: 170,
       topMarginDrops: [],
-      wasteFlags: [],
+      purchaseExcessFlags: [],
     };
     const insights = deriveInsights(metrics);
     const wins = insights.filter((i) => i.type === "efficiency_win");
@@ -237,7 +239,7 @@ describe("deriveInsights", () => {
           weeklyImpactAud: 150,
         },
       ],
-      wasteFlags: [],
+      purchaseExcessFlags: [],
     };
     const insights = deriveInsights(metrics);
     const spikes = insights.filter((i) => i.type === "price_spike");
@@ -253,7 +255,7 @@ describe("deriveInsights", () => {
           weeklyImpactAud: 60,
         },
       ],
-      wasteFlags: [],
+      purchaseExcessFlags: [],
     };
     const insights = deriveInsights(metrics);
     const spikes = insights.filter((i) => i.type === "price_spike");
@@ -271,11 +273,11 @@ describe("deriveInsights", () => {
     expect(trends[0].impactAud).toBe(30);
   });
 
-  it("handles empty alerts gracefully (no margin drops, no waste)", () => {
+  it("handles empty alerts gracefully (no margin drops, no purchase excess)", () => {
     const metrics: WeeklyMetricsJSON = {
       ...BASE_METRICS,
       topMarginDrops: [],
-      wasteFlags: [],
+      purchaseExcessFlags: [],
       varianceDirection: "ON_TARGET",
       varianceAud: 5,
       foodCostRealPct: 26,
@@ -533,7 +535,7 @@ describe("deriveInsights — coverage gap reclassification", () => {
         weeklyImpactAud: 185,
       },
     ],
-    wasteFlags: [],
+    purchaseExcessFlags: [],
     ingredientBreakdown: [
       ...BASE_METRICS.ingredientBreakdown,
       {
@@ -584,15 +586,15 @@ describe("deriveInsights — coverage gap reclassification", () => {
   it("does NOT add coverage_gap ingredient to priceIssueIds (no compound_issue)", () => {
     const metrics: WeeklyMetricsJSON = {
       ...NO_RECIPE_METRICS,
-      wasteFlags: [
+      purchaseExcessFlags: [
         {
           ingredientName: "Braised Beef",
           ingredientId: "ing-99",
           purchasedAP_kg: 15,
           theoreticalAP_kg: 0,
           differenceKg: 15,
-          wastePct: 100,
-          estimatedWasteAud: 185,
+          excessPct: 100,
+          estimatedExcessAud: 185,
         },
       ],
     };

@@ -51,7 +51,7 @@ const METRICS = {
     "Check ordering levels for Rice — largest purchase this week.",
   ],
   ingredientBreakdown: BREAKDOWN,
-  wasteFlags: [],
+  purchaseExcessFlags: [],
   topMarginDrops: [],
   weekEnd: "2026-09-13",
 } as unknown as Parameters<

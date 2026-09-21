@@ -74,7 +74,7 @@ export interface PipelineResult {
   dci: string;
   salesTotal: number;
   foodCostRealPct: number;
-  varianceAud: number;
+  varianceAud: number | null;
   recoverableMarginAud: number;
   potentialSavingsAud: number;
   firstInsight: FirstInsight | null;

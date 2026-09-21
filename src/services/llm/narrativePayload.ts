@@ -5,12 +5,13 @@ import type {
   PrepLossSignal,
   PriceVarianceDetail,
   PurchaseAnomaly,
+  PurchaseExcessAlert,
   RecipeDriftFlag,
   UsageVarianceDetail,
-  WasteAlert,
   WeeklyMetricsJSON,
   WinMetric,
 } from "@/domain/types";
+import { getPurchaseExcessFlags } from "@/domain/finance/financial-semantics";
 
 function topByMagnitude<T>(
   items: T[],
@@ -80,12 +81,12 @@ function compactMarginDrops(items: MarginDropAlert[]) {
   }));
 }
 
-function compactWasteFlags(items: WasteAlert[]) {
-  return topByMagnitude(items, (item) => item.estimatedWasteAud, 3).map((item) => ({
+function compactWasteFlags(items: PurchaseExcessAlert[]) {
+  return topByMagnitude(items, (item) => item.estimatedExcessAud, 3).map((item) => ({
     ingredientName: item.ingredientName,
     differenceKg: item.differenceKg,
-    wastePct: item.wastePct,
-    estimatedWasteAud: item.estimatedWasteAud,
+    wastePct: item.excessPct,
+    estimatedWasteAud: item.estimatedExcessAud,
   }));
 }
 
@@ -150,7 +151,7 @@ export function buildNarrativeMetricsPayload(metrics: WeeklyMetricsJSON) {
     recipeDriftFlags: compactRecipeDrift(metrics.recipeDriftFlags),
     prepLossSignals: compactPrepLoss(metrics.prepLossSignals),
     topMarginDrops: compactMarginDrops(metrics.topMarginDrops),
-    wasteFlags: compactWasteFlags(metrics.wasteFlags),
+    wasteFlags: compactWasteFlags(getPurchaseExcessFlags(metrics)),
     wins: compactWins(metrics.wins),
     suggestedChefActions: metrics.suggestedChefActions.slice(0, 3),
     actionFollowUp: compactActionFollowUp(metrics.actionFollowUp),

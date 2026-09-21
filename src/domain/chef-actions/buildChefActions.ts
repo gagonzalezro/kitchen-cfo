@@ -8,7 +8,7 @@
 // The mutable control-loop layer (ChefAction rows) sits on top of the
 // immutable metricsJson. Regeneration is idempotent via stable actionKey.
 
-import type { WeeklyMetricsJSON } from "@/domain/types";
+import type { WasteAlert, WeeklyMetricsJSON } from "@/domain/types";
 
 export type ChefActionOwner = "KITCHEN" | "OWNER" | "SHARED";
 
@@ -26,8 +26,8 @@ export interface BuiltChefAction {
 
 type ActionSource = Pick<
   WeeklyMetricsJSON,
-  "suggestedChefActions" | "ingredientBreakdown" | "wasteFlags" | "topMarginDrops"
->;
+  "suggestedChefActions" | "ingredientBreakdown" | "purchaseExcessFlags" | "topMarginDrops"
+> & { wasteFlags?: WasteAlert[] };
 
 /** Max checklist items per report — mirrors the engine's max-3 actions. */
 export const MAX_CHEF_ACTIONS = 3;
@@ -102,15 +102,21 @@ export function buildChefActions(metrics: ActionSource): BuiltChefAction[] {
           ? `Variance $${Math.abs(breakdown.varianceAud).toFixed(0)} this week`
           : `Spend $${breakdown.costActualAud.toFixed(0)} this week`;
     } else if (ingredientName) {
-      const waste = metrics.wasteFlags.find(
+      const excessFlags = metrics.purchaseExcessFlags ?? [];
+      const waste = excessFlags.find(
+        (w) => w.ingredientName.toLowerCase() === ingredientName.toLowerCase(),
+      ) ?? (metrics.wasteFlags ?? []).find(
         (w) => w.ingredientName.toLowerCase() === ingredientName.toLowerCase(),
       );
       const drop = metrics.topMarginDrops.find(
         (d) => d.ingredientName.toLowerCase() === ingredientName.toLowerCase(),
       );
       if (waste) {
-        impactAud = waste.estimatedWasteAud;
-        detail = `Est. waste $${waste.estimatedWasteAud.toFixed(0)} this week`;
+        const estAud = "estimatedExcessAud" in waste
+          ? (waste as { estimatedExcessAud: number }).estimatedExcessAud
+          : ((waste as { estimatedWasteAud?: number }).estimatedWasteAud ?? 0);
+        impactAud = estAud;
+        detail = `Est. purchase excess $${estAud.toFixed(0)} this week (not confirmed waste)`;
       } else if (drop) {
         impactAud = drop.weeklyImpactAud;
         detail = `Margin impact $${drop.weeklyImpactAud.toFixed(0)}/wk`;

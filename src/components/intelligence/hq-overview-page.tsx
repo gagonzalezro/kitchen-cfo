@@ -256,7 +256,7 @@ export function HqOverviewPage() {
                         <TableCell className="text-right tabular-nums">
                           {row.foodCostRealPct != null ? `${row.foodCostRealPct.toFixed(1)}%` : "—"}
                         </TableCell>
-                        <TableCell className="text-right tabular-nums">${row.varianceAud.toFixed(0)}</TableCell>
+                        <TableCell className="text-right tabular-nums">${(row.varianceAud ?? 0).toFixed(0)}</TableCell>
                         <TableCell className="text-right tabular-nums">${row.potentialSavingsAud.toFixed(0)}</TableCell>
                       </TableRow>
                     ))}

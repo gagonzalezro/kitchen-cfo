@@ -283,7 +283,7 @@ async function main() {
     ["FC% Real", `${metrics.foodCostRealPct.toFixed(1)}%`, "—", "—"],
     ["FC Real AUD", `$${metrics.foodCostRealAud.toFixed(2)}`, "—", "—"],
     ["FC Theo AUD", `$${metrics.foodCostTheoreticalAud.toFixed(2)}`, `$${gtTotalCosts.toFixed(2)}`, `${((metrics.foodCostTheoreticalAud / gtTotalCosts - 1) * 100).toFixed(1)}%`],
-    ["Variance AUD", `$${metrics.varianceAud.toFixed(2)}`, "—", "—"],
+    ["Variance AUD", metrics.varianceAud == null ? "n/a (baseline unavailable)" : `$${metrics.varianceAud.toFixed(2)}`, "—", "—"],
     ["Variance Dir", metrics.varianceDirection, "—", "—"],
     ["DCI Level", metrics.dci, "—", "—"],
     ["DCI Score", String(metrics.dciScore), "—", "—"],

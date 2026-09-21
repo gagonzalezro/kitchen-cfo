@@ -20,7 +20,8 @@ import {
 } from "@/components/reports/report-detector-panels";
 import { Button } from "@/components/ui/button";
 import { deriveInsights } from "@/domain/insights/derive";
-import { formatAud, formatPct } from "@/lib/format";
+import { getPurchaseExcessFlags, getTotalPurchaseExcessAud, getTotalPurchaseExcessKg } from "@/domain/finance/financial-semantics";
+import { formatAud, formatKg, formatPct } from "@/lib/format";
 import { requireTenantRestaurantId } from "@/lib/tenant";
 import { getWeeklyReportContext } from "@/services/reports/report-context";
 import { listChefActionsForReport } from "@/services/chef-actions/chef-action-service";
@@ -50,6 +51,9 @@ export default async function ChefPanelPage({ params }: PageProps) {
   const checklist = await listChefActionsForReport(id, restaurantId).catch(() => []);
 
   const { report, metrics, priorMetrics, priorWeeks } = reportContext;
+
+  const purchaseExcessKg = getTotalPurchaseExcessKg(metrics);
+  const purchaseExcessFlags = getPurchaseExcessFlags(metrics);
 
   // Chef-relevant insights: usage, compound, price drift, FC trend, multi-week
   const allInsights = deriveInsights(metrics, priorMetrics, priorWeeks);
@@ -97,10 +101,10 @@ export default async function ChefPanelPage({ params }: PageProps) {
                 value: report.narrativeStatus,
                 emphasis: report.narrativeStatus === "FAILED" ? "secondary" : undefined,
               },
-              { label: "Variance", value: formatAud(metrics.varianceAud) },
+              { label: "Variance", value: formatAud(metrics.varianceAud ?? 0) },
               {
-                label: "Waste",
-                value: metrics.dciPurchaseCoverage < 70 ? "N/A" : formatAud(metrics.totalWasteAud),
+                label: "Waste Kg",
+                value: metrics.dciPurchaseCoverage < 70 ? "N/A" : formatKg(purchaseExcessKg),
                 emphasis: "secondary",
               },
             ]}
@@ -115,18 +119,18 @@ export default async function ChefPanelPage({ params }: PageProps) {
             title="Prep watchlist"
             rows={[
               {
-                label: "Waste Kg",
-                value: metrics.dciPurchaseCoverage < 70 ? "N/A" : `${metrics.totalWaste_kg.toFixed(1)} kg`,
+                label: "Purchase Excess Kg",
+                value: metrics.dciPurchaseCoverage < 70 ? "N/A" : `${(metrics.totalPurchaseExcess_kg ?? 0).toFixed(1)} kg`,
                 emphasis: "secondary",
               },
               {
                 label: "Margin Drift",
-                value: formatAud(metrics.varianceAud),
+                value: formatAud(metrics.varianceAud ?? 0),
                 emphasis: "primary",
               },
               {
                 label: "Top Waste Flags",
-                value: `${metrics.wasteFlags.length}`,
+                value: `${purchaseExcessFlags.length}`,
                 emphasis: "secondary",
               },
               {

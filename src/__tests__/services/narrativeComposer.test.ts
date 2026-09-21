@@ -27,9 +27,9 @@ const BASE_METRICS: WeeklyMetricsJSON = {
   varianceDirection: "OVER",
   totalPurchasesAP_kg: 15,
   totalTheoreticalAP_kg: 12.5,
-  totalWaste_kg: 2.5,
-  totalWastePct: 16.67,
-  totalWasteAud: 50,
+  totalPurchaseExcess_kg: 2.5,
+  totalPurchaseExcessPct: 16.67,
+  totalPurchaseExcessAud: 50,
   weeklyTargetPct: 29,
   potentialSavingsAud: 56,
   dci: "HIGH",
@@ -40,6 +40,8 @@ const BASE_METRICS: WeeklyMetricsJSON = {
   recipeCoveragePct: 100,
 
   engineMode: "FULL_VARIANCE",
+  contractVersion: "2.1",
+  methodologyVersion: "v2.1-purchase-variance",
   confidence: {
     foodCostTheoretical: "HIGH",
     foodCostReal: "HIGH",
@@ -70,19 +72,19 @@ const BASE_METRICS: WeeklyMetricsJSON = {
       weeklyImpactAud: 80,
     },
   ],
-  wasteFlags: [
+  wins: [],
+  suggestedChefActions: [],
+  purchaseExcessFlags: [
     {
       ingredientName: "Chicken",
       ingredientId: "ing-1",
       purchasedAP_kg: 15,
       theoreticalAP_kg: 12.5,
       differenceKg: 2.5,
-      wastePct: 16.67,
-      estimatedWasteAud: 50,
+      excessPct: 16.67,
+      estimatedExcessAud: 50,
     },
   ],
-  wins: [],
-  suggestedChefActions: [],
   ingredientBreakdown: [
     {
       ingredientName: "Chicken",
@@ -271,9 +273,9 @@ describe("FC% confidence label", () => {
 
 describe("typed action engine", () => {
   it("renders supplier-specific action for price_spike", () => {
-    // BASE_METRICS has a price spike on Chicken (also compound due to waste)
-    // Remove waste to isolate price_spike
-    const metrics: WeeklyMetricsJSON = { ...BASE_METRICS, wasteFlags: [] };
+    // BASE_METRICS has a price spike on Chicken (also compound due to purchase excess)
+    // Remove purchase excess to isolate price_spike
+    const metrics: WeeklyMetricsJSON = { ...BASE_METRICS, purchaseExcessFlags: [] };
     const result = generateOwnerNarrative(metrics);
     expect(result).toContain("Review Chicken supplier pricing");
     expect(result).toContain("compare against backup suppliers");
@@ -304,7 +306,7 @@ describe("coverage gap rendering in narrative", () => {
         weeklyImpactAud: 185,
       },
     ],
-    wasteFlags: [],
+    purchaseExcessFlags: [],
     ingredientBreakdown: [
       ...BASE_METRICS.ingredientBreakdown,
       {
@@ -354,7 +356,7 @@ describe("signal cap on LOW DCI", () => {
       { ingredientName: "Ing C", ingredientId: "c", priceAPPrevious: 10, priceAPCurrent: 13, priceChangePct: 30, marginPrevPct: 0, marginCurrPct: 0, weeklyImpactAud: 120 },
       { ingredientName: "Ing D", ingredientId: "d", priceAPPrevious: 10, priceAPCurrent: 12, priceChangePct: 20, marginPrevPct: 0, marginCurrPct: 0, weeklyImpactAud: 100 },
     ],
-    wasteFlags: [],
+    purchaseExcessFlags: [],
     ingredientBreakdown: [
       { ingredientName: "Ing A", ingredientId: "a", baseUnit: "KG", currentPriceAP: 15, yieldPct: 100, theoreticalConsumptionAP: 10, actualPurchasedAP: 20, differenceAP: 10, costTheoreticalAud: 150, costActualAud: 300, varianceAud: 200 },
       { ingredientName: "Ing B", ingredientId: "b", baseUnit: "KG", currentPriceAP: 14, yieldPct: 100, theoreticalConsumptionAP: 10, actualPurchasedAP: 18, differenceAP: 8, costTheoreticalAud: 140, costActualAud: 252, varianceAud: 150 },

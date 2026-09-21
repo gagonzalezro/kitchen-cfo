@@ -19,14 +19,16 @@ export function ownerReportHtml(
   const isOver = metrics.varianceDirection === "OVER";
   const isUnder = metrics.varianceDirection === "UNDER";
   const varianceColor = isOver ? "#991b1b" : isUnder ? "#14713a" : "#5f6b7a";
-  const varianceLabel = isOver ? `+${formatAud(metrics.varianceAud)} above plan` : isUnder ? `${formatAud(Math.abs(metrics.varianceAud))} under plan` : "On plan";
+  const varianceLabel = metrics.varianceAud == null ? "baseline unavailable" : isOver ? `+${formatAud(metrics.varianceAud ?? 0)} above plan` : isUnder ? `${formatAud(Math.abs(metrics.varianceAud ?? 0))} under plan` : "On plan";
   const fcOver = metrics.foodCostRealPct > metrics.foodCostTargetPct;
 
   // --- HEADLINE VARIANCE (zero-login brief) ---
   // Human-readable: "-$1,420 AUD food cost drift this week (DCI: HIGH)"
   const headlineSign = isOver ? "+" : isUnder ? "-" : "";
-  const headlineAmt = formatAud(metrics.varianceAud);
-  const headlineDrift = isOver
+  const headlineAmt = formatAud(metrics.varianceAud ?? 0);
+  const headlineDrift = metrics.varianceAud == null
+    ? `Baseline unavailable — no theoretical to compare against this week`
+    : isOver
     ? `${headlineSign}${headlineAmt} food cost over plan this week`
     : isUnder
     ? `${headlineSign}${headlineAmt} food cost under plan — strong week`
@@ -167,7 +169,7 @@ ${topActions.length > 0 ? `
       <td width="25%" style="padding:0 6px;vertical-align:top">
         <div style="background:#f8fbfa;border:1px solid ${isOver ? "#dc2626" : "#dfe7e4"};border-radius:8px;padding:14px 14px 12px;text-align:left">
           <p style="margin:0;font-size:10px;color:#7a8d87;text-transform:uppercase;letter-spacing:1.5px;font-weight:600">${isOver ? "Margin Leak" : "Efficiency"}</p>
-          <p style="margin:6px 0 0;font-size:22px;font-weight:700;color:${varianceColor};letter-spacing:-0.5px">${formatAud(metrics.varianceAud)}</p>
+          <p style="margin:6px 0 0;font-size:22px;font-weight:700;color:${varianceColor};letter-spacing:-0.5px">${formatAud(metrics.varianceAud ?? 0)}</p>
           <p style="margin:3px 0 0;font-size:11px;color:#9aada8">${varianceLabel}</p>
         </div>
       </td>

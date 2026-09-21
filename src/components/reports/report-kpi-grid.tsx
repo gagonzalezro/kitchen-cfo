@@ -34,7 +34,8 @@ type Props = {
   >;
 };
 
-function formatRoundedAud(value: number) {
+function formatRoundedAud(value: number | null | undefined) {
+  if (value == null || Number.isNaN(value)) return "n/a";
   return new Intl.NumberFormat("en-AU", {
     style: "currency",
     currency: "AUD",
@@ -180,14 +181,19 @@ export function ReportKpiGrid({ metrics }: Props) {
   const recoverableMarginAud = metrics.recoverableMarginAud ?? metrics.potentialSavingsAud;
 
   const marginLeakLabel = isOver ? "Margin leak" : "Execution efficiency";
-  const marginLeakValue = isOver
-    ? formatRoundedAud(metrics.varianceAud)
-    : formatRoundedAud(Math.abs(metrics.varianceAud));
-  const marginLeakDescription = isOver
-    ? `${formatAud(metrics.varianceAud)} above theoretical cost limit`
-    : isUnder
-      ? `${formatAud(Math.abs(metrics.varianceAud))} under limit this week`
-      : "Operations matched the theoretical plan exactly";
+  const varianceIsNull = metrics.varianceAud == null;
+  const marginLeakValue = varianceIsNull
+    ? "n/a"
+    : isOver
+      ? formatRoundedAud(metrics.varianceAud)
+      : formatRoundedAud(Math.abs(metrics.varianceAud ?? 0));
+  const marginLeakDescription = varianceIsNull
+    ? "Baseline unavailable — theoretical cost could not be calculated this week."
+    : isOver
+      ? `${formatAud(metrics.varianceAud)} above theoretical cost limit`
+      : isUnder
+        ? `${formatAud(metrics.varianceAud != null ? Math.abs(metrics.varianceAud) : null)} under limit this week`
+        : "Operations matched the theoretical plan exactly";
   const marginLeakBadge = isOver
     ? "Needs action"
     : isUnder

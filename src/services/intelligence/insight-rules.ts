@@ -192,10 +192,10 @@ function evaluateBranchVarianceRule(
   hqData: HqOverviewResult,
 ): InsightRuleMatch[] {
   return hqData.locations
-    .filter((row) => row.varianceAud >= threshold)
+    .filter((row) => (row.varianceAud ?? 0) >= threshold)
     .map((row) => ({
       label: row.name,
-      value: row.varianceAud,
+      value: row.varianceAud ?? 0,
       detail: row.latestWeekStart ? `Latest week ${row.latestWeekStart}` : "No recent report",
     }));
 }

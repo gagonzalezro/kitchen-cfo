@@ -105,10 +105,10 @@ describe("calculateWeeklyMetrics — degraded mode (0% recipe coverage)", () => 
     expect(result.foodCostTheoreticalPct).toBe(0);
   });
 
-  it("sets varianceAud/Pct to 0 (no theoretical baseline = no variance)", () => {
+  it("sets varianceAud/Pct to null (no theoretical baseline = no variance)", () => {
     const result = calculateWeeklyMetrics(DEGRADED_INPUT);
-    expect(result.varianceAud).toBe(0);
-    expect(result.variancePct).toBe(0);
+    expect(result.varianceAud).toBeNull();
+    expect(result.variancePct).toBeNull();
     expect(result.varianceDirection).toBe("ON_TARGET");
   });
 
@@ -119,18 +119,18 @@ describe("calculateWeeklyMetrics — degraded mode (0% recipe coverage)", () => 
     expect(result.foodCostRealPct).toBeCloseTo(14, 0); // 2380/17000 * 100 ≈ 14%
   });
 
-  it("returns empty topMarginDrops, wasteFlags, and wins", () => {
+  it("returns empty topMarginDrops, purchaseExcessFlags, and wins", () => {
     const result = calculateWeeklyMetrics(DEGRADED_INPUT);
     expect(result.topMarginDrops).toHaveLength(0);
-    expect(result.wasteFlags).toHaveLength(0);
+    expect(result.purchaseExcessFlags).toHaveLength(0);
     expect(result.wins).toHaveLength(0);
   });
 
-  it("zeroes out waste metrics", () => {
+  it("zeroes out purchase excess metrics", () => {
     const result = calculateWeeklyMetrics(DEGRADED_INPUT);
-    expect(result.totalWaste_kg).toBe(0);
-    expect(result.totalWastePct).toBe(0);
-    expect(result.totalWasteAud).toBe(0);
+    expect(result.totalPurchaseExcess_kg).toBeNull(); // No theoretical baseline → excess unknown
+    expect(result.totalPurchaseExcessPct).toBeNull();
+    expect(result.totalPurchaseExcessAud).toBeNull();
   });
 
   it("generates generic suggestedChefActions ranked by spend (never recipe-based)", () => {
@@ -186,6 +186,6 @@ describe("calculateWeeklyMetrics — normal path unchanged (no regression)", () 
     expect(result.varianceDirection).toBe("OVER");
     // With 100% recipe coverage, 7 sales days, 1/1 ingredients: DCI should be HIGH
     expect(result.topMarginDrops.length).toBeGreaterThan(0);
-    expect(result.wasteFlags.length).toBeGreaterThan(0);
+    expect(result.purchaseExcessFlags.length).toBeGreaterThan(0);
   });
 });

@@ -79,7 +79,7 @@ ${isOver || isUnder ? `
 <tr><td style="padding:16px 32px 0">
   <div style="padding:12px 16px;border-radius:8px;border:1px solid ${isOver ? "#fca5a5" : "#86efac"};background:${isOver ? "#fff5f5" : "#f0fdf4"}">
     <p style="margin:0;font-size:13px;font-weight:600;color:${isOver ? "#991b1b" : "#14713a"}">
-      ${isOver ? `Cost running ${formatAud(metrics.varianceAud)} above theoretical this week` : `Cost running ${formatAud(Math.abs(metrics.varianceAud))} under theoretical — strong week`}
+      ${isOver ? `Cost running ${formatAud(metrics.varianceAud ?? 0)} above theoretical this week` : `Cost running ${formatAud(Math.abs(metrics.varianceAud ?? 0))} under theoretical — strong week`}
     </p>
   </div>
 </td></tr>` : ""}

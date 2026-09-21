@@ -10,8 +10,10 @@ export type IngredientSignalKind =
   | "price_variance"
   | "purchase_anomaly"
   | "usage_drift"
-  | "waste"
-  | "prep_loss";
+  | "purchase_excess"
+  | "prep_loss"
+  /** @deprecated legacy snapshots used "waste" for purchase excess */
+  | "waste";
 
 export type TrendDirection = "improving" | "stable" | "worsening";
 
@@ -126,7 +128,7 @@ export interface HqLocationRow {
   dataConfidence: string | null;
   salesTotal: number;
   foodCostRealPct: number | null;
-  varianceAud: number;
+  varianceAud: number | null;
   potentialSavingsAud: number;
   dciScore: number | null;
 }

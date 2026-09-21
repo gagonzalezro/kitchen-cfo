@@ -31,7 +31,7 @@ describe("report artifacts", () => {
       artifacts.ownerEvidence.some((item) => item.label === "Food cost gap"),
     ).toBe(true);
     expect(
-      artifacts.chefEvidence.some((item) => item.label === "Waste exposure"),
+      artifacts.chefEvidence.some((item) => item.label === "Purchase-excess exposure"),
     ).toBe(true);
   });
 

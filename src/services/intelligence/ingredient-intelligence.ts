@@ -45,7 +45,7 @@ function dominantSignal(row: {
     { kind: "price_variance", value: row.totalPriceAud },
     { kind: "purchase_anomaly", value: row.totalPurchaseAud },
     { kind: "usage_drift", value: row.totalUsageAud },
-    { kind: "waste", value: row.totalWasteAud },
+    { kind: "purchase_excess", value: row.totalWasteAud },
     { kind: "prep_loss", value: row.totalPrepLossAud },
   ];
 
@@ -179,6 +179,7 @@ export async function getIngredientIntelligence(
           row.usageWeekSet.add(event.weekStart);
           point.usageAud += leakageAud;
           break;
+        case "purchase_excess":
         case "waste":
           row.totalWasteAud += leakageAud;
           row.wasteWeekSet.add(event.weekStart);

@@ -5,10 +5,11 @@ import type {
   PrepLossSignal,
   PriceVarianceDetail,
   PurchaseAnomaly,
+  PurchaseExcessAlert,
   UsageVarianceDetail,
-  WasteAlert,
   WeeklyMetricsJSON,
 } from "@/domain/types";
+import { getPurchaseExcessFlags, getTotalPurchaseExcessAud } from "@/domain/finance/financial-semantics";
 import { formatAud, formatPct } from "@/lib/format";
 
 export interface ReportEvidenceItem {
@@ -46,7 +47,7 @@ type EvidenceMaps = {
   usageVarianceById: Map<string, UsageVarianceDetail>;
   purchaseAnomalyById: Map<string, PurchaseAnomaly>;
   prepLossById: Map<string, PrepLossSignal>;
-  wasteById: Map<string, WasteAlert>;
+  wasteById: Map<string, PurchaseExcessAlert>;
 };
 
 const MAX_ACTIONS = 5;
@@ -70,7 +71,7 @@ function buildEvidenceMaps(metrics: WeeklyMetricsJSON): EvidenceMaps {
       metrics.prepLossSignals.map((item) => [item.ingredientId, item]),
     ),
     wasteById: new Map(
-      metrics.wasteFlags.map((item) => [item.ingredientId, item]),
+      getPurchaseExcessFlags(metrics).map((item) => [item.ingredientId, item]),
     ),
   };
 }
@@ -187,9 +188,9 @@ function buildIngredientEvidence(
 
   if (waste) {
     pushEvidence(evidence, {
-      label: "Waste signal",
-      value: `${waste.differenceKg.toFixed(1)} kg gap · ${formatAud(waste.estimatedWasteAud)}`,
-      metricKey: "wasteFlags",
+      label: "Purchase excess signal",
+      value: `${waste.differenceKg.toFixed(1)} base-unit gap · ${formatAud(waste.estimatedExcessAud)} (not confirmed waste)`,
+      metricKey: "purchaseExcessFlags",
       ingredientId,
       ingredientName: waste.ingredientName,
     });
@@ -487,12 +488,17 @@ export function buildReportEvidenceBlocks(
       metricKey: "recipeCoveragePct",
     },
     {
-      label: "Waste exposure",
+      label: "Purchase-excess exposure",
       value:
         metrics.dciPurchaseCoverage < 70
-          ? "Purchase coverage too low to trust waste"
-          : `${formatAud(metrics.totalWasteAud)} · ${metrics.totalWaste_kg.toFixed(1)} kg`,
-      metricKey: "totalWasteAud",
+          ? "Purchase coverage too low to trust variance"
+          : (() => {
+              const aud = getTotalPurchaseExcessAud(metrics);
+              const kg = metrics.totalPurchaseExcess_kg;
+              if (aud == null) return "Baseline unavailable — no excess total";
+              return `${formatAud(aud)}${kg != null ? ` · ${kg.toFixed(1)} kg (mass only)` : ""}`;
+            })(),
+      metricKey: "totalPurchaseExcessAud",
     },
   ];
 

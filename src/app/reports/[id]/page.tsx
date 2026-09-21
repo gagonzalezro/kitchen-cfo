@@ -349,7 +349,7 @@ export default async function ReportDetailPage({ params }: PageProps) {
                 {metrics.varianceBreakdown ? (
                   <VarianceBreakdownPanel
                     breakdown={metrics.varianceBreakdown}
-                    totalVarianceAud={metrics.varianceAud}
+                    totalVarianceAud={metrics.varianceAud ?? 0}
                   />
                 ) : null}
                 <PriceVariancePanel items={metrics.priceVarianceDetails ?? []} />

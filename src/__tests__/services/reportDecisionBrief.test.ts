@@ -16,7 +16,7 @@ function buildMetrics(overrides: Partial<WeeklyMetricsJSON>): WeeklyMetricsJSON 
     recipeDriftFlags: [],
     varianceBreakdown: null,
     prepLossSignals: [],
-    wasteFlags: [],
+    purchaseExcessFlags: [],
     topMarginDrops: [],
     dciReasons: ["Coverage is partial"],
     recoverableMarginAud: 120,

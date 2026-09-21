@@ -2,6 +2,7 @@ import { AlertTriangle, CheckCircle2, Sprout, TrendingUp } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { formatAud, formatKg, formatPct } from "@/lib/format";
 import type { WeeklyMetricsJSON } from "@/domain/types";
+import { getPurchaseExcessFlags } from "@/domain/finance/financial-semantics";
 import { RULES } from "@/domain/config/rules";
 import { clampPercent } from "./utils";
 import { ReportPanel } from "./report-panel";
@@ -11,7 +12,7 @@ type Props = {
   metrics: Pick<
     WeeklyMetricsJSON,
     | "topMarginDrops"
-    | "wasteFlags"
+    | "purchaseExcessFlags"
     | "wins"
     | "suggestedChefActions"
     | "dciReasons"
@@ -36,7 +37,7 @@ export function ReportInsightLists({ metrics }: Props) {
   );
   const topMarginDrop = realMarginDrops[0];
   const hasUnfilteredDrops = metrics.topMarginDrops.length > 0 && !topMarginDrop;
-  const primaryWaste = metrics.wasteFlags[0];
+  const primaryWaste = getPurchaseExcessFlags(metrics)[0];
   const wins = metrics.wins.slice(0, 3);
 
   // Positive selection: only keep actions about ingredients with real recipe data
@@ -161,7 +162,7 @@ export function ReportInsightLists({ metrics }: Props) {
                       {primaryWaste.ingredientName}
                     </p>
                     <p className="mt-1 text-sm font-medium text-(--tone-warning-foreground)">
-                      {formatAud(primaryWaste.estimatedWasteAud)} estimated loss
+                      {formatAud(primaryWaste.estimatedExcessAud)} estimated loss
                     </p>
                     <p className="text-sm leading-6 text-muted-foreground">
                       {formatKg(primaryWaste.differenceKg)} above recipe
@@ -172,7 +173,7 @@ export function ReportInsightLists({ metrics }: Props) {
                     variant="outline"
                     className="rounded-full border-(--tone-warning-border) bg-(--tone-warning-bg)/35 px-2.5 py-1 text-[0.68rem] text-(--tone-warning-foreground)"
                   >
-                    {formatPct(primaryWaste.wastePct)}
+                    {formatPct(primaryWaste.excessPct)}
                   </Badge>
                 </div>
 
@@ -181,7 +182,7 @@ export function ReportInsightLists({ metrics }: Props) {
                     <div
                       className="profit-bar-fill"
                       style={{
-                        width: `${clampPercent(primaryWaste.wastePct)}%`,
+                        width: `${clampPercent(primaryWaste.excessPct)}%`,
                       }}
                     />
                   </div>

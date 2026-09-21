@@ -51,7 +51,7 @@ const METRICS = {
       varianceAud: 60,
     },
   ],
-  wasteFlags: [],
+  purchaseExcessFlags: [],
   topMarginDrops: [],
   weekEnd: "2026-09-13",
 } as unknown as Parameters<typeof ensureChefActionsForReport>[0]["metrics"];

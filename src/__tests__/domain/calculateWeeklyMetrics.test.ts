@@ -95,7 +95,8 @@ describe("calculateWeeklyMetrics — food cost math", () => {
     expect(result.potentialSavingsAud).toBeLessThan(200); // sanity bound
     // Verify varianceBreakdown is populated
     expect(result.varianceBreakdown).not.toBeNull();
-    expect(result.varianceBreakdown!.priceVarianceAud + result.varianceBreakdown!.usageVarianceAud + result.varianceBreakdown!.unexplainedAud).toBeCloseTo(result.varianceAud, 1);
+    // varianceAud is number|null per v2.1 contract (null when baseline unavailable); ?? 0 is safe here (baseline present).
+    expect(result.varianceBreakdown!.priceVarianceAud + result.varianceBreakdown!.usageVarianceAud + result.varianceBreakdown!.unexplainedAud).toBeCloseTo(result.varianceAud ?? 0, 1);
   });
 
   it("output includes required contract fields", () => {
@@ -252,7 +253,7 @@ describe("calculateWeeklyMetrics — guardrails", () => {
     const result = calculateWeeklyMetrics(input);
     expect(result.dci).toBe("LOW");
     expect(result.dciScore).toBeLessThanOrEqual(40);
-    expect(result.varianceAud).toBe(0);
+    expect(result.varianceAud).toBeNull(); // No theoretical baseline → variance unknown
     expect(result.topMarginDrops).toHaveLength(0);
     expect(result.dciReasons[0]).toContain("degraded mode");
   });

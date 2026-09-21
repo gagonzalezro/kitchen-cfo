@@ -3,10 +3,11 @@ import type {
   PrepLossSignal,
   PriceVarianceDetail,
   PurchaseAnomaly,
+  PurchaseExcessAlert,
   UsageVarianceDetail,
-  WasteAlert,
   WeeklyMetricsJSON,
 } from "@/domain/types";
+import { getPurchaseExcessFlags } from "@/domain/finance/financial-semantics";
 import type {
   ActionMemorySnapshot,
   IngredientSignalKind,
@@ -84,15 +85,15 @@ function pushUsageDriftEvents(
 function pushWasteEvents(
   metrics: WeeklyMetricsJSON,
   target: NormalizedIngredientEvent[],
-  items: WasteAlert[],
+  items: PurchaseExcessAlert[],
 ) {
   for (const item of items) {
     target.push({
       ingredientId: item.ingredientId,
       ingredientName: item.ingredientName,
-      kind: "waste",
+      kind: "purchase_excess",
       weekStart: metrics.weekStart,
-      impactAud: roundCurrency(item.estimatedWasteAud),
+      impactAud: roundCurrency(item.estimatedExcessAud),
       restaurantId: metrics.restaurantId,
       restaurantName: metrics.restaurant,
     });
@@ -125,7 +126,7 @@ export function extractIngredientEvents(
   pushPriceVarianceEvents(metrics, events, metrics.priceVarianceDetails ?? []);
   pushPurchaseAnomalyEvents(metrics, events, metrics.purchaseAnomalies ?? []);
   pushUsageDriftEvents(metrics, events, metrics.usageVarianceDetails ?? []);
-  pushWasteEvents(metrics, events, metrics.wasteFlags ?? []);
+  pushWasteEvents(metrics, events, getPurchaseExcessFlags(metrics));
   pushPrepLossEvents(metrics, events, metrics.prepLossSignals ?? []);
 
   return events;

@@ -52,10 +52,10 @@ export interface WhatIfMetricDelta {
   foodCostRealPct: number;
   foodCostTheoreticalAud: number;
   foodCostTheoreticalPct: number;
-  varianceAud: number;
-  variancePct: number;
+  varianceAud: number | null;
+  variancePct: number | null;
   recoverableMarginAud: number;
-  totalWasteAud: number;
+  totalPurchaseExcessAud: number | null;
 }
 
 export interface WhatIfActionSummary {

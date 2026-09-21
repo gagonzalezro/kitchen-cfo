@@ -173,17 +173,20 @@ export function deriveInsights(
   }
 
   // ── 6. Positive trends / efficiency wins ──────────────────────────────
+  // varianceAud is null when theoretical baseline is unavailable — no win signal then.
+  const varianceAudOrNull = metrics.varianceAud;
   if (
     metrics.varianceDirection === "UNDER" &&
-    Math.abs(metrics.varianceAud) > 20
+    varianceAudOrNull != null &&
+    Math.abs(varianceAudOrNull) > 20
   ) {
     insights.push({
       type: "efficiency_win",
       severity: "informational",
-      headline: `Actual food cost ${aud(Math.abs(metrics.varianceAud))} below theoretical`,
+      headline: `Actual food cost ${aud(Math.abs(varianceAudOrNull))} below theoretical`,
       explanation: `Real FC% ${pct(metrics.foodCostRealPct)} came in under the theoretical ${pct(metrics.foodCostTheoreticalPct)} — the kitchen is running tighter than the recipe model predicts.`,
       actionable: "Maintain current efficiency. Consider whether recipes need recalibration to reflect actual usage.",
-      impactAud: Math.abs(metrics.varianceAud),
+      impactAud: Math.abs(varianceAudOrNull),
     });
   }
 
@@ -431,6 +434,7 @@ export function deriveInsights(
   }
 
   // ── 10. Overall variance summary ──────────────────────────────────────
+  // aud() renders "n/a" when baseline is unavailable — honest by default.
   insights.push({
     type: "variance_summary",
     severity: "informational",
@@ -440,7 +444,7 @@ export function deriveInsights(
       (metrics.recoverableMarginAud ?? metrics.potentialSavingsAud) > 0
         ? `Executing the top actions could recover up to ${aud(metrics.recoverableMarginAud ?? metrics.potentialSavingsAud)} this week.`
         : "No material savings signal this week.",
-    impactAud: Math.abs(metrics.varianceAud),
+    impactAud: Math.abs(metrics.varianceAud ?? 0),
   });
 
   // ── Sort: critical first, then by impact ──────────────────────────────

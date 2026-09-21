@@ -71,6 +71,8 @@ function buildMetricDelta(
   baseline: WeeklyMetricsJSON,
   projected: WeeklyMetricsJSON,
 ): WhatIfMetricDelta {
+  const baseExcess = baseline.totalPurchaseExcessAud ?? baseline.totalWasteAud ?? null;
+  const projExcess = projected.totalPurchaseExcessAud ?? projected.totalWasteAud ?? null;
   return {
     salesTotal: Number((projected.salesTotal - baseline.salesTotal).toFixed(2)),
     foodCostRealAud: Number((projected.foodCostRealAud - baseline.foodCostRealAud).toFixed(2)),
@@ -81,13 +83,20 @@ function buildMetricDelta(
     foodCostTheoreticalPct: Number(
       (projected.foodCostTheoreticalPct - baseline.foodCostTheoreticalPct).toFixed(2),
     ),
-    varianceAud: Number((projected.varianceAud - baseline.varianceAud).toFixed(2)),
-    variancePct: Number((projected.variancePct - baseline.variancePct).toFixed(2)),
+    varianceAud:
+      projected.varianceAud != null && baseline.varianceAud != null
+        ? Number((projected.varianceAud - baseline.varianceAud).toFixed(2))
+        : null,
+    variancePct:
+      projected.variancePct != null && baseline.variancePct != null
+        ? Number((projected.variancePct - baseline.variancePct).toFixed(2))
+        : null,
     recoverableMarginAud: Number(
       ((projected.recoverableMarginAud ?? projected.potentialSavingsAud) -
         (baseline.recoverableMarginAud ?? baseline.potentialSavingsAud)).toFixed(2),
     ),
-    totalWasteAud: Number((projected.totalWasteAud - baseline.totalWasteAud).toFixed(2)),
+    totalPurchaseExcessAud:
+      projExcess != null && baseExcess != null ? Number((projExcess - baseExcess).toFixed(2)) : null,
   };
 }
 

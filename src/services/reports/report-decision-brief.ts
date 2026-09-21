@@ -5,6 +5,7 @@ import type {
   ReportEvidenceItem,
 } from "@/services/reports/report-artifacts";
 import type { WeeklyMetricsJSON } from "@/domain/types";
+import { getPurchaseExcessFlags } from "@/domain/finance/financial-semantics";
 
 export type DecisionTone = "default" | "warning" | "success" | "danger";
 
@@ -66,7 +67,7 @@ type DriverKind =
   | "order"
   | "compound"
   | "prep"
-  | "waste"
+  | "purchase_excess"
   | "system";
 
 interface DriverGroup {
@@ -133,6 +134,9 @@ function confidenceNote(metrics: WeeklyMetricsJSON) {
 }
 
 function headlineForMetrics(metrics: WeeklyMetricsJSON) {
+  if (metrics.varianceAud == null) {
+    return "Baseline unavailable — no theoretical to compare against";
+  }
   const varianceAbs = formatBriefAud(metrics.varianceAud, true);
 
   if (metrics.varianceDirection === "OVER") {
@@ -157,6 +161,7 @@ function recoveryLineForMetrics(metrics: WeeklyMetricsJSON) {
 
 function buildNumbers(metrics: WeeklyMetricsJSON): DecisionNumber[] {
   const recoverable = metrics.recoverableMarginAud ?? metrics.potentialSavingsAud;
+  const varianceAud = metrics.varianceAud;
   const varianceTone: DecisionTone =
     metrics.varianceDirection === "OVER"
       ? "danger"
@@ -167,13 +172,15 @@ function buildNumbers(metrics: WeeklyMetricsJSON): DecisionNumber[] {
   return [
     {
       label: "Variance",
-      value: formatBriefAud(metrics.varianceAud),
+      value: formatBriefAud(varianceAud ?? 0),
       note:
-        metrics.varianceDirection === "OVER"
-          ? "above plan"
-          : metrics.varianceDirection === "UNDER"
-            ? "below plan"
-            : "on plan",
+        varianceAud == null
+          ? "baseline unavailable"
+          : metrics.varianceDirection === "OVER"
+            ? "above plan"
+            : metrics.varianceDirection === "UNDER"
+              ? "below plan"
+              : "on plan",
       tone: varianceTone,
     },
     {
@@ -299,25 +306,25 @@ function buildDriverGroups(metrics: WeeklyMetricsJSON, insights: Insight[]) {
     });
   }
 
-  for (const waste of metrics.wasteFlags) {
+  for (const waste of getPurchaseExcessFlags(metrics)) {
     addDriverGroup(groups, {
       key: `ingredient:${waste.ingredientId}`,
       ingredientId: waste.ingredientId,
       ingredientName: waste.ingredientName,
-      kind: "waste",
-      impactAud: waste.estimatedWasteAud,
+      kind: "purchase_excess",
+      impactAud: waste.estimatedExcessAud,
     });
   }
 
   if (
     metrics.varianceDirection === "OVER" &&
     !groups.has("system:food-cost") &&
-    metrics.varianceAud > 0
+    (metrics.varianceAud ?? 0) > 0
   ) {
     groups.set("system:food-cost", {
       key: "system:food-cost",
       kinds: new Set(["system"]),
-      impactAud: metrics.varianceAud,
+      impactAud: metrics.varianceAud ?? 0,
     });
   }
 
@@ -351,7 +358,7 @@ function describeDriver(group: DriverGroup): DecisionDriver {
   const hasUsage = group.kinds.has("usage");
   const hasOrder = group.kinds.has("order");
   const hasPrep = group.kinds.has("prep");
-  const hasWaste = group.kinds.has("waste");
+  const hasWaste = group.kinds.has("purchase_excess");
   const hasCompound = group.kinds.has("compound");
 
   if (hasCompound || (hasPrice && hasUsage)) {
@@ -417,8 +424,8 @@ function describeDriver(group: DriverGroup): DecisionDriver {
   if (hasWaste) {
     return {
       id: group.key,
-      title: `${ingredientName}: waste above plan`,
-      detail: "Reduce discard and overproduction.",
+      title: `${ingredientName}: purchases above recipe target`,
+      detail: "Purchases exceeded theoretical — verify stock before calling it waste.",
       impactAud: group.impactAud,
       ingredientId: group.ingredientId,
       ingredientName,

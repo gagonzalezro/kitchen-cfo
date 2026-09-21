@@ -159,11 +159,13 @@ export function generateOwnerNarrative(
     }
   } else {
     const varianceDesc =
-      metrics.varianceDirection === "OVER"
-        ? `${aud(metrics.varianceAud)} above theoretical`
-        : metrics.varianceDirection === "UNDER"
-          ? `${aud(Math.abs(metrics.varianceAud))} below theoretical`
-          : "on theoretical target";
+      metrics.varianceAud == null
+        ? "theoretical baseline unavailable"
+        : metrics.varianceDirection === "OVER"
+          ? `${aud(metrics.varianceAud)} above theoretical`
+          : metrics.varianceDirection === "UNDER"
+            ? `${aud(Math.abs(metrics.varianceAud ?? 0))} below theoretical`
+            : "on theoretical target";
 
     const qualifier = lang.qualifier ? ` (${lang.qualifier})` : "";
     parts.push(
@@ -450,7 +452,9 @@ export function generateChefNarrative(
     );
   } else if (metrics.varianceDirection === "UNDER") {
     parts.push(
-      `This week's focus: maintain current efficiency — food cost is ${aud(Math.abs(metrics.varianceAud))} below theoretical.`
+      metrics.varianceAud == null
+        ? `This week's focus: maintain current efficiency — theoretical baseline unavailable.`
+        : `This week's focus: maintain current efficiency — food cost is ${aud(Math.abs(metrics.varianceAud ?? 0))} below theoretical.`
     );
   } else {
     parts.push(

@@ -20,7 +20,7 @@ import type {
   WeeklyMetricsJSON,
   IngredientMetric,
   MarginDropAlert,
-  WasteAlert,
+  PurchaseExcessAlert,
 } from "@/domain/types";
 import { clampPercent } from "./utils";
 import { ReportPanel } from "./report-panel";
@@ -29,6 +29,7 @@ import { HealthyState } from "./healthy-state";
 type ChefPanelProps = {
   metrics: Pick<
     WeeklyMetricsJSON,
+    | "purchaseExcessFlags"
     | "wasteFlags"
     | "topMarginDrops"
     | "ingredientBreakdown"
@@ -48,7 +49,7 @@ type ChefPanelProps = {
 
 // HealthyState imported from shared component
 
-function WasteFlagRow({ flag }: { flag: WasteAlert }) {
+function WasteFlagRow({ flag }: { flag: PurchaseExcessAlert }) {
   return (
     <div className="rounded-[1.15rem] border border-border/55 bg-background/40 px-4 py-3.5">
       <div className="flex flex-wrap items-start justify-between gap-3">
@@ -58,7 +59,7 @@ function WasteFlagRow({ flag }: { flag: WasteAlert }) {
           </p>
           <p className="mt-1 text-sm leading-6 text-muted-foreground">
             {formatKg(flag.differenceKg)} above recipe and{" "}
-            {formatAud(flag.estimatedWasteAud)} estimated loss.
+            {formatAud(flag.estimatedExcessAud)} estimated loss.
           </p>
         </div>
         <div className="flex shrink-0 flex-col items-end gap-2">
@@ -66,12 +67,12 @@ function WasteFlagRow({ flag }: { flag: WasteAlert }) {
             variant="outline"
             className="rounded-full border-(--tone-warning-border) bg-(--tone-warning-bg)/35 px-2.5 py-1 text-[0.68rem] text-(--tone-warning-foreground)"
           >
-            {formatPct(flag.wastePct)}
+            {formatPct(flag.excessPct)}
           </Badge>
           <div className="w-24 profit-bar">
             <div
               className="profit-bar-fill"
-              style={{ width: `${clampPercent(flag.wastePct)}%` }}
+              style={{ width: `${clampPercent(flag.excessPct)}%` }}
             />
           </div>
         </div>
@@ -234,8 +235,8 @@ function ConsumptionRow({
 }
 
 export function ChefPanel({ metrics, narrativeChef }: ChefPanelProps) {
-  const sortedWasteFlags = [...metrics.wasteFlags].sort(
-    (a, b) => b.estimatedWasteAud - a.estimatedWasteAud,
+  const sortedWasteFlags = [...(metrics.purchaseExcessFlags ?? [])].sort(
+    (a, b) => b.estimatedExcessAud - a.estimatedExcessAud,
   );
   const sortedMarginDrops = [...metrics.topMarginDrops].sort(
     (a, b) => b.weeklyImpactAud - a.weeklyImpactAud,

@@ -1,7 +1,12 @@
 // src/domain/finance/computeRecoverableMargin.ts
-// Kitchen CFO AI-v2 — Recoverable Margin Calculation
+// Kitchen CFO AI-v2 — Recoverable Margin Calculation (methodology v2.1-purchase-variance)
 // Pure deterministic. No I/O. No LLM.
-// Recovery rates: Price 80%, Usage 70%, Unexplained 30%
+// Recovery rates: Price 80%, Usage 70%, Unexplained 30%.
+// These rates are ESTIMATION ASSUMPTIONS, not recovered cash. Unexplained
+// variance may contain: stock moves, measurement errors, recipe gaps — it is
+// NOT confirmed waste. price/usage/unexplained are mutually exclusive parts
+// of the same variance; purchaseExcess is an alternative lens on the same
+// amount and must never be summed on top (no double count).
 
 import { Decimal } from "decimal.js";
 import { RULES } from "@/domain/config/rules";
@@ -18,6 +23,7 @@ export interface RecoverableMarginResult {
   recoverableFromUsageAud: number;        // usage variance × 70%
   recoverableFromUnexplainedAud: number;  // unexplained × 30%
   totalRecoverableAud: number;            // sum of above
+  methodologyVersion: "v2.1-purchase-variance";
   recoverableBreakdown: Array<{
     source: "price" | "usage" | "unexplained";
     amountAud: number;
@@ -71,6 +77,7 @@ export function computeRecoverableMargin(
       .toDecimalPlaces(2)
       .toNumber(),
     totalRecoverableAud: total.toDecimalPlaces(2).toNumber(),
+    methodologyVersion: "v2.1-purchase-variance",
     recoverableBreakdown: [
       {
         source: "price" as const,

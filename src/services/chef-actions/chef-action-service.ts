@@ -108,8 +108,8 @@ export async function ensureChefActionsForReport(params: {
   reportId: string;
   metrics: Pick<
     WeeklyMetricsJSON,
-    "suggestedChefActions" | "ingredientBreakdown" | "wasteFlags" | "topMarginDrops" | "weekEnd"
-  >;
+    "suggestedChefActions" | "ingredientBreakdown" | "purchaseExcessFlags" | "topMarginDrops" | "weekEnd"
+  > & { wasteFlags?: import("@/domain/types").WasteAlert[] };
 }): Promise<{ created: number; total: number }> {
   const { restaurantId, reportId, metrics } = params;
   const built: BuiltChefAction[] = buildChefActions(metrics);
