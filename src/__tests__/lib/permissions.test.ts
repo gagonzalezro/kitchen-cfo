@@ -107,6 +107,11 @@ describe("hasPermission", () => {
     it("can write recipes", () => {
       expect(hasPermission(role, "recipes:write")).toBe(true);
     });
+
+    it("can read and write bookings", () => {
+      expect(hasPermission(role, "bookings:read")).toBe(true);
+      expect(hasPermission(role, "bookings:write")).toBe(true);
+    });
   });
 
   // ── Edge cases ─────────────────────────────────────────────────

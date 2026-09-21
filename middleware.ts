@@ -19,6 +19,7 @@ const PUBLIC_API_PREFIXES = [
   "/api/auth", // Neon Auth handshake
   "/api/cron", // validates its own CRON_SECRET bearer token
   "/api/onboarding/preview", // pre-signup, rate-limited in the handler
+  "/api/bookings/public", // public booking link, rate-limited in the handler
 ];
 
 function isPublicApi(pathname: string): boolean {

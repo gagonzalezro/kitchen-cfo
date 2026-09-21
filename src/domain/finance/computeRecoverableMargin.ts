@@ -1,25 +1,25 @@
 // src/domain/finance/computeRecoverableMargin.ts
 // Kitchen CFO AI-v2 — Recoverable Margin Calculation
 // Pure deterministic. No I/O. No LLM.
-// Recovery rates: Price 80%, Usage 70%, Waste 50%
+// Recovery rates: Price 80%, Usage 70%, Unexplained 30%
 
 import { Decimal } from "decimal.js";
 import { RULES } from "@/domain/config/rules";
 
 export interface RecoverableMarginInput {
-  totalPriceVarianceAud: number; // from variance decomposition
-  totalUsageVarianceAud: number; // from variance decomposition
-  totalWasteAud: number;         // from waste flags
-  purchaseCoverageIsLow: boolean; // suppress if DCI purchase coverage LOW
+  totalPriceVarianceAud: number;    // from variance decomposition
+  totalUsageVarianceAud: number;    // from variance decomposition
+  totalUnexplainedVarianceAud: number; // from variance decomposition (unexplained)
+  purchaseCoverageIsLow: boolean;   // suppress if DCI purchase coverage LOW
 }
 
 export interface RecoverableMarginResult {
-  recoverableFromPriceAud: number;  // price variance × 80%
-  recoverableFromUsageAud: number;  // usage variance × 70%
-  recoverableFromWasteAud: number;  // waste × 50%
-  totalRecoverableAud: number;      // sum of above
+  recoverableFromPriceAud: number;        // price variance × 80%
+  recoverableFromUsageAud: number;        // usage variance × 70%
+  recoverableFromUnexplainedAud: number;  // unexplained × 30%
+  totalRecoverableAud: number;            // sum of above
   recoverableBreakdown: Array<{
-    source: "price" | "usage" | "waste";
+    source: "price" | "usage" | "unexplained";
     amountAud: number;
     recoveryRate: number;
     recoverableAud: number;
@@ -29,7 +29,9 @@ export interface RecoverableMarginResult {
 /**
  * Computes the recoverable margin from the three variance sources.
  * Only counts positive variances (losses, not gains).
- * If purchase coverage is LOW, suppress waste claims (unreliable data).
+ * If purchase coverage is LOW, suppress unexplained claims (unreliable data).
+ * Unexplained variance may contain: waste, stock changes, measurement errors, recipe gaps.
+ * Recovery rate for unexplained is deliberately lower (30%) with explicit caveat.
  */
 export function computeRecoverableMargin(
   input: RecoverableMarginInput
@@ -41,7 +43,7 @@ export function computeRecoverableMargin(
   const usageVarPositive = new Decimal(
     Math.max(0, input.totalUsageVarianceAud)
   );
-  const wastePositive = new Decimal(Math.max(0, input.totalWasteAud));
+  const unexplainedPositive = new Decimal(Math.max(0, input.totalUnexplainedVarianceAud));
 
   const recoverableFromPrice = priceVarPositive.mul(
     RULES.RECOVERY_RATE_PRICE
@@ -49,14 +51,14 @@ export function computeRecoverableMargin(
   const recoverableFromUsage = usageVarPositive.mul(
     RULES.RECOVERY_RATE_USAGE
   );
-  // Suppress waste claims if purchase coverage is too low to be reliable
-  const recoverableFromWaste = input.purchaseCoverageIsLow
+  // Suppress unexplained claims if purchase coverage is too low to be reliable
+  const recoverableFromUnexplained = input.purchaseCoverageIsLow
     ? new Decimal(0)
-    : wastePositive.mul(RULES.RECOVERY_RATE_WASTE);
+    : unexplainedPositive.mul(RULES.RECOVERY_RATE_UNEXPLAINED);
 
   const total = recoverableFromPrice
     .plus(recoverableFromUsage)
-    .plus(recoverableFromWaste);
+    .plus(recoverableFromUnexplained);
 
   return {
     recoverableFromPriceAud: recoverableFromPrice
@@ -65,7 +67,7 @@ export function computeRecoverableMargin(
     recoverableFromUsageAud: recoverableFromUsage
       .toDecimalPlaces(2)
       .toNumber(),
-      recoverableFromWasteAud: recoverableFromWaste
+    recoverableFromUnexplainedAud: recoverableFromUnexplained
       .toDecimalPlaces(2)
       .toNumber(),
     totalRecoverableAud: total.toDecimalPlaces(2).toNumber(),
@@ -83,10 +85,10 @@ export function computeRecoverableMargin(
         recoverableAud: recoverableFromUsage.toDecimalPlaces(2).toNumber(),
       },
       {
-        source: "waste" as const,
-        amountAud: wastePositive.toDecimalPlaces(2).toNumber(),
-        recoveryRate: RULES.RECOVERY_RATE_WASTE,
-        recoverableAud: recoverableFromWaste.toDecimalPlaces(2).toNumber(),
+        source: "unexplained" as const,
+        amountAud: unexplainedPositive.toDecimalPlaces(2).toNumber(),
+        recoveryRate: RULES.RECOVERY_RATE_UNEXPLAINED,
+        recoverableAud: recoverableFromUnexplained.toDecimalPlaces(2).toNumber(),
       },
     ].filter((item) => item.amountAud > 0 || item.recoverableAud > 0),
   };

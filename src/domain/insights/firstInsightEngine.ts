@@ -9,6 +9,7 @@
 //   - Never claims waste/theft/portion drift/recipe variance when recipeCoveragePct < 60
 
 import Decimal from "decimal.js";
+import { BOOTSTRAP_MIN_EXCESS_PP } from "@/domain/config/industryBenchmarks";
 
 // ── Types (mirrors contracts/first-insight-engine.contract.ts) ────────────────
 
@@ -27,6 +28,17 @@ export type FirstInsightInput = {
   recipeCoveragePct?: number | null;
   purchaseCoveragePct?: number | null;
   dci?: "HIGH" | "MEDIUM" | "LOW";
+  /**
+   * Bootstrap mode: first report ever, no prior week exists.
+   * Unlocks the benchmark_compare candidate (purchases vs industry
+   * reference) so day-1 venues get INGREDIENT_INTELLIGENCE signal
+   * instead of "insufficient data".
+   */
+  isBootstrap?: boolean;
+  /** Industry starting reference (% of sales). See industryBenchmarks.ts. */
+  foodCostBenchmarkPct?: number | null;
+  /** Human label for the benchmark (e.g. "Mexican casual"). */
+  foodCostBenchmarkLabel?: string | null;
   ingredients: Array<{
     ingredientId: string;
     ingredientName: string;
@@ -44,7 +56,7 @@ export interface FirstInsightDriver {
   ingredientId?: string;
   ingredientName?: string;
   amountAud: number | null;
-  reason: "price" | "usage" | "concentration" | "pressure" | "coverage_gap" | "stable";
+  reason: "price" | "usage" | "concentration" | "pressure" | "coverage_gap" | "stable" | "benchmark";
 }
 
 export interface FirstInsight {
@@ -62,6 +74,7 @@ export interface FirstInsight {
     | "price_shock"
     | "cost_pressure"
     | "ingredient_concentration"
+    | "benchmark_compare"
     | "stable"
     | "insufficient_data";
 }
@@ -603,6 +616,91 @@ function buildRecoverableMargin(
   };
 }
 
+/**
+ * benchmark_compare (bootstrap only): no prior week exists, so compare the
+ * current purchase-to-sales ratio against the industry starting reference.
+ * Fires only in bootstrap mode without prior data and only when the ratio
+ * clears the benchmark by BOOTSTRAP_MIN_EXCESS_PP. Copy is always hedged —
+ * one week cannot confirm a trend — and amounts stay confidence-gated.
+ */
+function buildBenchmarkCompare(
+  input: FirstInsightInput,
+  _mode: Mode,
+  confidence: "HIGH" | "MEDIUM" | "LOW",
+  dciReasons: string[],
+): Candidate | null {
+  if (!input.isBootstrap) return null;
+  if (input.previousPurchasesTotalAud != null && input.previousSalesTotalAud != null) return null;
+
+  const benchmark = input.foodCostBenchmarkPct ?? null;
+  if (benchmark == null || !(benchmark > 0)) return null;
+
+  const sales = d(input.salesTotalAud);
+  const purchases = d(input.purchasesTotalAud);
+  if (sales.isZero() || purchases.isZero()) return null;
+
+  const currentPct = purchases.div(sales).times(100).toNumber();
+  const excessPp = currentPct - benchmark;
+  if (excessPp < BOOTSTRAP_MIN_EXCESS_PP) return null;
+
+  const impactAud = new Decimal(excessPp).div(100).times(sales).toNumber();
+  const impactScore = Math.min(100, excessPp * 5);
+  // Trust is capped: benchmark-based, no venue history to confirm against.
+  const trustScore = 55;
+  const actionabilityScore = 75;
+  const finalScore = score(impactScore, trustScore, actionabilityScore);
+
+  const label = input.foodCostBenchmarkLabel?.trim() || "independent restaurants";
+  const reasons: string[] = [
+    ...dciReasons,
+    "Day-1 bootstrap — no prior week; compared against industry reference",
+  ];
+
+  const headline =
+    confidence === "HIGH"
+      ? `Food cost at ${currentPct.toFixed(1)}% of sales vs ~${benchmark.toFixed(0)}% ${label} reference`
+      : `Food cost appears above the industry starting reference (about ${currentPct.toFixed(0)}% vs ~${benchmark.toFixed(0)}%)`;
+
+  const summary =
+    confidence === "HIGH"
+      ? `Purchases ran at ${currentPct.toFixed(1)}% of sales against a starting reference of ~${benchmark.toFixed(0)}% for ${label}. Review the largest invoice lines and confirm with next week's data before changing orders.`
+      : `Purchases appear to be running at approximately ${currentPct.toFixed(0)}% of sales, above a starting reference of ~${benchmark.toFixed(0)}% for ${label}. This is directional only — one week of data cannot confirm a trend. Add next week's invoices to confirm.`;
+
+  const sorted = [...input.ingredients].sort(
+    (a, b) => toNum(b.spendAud) - toNum(a.spendAud),
+  );
+  const drivers: FirstInsightDriver[] = sorted.slice(0, 3).map((ing) => ({
+    ingredientId: ing.ingredientId,
+    ingredientName: ing.ingredientName,
+    amountAud: confidence !== "LOW" ? toNum(ing.spendAud) : null,
+    reason: "benchmark" as const,
+  }));
+  if (drivers.length === 0) {
+    drivers.push({ amountAud: gateAmount(impactAud, confidence), reason: "benchmark" });
+  }
+
+  const topName = sorted[0]?.ingredientName;
+  return {
+    type: "benchmark_compare",
+    headline,
+    summary,
+    amountAud: gateAmount(impactAud, confidence),
+    confidence,
+    impactScore,
+    trustScore,
+    actionabilityScore,
+    finalScore,
+    drivers,
+    nextActions: [
+      topName
+        ? `Check recent supplier invoices for ${topName} — your largest purchase line this week`
+        : "Check your largest purchase lines against recent supplier invoices",
+      "Upload next week's invoices to confirm whether this persists before changing orders",
+    ],
+    dciReasons: reasons,
+  };
+}
+
 /** stable: no candidate scored >= threshold */
 function buildStable(
   confidence: "HIGH" | "MEDIUM" | "LOW",
@@ -690,12 +788,14 @@ export function firstInsightEngine(input: FirstInsightInput): FirstInsight {
   const concentration = buildIngredientConcentration(input, mode, baseConf.confidence, baseConf.dciReasons);
   const usageSignal = buildUsageSignal(input, mode, usageConf.confidence, usageConf.dciReasons);
   const recoverableMargin = buildRecoverableMargin(input, mode, priceShock, usageSignal, baseConf.confidence, baseConf.dciReasons);
+  const benchmarkCompare = buildBenchmarkCompare(input, mode, baseConf.confidence, baseConf.dciReasons);
 
   // Collect non-null candidates above minimum threshold
   const candidates: Candidate[] = [
     recoverableMargin,
     priceShock,
     costPressure,
+    benchmarkCompare,
     usageSignal,
     concentration,
   ].filter((c): c is Candidate => c !== null && c.finalScore >= MIN_SCORE);

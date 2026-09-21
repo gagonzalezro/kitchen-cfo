@@ -17,6 +17,12 @@ export interface ReadinessResult {
   purchaseCoverage: number; // 0-100
   recipeCoveragePct: number; // 0-100
   dciEstimate: "HIGH" | "MEDIUM" | "LOW";
+  /**
+   * Bootstrap mode: purchases exist but recipe coverage is below the abort
+   * threshold. The report runs day-1 in INGREDIENT_INTELLIGENCE with DCI LOW
+   * and benchmark comparison instead of being blocked.
+   */
+  isBootstrap: boolean;
 }
 
 export async function validateReportReadiness(
@@ -82,6 +88,7 @@ export async function validateReportReadiness(
   const errors: string[] = [];
   const warnings: string[] = [];
   const salesDaysCount = salesDates.length;
+  let isBootstrap = false;
 
   // ── Fatal checks ──────────────────────────────────────────────────────────
   if (salesDaysCount === 0) {
@@ -100,10 +107,21 @@ export async function validateReportReadiness(
     posItemCount > 0 &&
     recipeCoveragePct < RULES.RECIPE_COVERAGE_ABORT_PCT
   ) {
-    errors.push(
-      `Recipe coverage ${recipeCoveragePct}% is below the minimum threshold (${RULES.RECIPE_COVERAGE_ABORT_PCT}%). ` +
-        `Map at least ${RULES.RECIPE_COVERAGE_ABORT_PCT}% of active POS items to recipes.`
-    );
+    if (purchaseCount > 0) {
+      // Bootstrap: invoices + sales exist but no recipes yet. Don't block —
+      // run day-1 in INGREDIENT_INTELLIGENCE with DCI LOW + benchmark compare.
+      isBootstrap = true;
+      warnings.push(
+        `Recipe coverage ${recipeCoveragePct}% is below ${RULES.RECIPE_COVERAGE_ABORT_PCT}% — ` +
+          `running in bootstrap mode (INGREDIENT_INTELLIGENCE, DCI LOW). ` +
+          `Cost pressure is compared against the industry reference until recipe history exists.`
+      );
+    } else {
+      errors.push(
+        `Recipe coverage ${recipeCoveragePct}% is below the minimum threshold (${RULES.RECIPE_COVERAGE_ABORT_PCT}%). ` +
+          `Map at least ${RULES.RECIPE_COVERAGE_ABORT_PCT}% of active POS items to recipes.`
+      );
+    }
   } else if (
     posItemCount > 0 &&
     recipeCoveragePct < RULES.RECIPE_COVERAGE_WARNING_PCT
@@ -151,5 +169,6 @@ export async function validateReportReadiness(
     purchaseCoverage,
     recipeCoveragePct,
     dciEstimate,
+    isBootstrap,
   };
 }

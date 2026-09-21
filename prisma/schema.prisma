@@ -109,6 +109,43 @@ enum PrepTaskStatus {
   DONE
 }
 
+enum ChefActionStatus {
+  PENDING
+  DONE
+  VERIFIED
+  SKIPPED
+}
+
+enum ChefActionOwner {
+  KITCHEN
+  OWNER
+  SHARED
+}
+
+// — Modules & Bookings —
+
+enum ModuleId {
+  FINANCIAL_CORE
+  BOOKINGS
+  PREP
+  INTELLIGENCE
+}
+
+enum ReservationStatus {
+  PENDING
+  CONFIRMED
+  CANCELLED
+  NO_SHOW
+  COMPLETED
+}
+
+enum ReservationActor {
+  GUEST
+  STAFF
+  AGENT
+  SYSTEM
+}
+
 // — Core Entities —
 
 model Restaurant {
@@ -120,8 +157,11 @@ model Restaurant {
   concept             String?   // e.g. "Mexican casual", "Italian fine dining"
   ownerEmail          String?   // for Owner Report email delivery
   chefEmail           String?   // for Chef Report email delivery
+  ownerPhone          String?   // E.164 phone for WhatsApp push (e.g. "+61400000000")
+  chefPhone           String?   // E.164 phone for WhatsApp push (e.g. "+61400000000")
   targetCalibratedAt  DateTime? // last calibration of foodCostTargetPct
-  parentId            String?   // null = brand/standalone; set = branch of parent restaurant
+  parentId            String?   // null = brand/standalone; set = branch of parent restaurant (legacy; prefer Chain)
+  chainId             String?   // owner-level grouping; null = not yet backfilled (treat as chain-of-one)
   scanProvider        String?   // "anthropic" | "ollama" | null (auto-detect)
   ollamaVisionModel   String?   // e.g. "llava:latest", "minicpm-v"
   ollamaBaseUrl       String?   // e.g. "http://127.0.0.1:11434" (null = use default)
@@ -131,6 +171,7 @@ model Restaurant {
 
   parent             Restaurant?  @relation("RestaurantBranches", fields: [parentId], references: [id])
   branches           Restaurant[] @relation("RestaurantBranches")
+  chain              Chain?       @relation(fields: [chainId], references: [id])
   users              UserRestaurant[]
   suppliers          Supplier[]
   ingredients        Ingredient[]
@@ -142,11 +183,19 @@ model Restaurant {
   calibrationHistory  CalibrationHistory[]
   reportRuns          ReportRun[]
   featureFlags        RestaurantFeatureFlag[]
+  moduleEntitlements  ModuleEntitlement[]
+  bookingSettings     BookingSettings?
+  guests              Guest[]
+  capacitySlots       CapacitySlot[]
+  reservations        Reservation[]
+  reservationEvents   ReservationEvent[]
   insightRules        InsightRule[]
   actionMemories      ActionMemory[]
   prepItems           PrepItem[]
+  chefActions         ChefAction[]
 
   @@index([parentId])
+  @@index([chainId])
 }
 
 model User {
@@ -429,6 +478,7 @@ model WeeklyReport {
   feedback    ReportFeedback[]
   reportRuns  ReportRun[]
   whatIfScenarios WhatIfScenario[]
+  chefActions ChefAction[]
 
   @@unique([restaurantId, weekStart])
   @@index([restaurantId])
@@ -527,7 +577,7 @@ model FeatureFlag {
   id          String  @id // e.g. "detector.priceVariance"
   description String
   defaultOn   Boolean @default(true)
-  category    String  @default("detector") // "detector" | "narrative" | "engine"
+  category    String  @default("detector") // "module" | "detector" | "narrative" | "engine" | "ai"
 
   overrides RestaurantFeatureFlag[]
 }
@@ -589,6 +639,40 @@ model ActionMemory {
   @@index([restaurantId, status])
 }
 
+// — Chef Control Loop —
+// Actionable checklist per weekly report: owner + due date on creation,
+// completion captured by the chef, outcome auto-verified against week N+1
+// ingredient spend. metricsJson stays the immutable source of truth —
+// ChefAction rows are the mutable control-loop layer on top.
+
+model ChefAction {
+  id              String           @id @default(cuid())
+  restaurantId    String
+  weeklyReportId  String
+  actionKey       String           // stable per report: hash of normalized title (idempotent regen)
+  title           String
+  detail          String?
+  ingredientId    String?
+  ingredientName  String?
+  owner           ChefActionOwner  @default(KITCHEN)
+  dueDate         DateTime?        @db.Date
+  status          ChefActionStatus @default(PENDING)
+  completedAt     DateTime?
+  verifiedOutcome String?          // "improved" | "unchanged" | "worsened"
+  verifiedDeltaAud Decimal?        @db.Decimal(10, 2) // priorSpend - currentSpend (+ = saved)
+  verificationNote String?
+  impactAud       Decimal          @default(0) @db.Decimal(10, 2)
+  createdAt       DateTime         @default(now())
+  updatedAt       DateTime         @updatedAt
+
+  restaurant   Restaurant   @relation(fields: [restaurantId], references: [id])
+  weeklyReport WeeklyReport @relation(fields: [weeklyReportId], references: [id], onDelete: Cascade)
+
+  @@unique([weeklyReportId, actionKey])
+  @@index([restaurantId, status])
+  @@index([weeklyReportId])
+}
+
 // — Prep List —
 
 model PrepItem {
@@ -632,4 +716,137 @@ model PrepTask {
 
   @@unique([prepItemId, date])
   @@index([restaurantId, date])
+}
+
+// — Chains & Module Entitlements —
+// Chain always exists, even for a single restaurant (chain-of-one).
+// New branches reuse chainId and inherit chain defaults; ledgers stay per restaurantId.
+
+model Chain {
+  id        String   @id @default(cuid())
+  name      String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  restaurants Restaurant[]
+}
+
+// Grace semantics (ADR-0003): flag ON = ACTIVE.
+// Flag OFF + graceUntil in future = GRACE (writes allowed + banner).
+// Flag OFF + graceUntil past/null = SUSPENDED (read-only + paywall, no export).
+// Ledger data is never deleted.
+
+model ModuleEntitlement {
+  id           String   @id @default(cuid())
+  restaurantId String
+  moduleId     ModuleId
+  graceUntil   DateTime?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  restaurant Restaurant @relation(fields: [restaurantId], references: [id])
+
+  @@unique([restaurantId, moduleId])
+  @@index([restaurantId])
+}
+
+// — Bookings —
+// Optional restaurant-scoped module. Never touches WeeklyReport.metricsJson.
+// Capacity is slot-based, independent of physical tables (see CONTEXT.md).
+
+model BookingSettings {
+  id                String   @id @default(cuid())
+  restaurantId      String   @unique
+  slotIntervalMin   Int      @default(30)
+  slotCapacity      Int      @default(20)
+  turnTimeMin       Int      @default(90)
+  maxPartySize      Int      @default(8)
+  minPartySize      Int      @default(1)
+  minAdvanceHours   Int      @default(2)
+  maxAdvanceDays    Int      @default(30)
+  cancelCutoffHours Int      @default(4)
+  autoConfirmUpTo   Int      @default(8)
+  publicEnabled     Boolean  @default(false)
+  publicSlug        String?  @unique
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  restaurant Restaurant @relation(fields: [restaurantId], references: [id])
+}
+
+model Guest {
+  id           String   @id @default(cuid())
+  restaurantId String
+  name         String
+  email        String?
+  phone        String?
+  notes        String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  restaurant   Restaurant    @relation(fields: [restaurantId], references: [id])
+  reservations Reservation[]
+
+  @@index([restaurantId])
+  @@index([restaurantId, email])
+  @@index([restaurantId, phone])
+}
+
+model CapacitySlot {
+  id           String   @id @default(cuid())
+  restaurantId String
+  date         DateTime @db.Date
+  startMinutes Int      // minutes since local midnight, e.g. 1140 = 19:00
+  capacity     Int
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  restaurant   Restaurant    @relation(fields: [restaurantId], references: [id])
+  reservations Reservation[]
+
+  @@unique([restaurantId, date, startMinutes])
+  @@index([restaurantId, date])
+}
+
+model Reservation {
+  id           String            @id @default(cuid())
+  restaurantId String
+  guestId      String
+  slotId       String?
+  partySize    Int
+  status       ReservationStatus @default(PENDING)
+  scheduledAt  DateTime
+  createdBy    ReservationActor  @default(STAFF)
+  manageToken  String            @unique @default(cuid()) // guest self-service (cancel link)
+  notes        String?
+  createdAt    DateTime          @default(now())
+  updatedAt    DateTime          @updatedAt
+
+  restaurant Restaurant     @relation(fields: [restaurantId], references: [id])
+  guest      Guest          @relation(fields: [guestId], references: [id])
+  slot       CapacitySlot?  @relation(fields: [slotId], references: [id])
+  events     ReservationEvent[]
+
+  @@index([restaurantId, scheduledAt])
+  @@index([restaurantId, status])
+  @@index([guestId])
+  @@index([slotId])
+}
+
+model ReservationEvent {
+  id            String            @id @default(cuid())
+  restaurantId  String
+  reservationId String
+  fromStatus    ReservationStatus?
+  toStatus      ReservationStatus
+  actor         ReservationActor
+  reason        String?
+  createdAt     DateTime          @default(now())
+
+  restaurant  Restaurant  @relation(fields: [restaurantId], references: [id])
+  reservation Reservation @relation(fields: [reservationId], references: [id], onDelete: Cascade)
+
+  @@index([reservationId])
+  @@index([restaurantId])
 }

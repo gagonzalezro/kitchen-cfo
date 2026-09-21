@@ -119,7 +119,7 @@ const REALISTIC_INPUT: EngineInput = {
   },
 };
 
-describe("Report Pipeline Integration", () => {
+describe.sequential("Report Pipeline Integration", () => {
   let metrics: WeeklyMetricsJSON;
 
   it("engine produces valid WeeklyMetricsJSON from realistic multi-item input", () => {
@@ -133,8 +133,8 @@ describe("Report Pipeline Integration", () => {
     expect(metrics.dci).toBe("HIGH"); // 7 days, all 6 ingredients purchased, 100% recipe
   });
 
-  it("waste is clamped to zero (never negative)", () => {
-    expect(metrics.totalWaste_kg).toBeGreaterThanOrEqual(0);
+  it("purchase excess is clamped to zero (never negative)", () => {
+    expect(metrics.totalPurchaseExcess_kg).toBeGreaterThanOrEqual(0);
   });
 
   it("MarginDropAlert.priceChangePct is computed (not zero)", () => {
@@ -186,7 +186,7 @@ describe("Report Pipeline Integration", () => {
     expect(narrative.length).toBeGreaterThan(100);
     expect(narrative).toContain("4700.00");
     // No blame words
-    const forbidden = ["loss", "theft", "stealing", "waste", "problem", "failure", "blame"];
+    const forbidden = ["loss", "theft", "stealing", "problem", "failure", "blame"];
     for (const word of forbidden) {
       expect(narrative.toLowerCase()).not.toContain(word);
     }

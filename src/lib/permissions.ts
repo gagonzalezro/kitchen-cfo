@@ -17,6 +17,8 @@ export type Permission =
   | "suppliers:write"
   | "pos-items:write"
   | "prep:write"
+  | "bookings:read"
+  | "bookings:write"
   | "settings:write"
   | "admin:all";
 
@@ -37,6 +39,8 @@ const ROLE_PERMISSIONS: Record<Role, Permission[]> = {
     "suppliers:write",
     "pos-items:write",
     "prep:write",
+    "bookings:read",
+    "bookings:write",
     "settings:write",
     "admin:all",
   ],
@@ -53,6 +57,8 @@ const ROLE_PERMISSIONS: Record<Role, Permission[]> = {
     "suppliers:write",
     "pos-items:write",
     "prep:write",
+    "bookings:read",
+    "bookings:write",
     "settings:write",
   ],
   CHEF: [
@@ -61,6 +67,8 @@ const ROLE_PERMISSIONS: Record<Role, Permission[]> = {
     "sales:write",
     "recipes:write",
     "prep:write",
+    "bookings:read",
+    "bookings:write",
   ],
 };
 

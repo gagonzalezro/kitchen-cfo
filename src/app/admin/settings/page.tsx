@@ -53,6 +53,7 @@ type RestaurantData = {
   concept: string | null;
   ownerEmail: string | null;
   chefEmail: string | null;
+  chefPhone: string | null;
   foodCostTargetPct: number;
 };
 
@@ -79,6 +80,7 @@ export default function SettingsPage() {
   const [concept, setConcept] = useState("");
   const [ownerEmail, setOwnerEmail] = useState("");
   const [chefEmail, setChefEmail] = useState("");
+  const [chefPhone, setChefPhone] = useState("");
   const [targetPct, setTargetPct] = useState("");
 
   // AI scan config state
@@ -110,6 +112,7 @@ export default function SettingsPage() {
         setConcept(d.concept ?? "");
         setOwnerEmail(d.ownerEmail ?? "");
         setChefEmail(d.chefEmail ?? "");
+        setChefPhone(d.chefPhone ?? "");
         setTargetPct(String(d.foodCostTargetPct));
         if (Array.isArray(cals)) setCalibrations(cals);
         if (Array.isArray(fl)) setFlags(fl);
@@ -136,6 +139,7 @@ export default function SettingsPage() {
           concept: concept.trim() || null,
           ownerEmail: ownerEmail.trim() || null,
           chefEmail: chefEmail.trim() || null,
+          chefPhone: chefPhone.trim() || null,
           foodCostTargetPct: parseFloat(targetPct) || undefined,
         }),
       });
@@ -337,6 +341,21 @@ export default function SettingsPage() {
                 placeholder="chef@restaurant.com"
               />
             </div>
+          </div>
+
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor="chefPhone">Chef phone (WhatsApp push, E.164)</Label>
+            <Input
+              id="chefPhone"
+              type="tel"
+              value={chefPhone}
+              onChange={(e) => setChefPhone(e.target.value)}
+              placeholder="+61400000000"
+              maxLength={16}
+            />
+            <p className="text-xs text-muted-foreground">
+              Format: +[country][number] — e.g. +61400000000. Used for weekly Chef Control Loop push.
+            </p>
           </div>
 
           <div className="flex justify-end">

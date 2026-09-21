@@ -11,9 +11,19 @@ import {
 
 export type { FirstInsight };
 
+export interface FirstInsightBootstrapOpts {
+  /** True when this is the venue's first report (no prior week). */
+  isBootstrap?: boolean;
+  /** Industry starting reference (% of sales). See industryBenchmarks.ts. */
+  foodCostBenchmarkPct?: number | null;
+  /** Human label for the benchmark (e.g. "Mexican casual"). */
+  foodCostBenchmarkLabel?: string | null;
+}
+
 export function buildFirstInsightFromMetrics(
   metrics: WeeklyMetricsJSON,
   priorMetrics?: WeeklyMetricsJSON | null,
+  bootstrapOpts?: FirstInsightBootstrapOpts,
 ): FirstInsight {
   const priorIngMap = new Map<string, IngredientMetric>();
   if (priorMetrics?.ingredientBreakdown?.length) {
@@ -35,6 +45,9 @@ export function buildFirstInsightFromMetrics(
     recipeCoveragePct: metrics.recipeCoveragePct,
     purchaseCoveragePct: metrics.dciPurchaseCoverage,
     dci: metrics.dci,
+    isBootstrap: bootstrapOpts?.isBootstrap ?? false,
+    foodCostBenchmarkPct: bootstrapOpts?.foodCostBenchmarkPct ?? null,
+    foodCostBenchmarkLabel: bootstrapOpts?.foodCostBenchmarkLabel ?? null,
     ingredients: (metrics.ingredientBreakdown ?? []).map((ing) => {
       const prior = priorIngMap.get(ing.ingredientId);
       const expectedUnitCostAud =

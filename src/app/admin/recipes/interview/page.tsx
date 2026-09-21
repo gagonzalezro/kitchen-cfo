@@ -25,6 +25,14 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
 import { Textarea } from "@/components/ui/textarea";
 
 type IngredientOption = { id: string; name: string; baseUnit: string };
@@ -438,24 +446,24 @@ export default function RecipeInterviewPage() {
             </div>
 
             <div className="overflow-x-auto">
-              <table className="w-full text-sm">
-                <thead>
-                  <tr className="border-b border-border/60 text-left text-xs text-muted-foreground">
-                    <th className="pb-2 pr-4">Ingredient</th>
-                    <th className="pb-2 pr-4 text-right">Qty per serving</th>
-                    <th className="pb-2">Unit</th>
-                  </tr>
-                </thead>
-                <tbody>
+              <Table className="w-full text-sm">
+                <TableHeader>
+                  <TableRow className="border-b border-border/60 text-left text-xs text-muted-foreground">
+                    <TableHead className="pb-2 pr-4">Ingredient</TableHead>
+                    <TableHead className="pb-2 pr-4 text-right">Qty per serving</TableHead>
+                    <TableHead className="pb-2">Unit</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
                   {validLines.map((l, i) => (
-                    <tr key={i} className="border-b border-border/30">
-                      <td className="py-2 pr-4 font-medium">{l.name}</td>
-                      <td className="py-2 pr-4 text-right tabular-nums">{l.quantityEP}</td>
-                      <td className="py-2">{l.unit}</td>
-                    </tr>
+                    <TableRow key={i} className="border-b border-border/30">
+                      <TableCell className="py-2 pr-4 font-medium">{l.name}</TableCell>
+                      <TableCell className="py-2 pr-4 text-right tabular-nums">{l.quantityEP}</TableCell>
+                      <TableCell className="py-2">{l.unit}</TableCell>
+                    </TableRow>
                   ))}
-                </tbody>
-              </table>
+                </TableBody>
+              </Table>
             </div>
           </CardContent>
         </Card>

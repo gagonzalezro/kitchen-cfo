@@ -9,7 +9,7 @@ import type {
   WeeklyMetricsJSON,
   EngineMode,
   MarginDropAlert,
-  WasteAlert,
+  PurchaseExcessAlert,
   WinMetric,
   IngredientMetric,
   ActionFollowUp,
@@ -38,6 +38,9 @@ export interface EngineInput {
     foodCostTargetPct: number;
     ownerEmail?: string | null;
     chefEmail?: string | null;
+    concept?: string | null;
+    chefPhone?: string | null;
+    ownerPhone?: string | null;
   };
   weekStart: string; // YYYY-MM-DD
   weekEnd: string;   // YYYY-MM-DD
@@ -342,17 +345,17 @@ export function calculateWeeklyMetrics(input: EngineInput): WeeklyMetricsJSON {
   // ─── Purchase aggregation per ingredient ───
   const purchaseByIngredient = aggregatePurchases(purchaseLines, ingredientMap);
 
-  // ─── Waste Estimation + Per-Ingredient Breakdown ───
+  // ─── Purchase Excess vs Theoretical + Per-Ingredient Breakdown ───
   let totalPurchasesAP_kg = new Decimal(0);
   let totalTheoreticalAP_kg = new Decimal(0);
-  let totalWasteAud = new Decimal(0);
+  let totalPurchaseExcessAud = new Decimal(0);
 
   const ingredientBreakdown: IngredientMetric[] = [];
-  const wasteFlags: WasteAlert[] = [];
+  const purchaseExcessFlags: PurchaseExcessAlert[] = [];
   const topMarginDrops: MarginDropAlert[] = [];
   const wins: WinMetric[] = [];
 
-  // G7: suppress waste if purchase coverage LOW
+  // G7: suppress purchase excess flags if purchase coverage LOW
   const dciPurchaseCoverage =
     ingredients.length > 0
       ? new Decimal(purchaseByIngredient.size)
@@ -362,7 +365,7 @@ export function calculateWeeklyMetrics(input: EngineInput): WeeklyMetricsJSON {
           .toNumber()
       : 0;
   const purchaseCoverageIsLow =
-    dciPurchaseCoverage < RULES.WASTE_SUPPRESS_PURCHASE_COVERAGE_PCT;
+    dciPurchaseCoverage < RULES.PURCHASE_EXCESS_SUPPRESS_PURCHASE_COVERAGE_PCT;
 
   for (const ing of ingredients) {
     const theoreticalAP =
@@ -392,22 +395,25 @@ export function calculateWeeklyMetrics(input: EngineInput): WeeklyMetricsJSON {
       varianceAud: varianceIngAud.toDecimalPlaces(2).toNumber(),
     });
 
-    // Waste flags (G7: suppress if purchase coverage low; skip in degraded mode)
+    // Purchase excess flags (G7: suppress if purchase coverage low; skip in degraded mode)
+    // This is NOT waste — it's purchases exceeding theoretical consumption.
+    // Real waste requires stock counts: opening + purchases - closing - theoretical.
+    // This flag signals: investigate (portioning, spoilage, stock build, recipe gaps).
     if (!degradedMode && !purchaseCoverageIsLow && purchasedAP.greaterThan(0)) {
-      const wastePct = differenceAP.div(purchasedAP).mul(100);
-      const wasteAud = differenceAP.mul(ing.currentPriceAP);
+      const excessPct = differenceAP.div(purchasedAP).mul(100);
+      const excessAud = differenceAP.mul(ing.currentPriceAP);
 
-      if (wastePct.greaterThan(RULES.WASTE_FLAG_THRESHOLD_PCT)) {
-        wasteFlags.push({
+      if (excessPct.greaterThan(RULES.PURCHASE_EXCESS_FLAG_THRESHOLD_PCT)) {
+        purchaseExcessFlags.push({
           ingredientName: ing.name,
           ingredientId: ing.id,
           purchasedAP_kg: purchasedAP.toDecimalPlaces(2).toNumber(),
           theoreticalAP_kg: theoreticalAP.toDecimalPlaces(2).toNumber(),
           differenceKg: differenceAP.toDecimalPlaces(2).toNumber(),
-          wastePct: wastePct.toDecimalPlaces(2).toNumber(),
-          estimatedWasteAud: wasteAud.toDecimalPlaces(2).toNumber(),
+          excessPct: excessPct.toDecimalPlaces(2).toNumber(),
+          estimatedExcessAud: excessAud.toDecimalPlaces(2).toNumber(),
         });
-        totalWasteAud = totalWasteAud.plus(wasteAud.isPositive() ? wasteAud : new Decimal(0));
+        totalPurchaseExcessAud = totalPurchaseExcessAud.plus(excessAud.isPositive() ? excessAud : new Decimal(0));
       }
     }
 
@@ -446,19 +452,19 @@ export function calculateWeeklyMetrics(input: EngineInput): WeeklyMetricsJSON {
 
   // Sort by impact, limit to top N
   topMarginDrops.sort((a, b) => b.weeklyImpactAud - a.weeklyImpactAud);
-  wasteFlags.sort((a, b) => b.estimatedWasteAud - a.estimatedWasteAud);
+  purchaseExcessFlags.sort((a, b) => b.estimatedExcessAud - a.estimatedExcessAud);
 
   const topDrops = topMarginDrops.slice(0, RULES.TOP_MARGIN_DROPS);
-  const topWaste = wasteFlags.slice(0, RULES.TOP_WASTE_FLAGS);
+  const topPurchaseExcess = purchaseExcessFlags.slice(0, RULES.TOP_PURCHASE_EXCESS_FLAGS);
   // topWins deferred — action follow-up may add more wins below
 
-  // ─── Waste totals ───
-  const totalWaste_kg = degradedMode
+  // ─── Purchase Excess totals (NOT waste — requires stock counts) ───
+  const totalPurchaseExcess_kg = degradedMode
     ? new Decimal(0)
     : Decimal.max(0, totalPurchasesAP_kg.minus(totalTheoreticalAP_kg));
-  const totalWastePct = degradedMode || totalPurchasesAP_kg.isZero()
+  const totalPurchaseExcessPct = degradedMode || totalPurchasesAP_kg.isZero()
     ? new Decimal(0)
-    : totalWaste_kg.div(totalPurchasesAP_kg).mul(100);
+    : totalPurchaseExcess_kg.div(totalPurchasesAP_kg).mul(100);
 
   // ─── DCI ───
   const dciResult = computeDCI({
@@ -650,6 +656,12 @@ export function calculateWeeklyMetrics(input: EngineInput): WeeklyMetricsJSON {
       `${prepLossSignals.length} ingredient(s) with unexplained prep loss`
     );
   }
+  if (purchaseExcessFlags.length > 0) {
+    const topPE = purchaseExcessFlags[0];
+    narrativeNotes.push(
+      `${purchaseExcessFlags.length} ingredient(s) with purchases > theoretical — top: ${topPE.ingredientName} (${topPE.excessPct.toFixed(1)}% excess)`
+    );
+  }
 
   // ─── Estimated Leak (INGREDIENT_INTELLIGENCE mode) ───
   let estimatedLeakAud: number | null = null;
@@ -668,11 +680,14 @@ export function calculateWeeklyMetrics(input: EngineInput): WeeklyMetricsJSON {
   const usageVar = varianceBreakdownResult
     ? Math.max(0, varianceBreakdownResult.usageVarianceAud)
     : varianceAud.isPositive() ? varianceAud.mul(0.4).toNumber() : 0;
+  const unexplainedVar = varianceBreakdownResult
+    ? Math.max(0, varianceBreakdownResult.unexplainedAud)
+    : 0;
 
   const recoverableMargin = computeRecoverableMargin({
     totalPriceVarianceAud: priceVar,
     totalUsageVarianceAud: usageVar,
-    totalWasteAud: degradedMode ? 0 : totalWasteAud.toNumber(),
+    totalUnexplainedVarianceAud: unexplainedVar,
     purchaseCoverageIsLow,
   });
 
@@ -690,10 +705,10 @@ export function calculateWeeklyMetrics(input: EngineInput): WeeklyMetricsJSON {
       recoverableAud: recoverableMargin.recoverableFromUsageAud,
     },
     {
-      source: "waste" as const,
-      amountAud: degradedMode ? 0 : totalWasteAud.toDecimalPlaces(2).toNumber(),
-      recoveryRate: RULES.RECOVERY_RATE_WASTE,
-      recoverableAud: recoverableMargin.recoverableFromWasteAud,
+      source: "unexplained" as const,
+      amountAud: Number(unexplainedVar.toFixed(2)),
+      recoveryRate: RULES.RECOVERY_RATE_UNEXPLAINED,
+      recoverableAud: recoverableMargin.recoverableFromUnexplainedAud,
     },
   ].filter((item) => item.amountAud > 0 || item.recoverableAud > 0);
 
@@ -833,10 +848,10 @@ export function calculateWeeklyMetrics(input: EngineInput): WeeklyMetricsJSON {
 
     const coveredInActions = new Set<string>();
 
-    for (const flag of topWaste.slice(0, 2)) {
+    for (const flag of topPurchaseExcess.slice(0, 2)) {
       if (suggestedChefActions.length >= 3) break;
       suggestedChefActions.push(
-        `Check ${flag.ingredientName} prep quantities — ${flag.wastePct.toFixed(1)}% above recipe target.`
+        `Check ${flag.ingredientName} prep quantities — ${flag.excessPct.toFixed(1)}% above recipe target.`
       );
       coveredInActions.add(flag.ingredientId);
     }
@@ -880,9 +895,9 @@ export function calculateWeeklyMetrics(input: EngineInput): WeeklyMetricsJSON {
 
     totalPurchasesAP_kg: totalPurchasesAP_kg.toDecimalPlaces(2).toNumber(),
     totalTheoreticalAP_kg: totalTheoreticalAP_kg.toDecimalPlaces(2).toNumber(),
-    totalWaste_kg: totalWaste_kg.toDecimalPlaces(2).toNumber(),
-    totalWastePct: totalWastePct.toDecimalPlaces(2).toNumber(),
-    totalWasteAud: degradedMode ? 0 : totalWasteAud.toDecimalPlaces(2).toNumber(),
+    totalPurchaseExcess_kg: totalPurchaseExcess_kg.toDecimalPlaces(2).toNumber(),
+    totalPurchaseExcessPct: totalPurchaseExcessPct.toDecimalPlaces(2).toNumber(),
+    totalPurchaseExcessAud: degradedMode ? 0 : totalPurchaseExcessAud.toDecimalPlaces(2).toNumber(),
 
     weeklyTargetPct: restaurant.foodCostTargetPct,
     recoverableMarginAud: recoverableMarginAud.toDecimalPlaces(2).toNumber(),
@@ -923,7 +938,7 @@ export function calculateWeeklyMetrics(input: EngineInput): WeeklyMetricsJSON {
     whatIfSuggestions,
 
     topMarginDrops: topDrops,
-    wasteFlags: topWaste,
+    purchaseExcessFlags: topPurchaseExcess,
     wins: topWins,
     ingredientBreakdown,
   };

@@ -14,25 +14,47 @@ import {
 
 describe("FLAG_DEFINITIONS", () => {
   it("contains at least 13 flags", () => {
-    expect(FLAG_DEFINITIONS.length).toBeGreaterThanOrEqual(13);
+    expect(FLAG_DEFINITIONS.length).toBeGreaterThanOrEqual(17);
   });
 
   it("every flag has a non-empty id, description, and category", () => {
     for (const f of FLAG_DEFINITIONS) {
       expect(f.id.length).toBeGreaterThan(0);
       expect(f.description.length).toBeGreaterThan(0);
-      expect(["ai", "detector", "narrative", "engine"]).toContain(f.category);
+      expect(["module", "ai", "detector", "narrative", "engine"]).toContain(f.category);
     }
   });
 
   it("exports the expected category order", () => {
-    expect(FLAG_CATEGORY_ORDER).toEqual(["ai", "narrative", "detector", "engine"]);
+    expect(FLAG_CATEGORY_ORDER).toEqual(["module", "ai", "narrative", "detector", "engine"]);
   });
 
   it("all AI surface flags start with 'ai.'", () => {
     const aiFlags = FLAG_DEFINITIONS.filter((f) => f.category === "ai");
     for (const f of aiFlags) {
       expect(f.id.startsWith("ai.")).toBe(true);
+    }
+  });
+
+  it("all module flags start with 'module.'", () => {
+    const moduleFlags = FLAG_DEFINITIONS.filter((f) => f.category === "module");
+    expect(moduleFlags.length).toBeGreaterThanOrEqual(4);
+    for (const f of moduleFlags) {
+      expect(f.id.startsWith("module.")).toBe(true);
+    }
+  });
+
+  it("module.bookings defaults to OFF (opt-in per restaurant)", () => {
+    const bookingsFlag = FLAG_DEFINITIONS.find((f) => f.id === "module.bookings");
+    expect(bookingsFlag).toBeDefined();
+    expect(bookingsFlag!.defaultOn).toBe(false);
+  });
+
+  it("existing modules default to ON to preserve behavior", () => {
+    for (const id of ["module.financialCore", "module.prep", "module.intelligence"]) {
+      const flag = FLAG_DEFINITIONS.find((f) => f.id === id);
+      expect(flag).toBeDefined();
+      expect(flag!.defaultOn).toBe(true);
     }
   });
 

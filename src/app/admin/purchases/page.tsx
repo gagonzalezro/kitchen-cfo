@@ -12,7 +12,6 @@ import { useRouter, useSearchParams } from "next/navigation";
 import {
   ArrowUpRight,
   AlertCircle,
-  Camera,
   ChevronsUpDown,
   CheckCircle2,
   Eye,
@@ -24,7 +23,6 @@ import {
   Trash2,
   UploadCloud,
 } from "lucide-react";
-import Link from "next/link";
 import { useSession } from "@/lib/auth-client";
 import { formatAud, formatDateLabel } from "@/lib/format";
 import { useViewParams } from "@/lib/use-view-params";
@@ -41,6 +39,7 @@ import { AdminSavedViews } from "@/components/admin/saved-views";
 import { FileDropzone } from "@/components/admin/file-dropzone";
 import { AdminSummaryCard } from "@/components/admin/summary-card";
 import { AdminTableCellStack } from "@/components/admin/table-cell-stack";
+import { InboundEmailBanner } from "@/components/admin/inbound-email-banner";
 import {
   SearchableSelect,
   type SearchableSelectOption,
@@ -1141,17 +1140,8 @@ function PurchasesPageContent() {
         ]}
       />
 
-      {/* Quick action: Scan invoice */}
-      <div className="flex items-center gap-3 rounded-xl border border-border/70 bg-secondary/50 px-5 py-3">
-        <Camera className="size-5 text-primary" />
-        <div className="flex-1">
-          <p className="text-sm font-medium">Got a supplier invoice?</p>
-          <p className="text-xs text-muted-foreground">Upload a PDF or image and let the configured AI extract it automatically.</p>
-        </div>
-        <Button variant="outline" size="sm" asChild>
-          <Link href="/admin/purchases/scan">Scan Invoice</Link>
-        </Button>
-      </div>
+      {/* Zero-portal inbound email intake & scan banner */}
+      <InboundEmailBanner />
 
       <div className="grid gap-8 xl:grid-cols-[minmax(0,1.18fr)_minmax(20rem,0.82fr)]">
         <Card

@@ -77,7 +77,7 @@ export interface PrepLossSignal {
 }
 
 export interface RecoverableBreakdownItem {
-  source: "price" | "usage" | "waste";
+  source: "price" | "usage" | "unexplained";
   amountAud: number;
   recoveryRate: number;
   recoverableAud: number;
@@ -119,14 +119,14 @@ export interface MarginDropAlert {
   weeklyImpactAud: number;
 }
 
-export interface WasteAlert {
+export interface PurchaseExcessAlert {
   ingredientName: string;
   ingredientId: string;
   purchasedAP_kg: number;
   theoreticalAP_kg: number;
   differenceKg: number;
-  wastePct: number;
-  estimatedWasteAud: number;
+  excessPct: number;
+  estimatedExcessAud: number;
 }
 
 export interface WinMetric {
@@ -177,9 +177,9 @@ interface WeeklyMetricsBase {
   varianceDirection: "OVER" | "UNDER" | "ON_TARGET";
   totalPurchasesAP_kg: number;
   totalTheoreticalAP_kg: number;
-  totalWaste_kg: number;
-  totalWastePct: number;
-  totalWasteAud: number;
+  totalPurchaseExcess_kg: number;
+  totalPurchaseExcessPct: number;
+  totalPurchaseExcessAud: number;
   weeklyTargetPct: number;
   dci: "HIGH" | "MEDIUM" | "LOW";
   dciScore: number;
@@ -197,7 +197,7 @@ interface WeeklyMetricsBase {
   prepLossSignals: PrepLossSignal[];
   narrativeNotes: string[];
   topMarginDrops: MarginDropAlert[];
-  wasteFlags: WasteAlert[];
+  purchaseExcessFlags: PurchaseExcessAlert[];
   wins: WinMetric[];
   wowSalesChangePct?: number;
   wowFoodCostPtChange?: number;

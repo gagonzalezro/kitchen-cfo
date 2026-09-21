@@ -80,11 +80,36 @@ export async function POST(request: NextRequest) {
     }
 
     // Create restaurant + link user — atomic transaction
+    // Chain rule (ADR-0002): single = chain-of-one; branch reuses parent chainId.
     const restaurant = await prisma.$transaction(async (tx) => {
+      const chainDelegate = (tx as unknown as Record<string, unknown>).chain as
+        | { create: (args: unknown) => Promise<{ id: string }> }
+        | undefined;
+
+      let chainId: string | null = null;
+      if (parentId) {
+        const parent = await tx.restaurant.findUnique({
+          where: { id: parentId },
+          select: { chainId: true, name: true },
+        });
+        chainId = (parent as { chainId?: string | null } | null)?.chainId ?? null;
+        if (!chainId && chainDelegate?.create) {
+          const chain = await chainDelegate.create({
+            data: { name: (parent as { name?: string } | null)?.name ?? "Chain" },
+          });
+          chainId = chain.id;
+          await tx.restaurant.update({ where: { id: parentId }, data: { chainId } });
+        }
+      } else if (chainDelegate?.create) {
+        const chain = await chainDelegate.create({ data: { name: name.trim() } });
+        chainId = chain.id;
+      }
+
       const r = await tx.restaurant.create({
         data: {
           name: name.trim(),
           parentId: parentId ?? null,
+          ...(chainId ? { chainId } : {}),
         },
       });
       await tx.userRestaurant.create({
@@ -98,6 +123,7 @@ export async function POST(request: NextRequest) {
         id: restaurant.id,
         name: restaurant.name,
         parentId: restaurant.parentId,
+        chainId: (restaurant as { chainId?: string | null }).chainId ?? null,
         createdAt: restaurant.createdAt,
       },
       { status: 201 }

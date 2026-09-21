@@ -43,6 +43,13 @@ import {
   buildFirstInsightFromMetrics,
   type FirstInsight,
 } from "@/services/reports/report-first-insight";
+import { resolveFoodCostBenchmark } from "@/domain/config/industryBenchmarks";
+import {
+  ensureChefActionsForReport,
+  listChefActionsForReport,
+  verifyPriorChefActions,
+} from "@/services/chef-actions/chef-action-service";
+import { pushChefBriefing } from "@/services/notifications/whatsapp";
 
 // Re-export so callers can catch it without importing from engine
 export { EngineGuardrailError };
@@ -219,7 +226,7 @@ export async function runReportPipeline(input: PipelineInput): Promise<PipelineR
         },
         orderBy: { weekStart: "desc" },
         take: 4,
-        select: { metricsJson: true },
+        select: { id: true, metricsJson: true },
       }),
     ]);
 
@@ -244,10 +251,21 @@ export async function runReportPipeline(input: PipelineInput): Promise<PipelineR
       deriveInsights(metricsJson, priorMetrics, priorWeeks),
     );
 
-    // First Insight Engine — pure, non-fatal
+    // First Insight Engine — pure, non-fatal.
+    // Bootstrap: first report ever → compare against the industry starting
+    // reference so day-1 venues get INGREDIENT_INTELLIGENCE signal at LOW DCI
+    // instead of waiting 2-4 weeks for anomaly/drift baselines.
     let firstInsight: FirstInsight | null = null;
     try {
-      firstInsight = buildFirstInsightFromMetrics(metricsJson, priorMetrics);
+      const isBootstrap = priorReports.length === 0;
+      const benchmark = isBootstrap
+        ? resolveFoodCostBenchmark(engineInput.restaurant.concept)
+        : null;
+      firstInsight = buildFirstInsightFromMetrics(metricsJson, priorMetrics, {
+        isBootstrap,
+        foodCostBenchmarkPct: benchmark?.benchmarkPct ?? null,
+        foodCostBenchmarkLabel: benchmark?.label ?? null,
+      });
     } catch (insightError) {
       log.error("firstInsightEngine failed (non-fatal)", insightError);
     }
@@ -316,6 +334,30 @@ export async function runReportPipeline(input: PipelineInput): Promise<PipelineR
 
     // Link ReportRun → WeeklyReport
     await updateRun({ reportId: report.id, step: "generate_narratives" });
+
+    // ── Chef Control Loop (non-fatal): materialize this week's checklist and
+    // auto-verify last week's actions against the fresh ingredient spend. ──
+    let priorReportIdForPush: string | null = null;
+    try {
+      await ensureChefActionsForReport({
+        restaurantId,
+        reportId: report.id,
+        metrics: metricsJson,
+      });
+      const priorReport = priorMetrics ? priorReports[0] : null;
+      if (priorReport && priorMetrics) {
+        priorReportIdForPush = priorReport.id;
+        const verification = await verifyPriorChefActions({
+          restaurantId,
+          priorReportId: priorReport.id,
+          priorMetrics,
+          currentMetrics: metricsJson,
+        });
+        log.info("chef-actions-verified", { ...verification });
+      }
+    } catch (chefLoopError) {
+      log.error("chef control loop failed (non-fatal)", chefLoopError);
+    }
 
     // ── Step 4: Generate narratives (non-fatal) ──
     log.info("generating narratives");
@@ -429,6 +471,49 @@ export async function runReportPipeline(input: PipelineInput): Promise<PipelineR
       } catch (emailError) {
         log.error("email failed — report stays GENERATED", emailError);
         // Non-fatal: report status stays GENERATED
+      }
+
+      // ── Chef WhatsApp push (non-fatal, with the weekly send) ──
+      try {
+        const chefPhone = engineInput.restaurant.chefPhone ?? null;
+        if (chefPhone) {
+          const checklist = await listChefActionsForReport(report.id, restaurantId);
+          const openActions = checklist
+            .filter((a) => a.status === "PENDING" || a.status === "DONE")
+            .map((a) => ({ title: a.title, owner: a.owner, dueDate: a.dueDate }));
+const verifications = priorReportIdForPush
+            ? (
+                await prisma.chefAction.findMany({
+                  where: {
+                    weeklyReportId: priorReportIdForPush,
+                    restaurantId,
+                    verificationNote: { not: null },
+                  },
+                  select: { verificationNote: true, verifiedOutcome: true },
+                  orderBy: { updatedAt: "desc" },
+                  take: 3,
+                })
+              )
+              .map((row) => ({
+                note: row.verificationNote!,
+                outcome: row.verifiedOutcome,
+              }))
+              .filter((v): v is { note: string; outcome: string } => Boolean(v.note))
+              .map((v) => ({ note: v.note }))
+            : [];
+          if (openActions.length > 0 || verifications.length > 0) {
+            const push = await pushChefBriefing({
+              toPhone: chefPhone,
+              restaurantName: engineInput.restaurant.name,
+              weekLabel: `${weekStart}–${weekEnd}`,
+              openActions,
+              verifications,
+            });
+            log.info("chef-whatsapp-push", { sent: push.sent, reason: push.reason ?? null });
+          }
+        }
+      } catch (pushError) {
+        log.error("chef whatsapp push failed (non-fatal)", pushError);
       }
     }
 

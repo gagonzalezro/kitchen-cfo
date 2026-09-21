@@ -6,9 +6,11 @@ const srcDir = path.join(rootDir, "src");
 
 const allowedRawTableFiles = new Set([
   "src/components/ui/table.tsx",
+  "src/app/api/reports/[id]/pdf/route.ts",
   "src/services/email/templates/chefReport.ts",
   "src/services/email/templates/helpers.ts",
   "src/services/email/templates/ownerReport.ts",
+  "src/services/email/templates/invoiceProcessed.ts",
 ]);
 
 const allowedExts = new Set([".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs"]);

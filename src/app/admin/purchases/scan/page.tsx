@@ -1,8 +1,11 @@
 "use client";
 
 // /admin/purchases/scan — Invoice image or PDF → JSON scan page
-// Upload file → AI extracts → user reviews → confirms import.
-// State + API calls live in `useInvoiceScan` (shared with the mobile page).
+// Single mode: upload 1 file → AI extracts → review → import.
+// Bulk mode: drag up to 15 files → parallel scan → single review panel.
+// State + API calls live in `useInvoiceScan` / `useBulkInvoiceScan`.
+
+import { useState } from "react";
 
 import {
   Camera,
@@ -17,10 +20,21 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Alert, AlertDescription } from "@/components/ui/alert";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableFooter,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
 import { FileDropzone } from "@/components/admin/file-dropzone";
+import { BulkScanPanel } from "@/app/admin/purchases/scan/components/bulk-scan-panel";
 import { useInvoiceScan } from "@/hooks/use-invoice-scan";
 
 export default function InvoiceScanPage() {
+  const [mode, setMode] = useState<"single" | "bulk">("bulk");
   const {
     file,
     setFile,
@@ -35,7 +49,7 @@ export default function InvoiceScanPage() {
 
   return (
     <div className="flex flex-col gap-6">
-      <div className="flex items-center gap-3">
+      <div className="flex flex-wrap items-center gap-3">
         <Button variant="ghost" size="sm" asChild>
           <Link href="/admin/purchases">
             <ArrowLeft className="mr-1 size-4" />
@@ -43,8 +57,28 @@ export default function InvoiceScanPage() {
           </Link>
         </Button>
         <h1 className="text-2xl font-bold tracking-[-0.025em]">Scan Invoice</h1>
+        <div className="ml-auto flex gap-1 rounded-lg border border-border/60 bg-secondary/40 p-1">
+          <Button
+            variant={mode === "single" ? "secondary" : "ghost"}
+            size="sm"
+            onClick={() => setMode("single")}
+          >
+            Single
+          </Button>
+          <Button
+            variant={mode === "bulk" ? "secondary" : "ghost"}
+            size="sm"
+            onClick={() => setMode("bulk")}
+          >
+            Bulk ×15
+          </Button>
+        </div>
       </div>
 
+      {mode === "bulk" ? (
+        <BulkScanPanel />
+      ) : (
+      <>
       {/* Step 1: Upload */}
       {(state === "idle" || state === "error") && (
         <Card className="rounded-xl border border-border/70 bg-secondary/50 shadow-none">
@@ -141,36 +175,36 @@ export default function InvoiceScanPage() {
 
             {/* Line items */}
             <div className="overflow-x-auto">
-              <table className="w-full text-sm">
-                <thead>
-                  <tr className="border-b border-border/60 text-left text-xs text-muted-foreground">
-                    <th className="pb-2 pr-4">Item</th>
-                    <th className="pb-2 pr-4 text-right">Qty</th>
-                    <th className="pb-2 pr-4">Unit</th>
-                    <th className="pb-2 pr-4 text-right">Price</th>
-                    <th className="pb-2 text-right">Total</th>
-                  </tr>
-                </thead>
-                <tbody>
+              <Table className="w-full text-sm">
+                <TableHeader>
+                  <TableRow className="border-b border-border/60 text-left text-xs text-muted-foreground">
+                    <TableHead className="pb-2 pr-4">Item</TableHead>
+                    <TableHead className="pb-2 pr-4 text-right">Qty</TableHead>
+                    <TableHead className="pb-2 pr-4">Unit</TableHead>
+                    <TableHead className="pb-2 pr-4 text-right">Price</TableHead>
+                    <TableHead className="pb-2 text-right">Total</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
                   {extracted.Items.map((item, i) => (
-                    <tr key={i} className="border-b border-border/30">
-                      <td className="py-2 pr-4 font-medium">{item.Name}</td>
-                      <td className="py-2 pr-4 text-right tabular-nums">{item.Quantity}</td>
-                      <td className="py-2 pr-4">{item.ItemMeasureTypeName}</td>
-                      <td className="py-2 pr-4 text-right tabular-nums">${item.Price.toFixed(2)}</td>
-                      <td className="py-2 text-right tabular-nums font-medium">${item.Total.toFixed(2)}</td>
-                    </tr>
+                    <TableRow key={i} className="border-b border-border/30">
+                      <TableCell className="py-2 pr-4 font-medium">{item.Name}</TableCell>
+                      <TableCell className="py-2 pr-4 text-right tabular-nums">{item.Quantity}</TableCell>
+                      <TableCell className="py-2 pr-4">{item.ItemMeasureTypeName}</TableCell>
+                      <TableCell className="py-2 pr-4 text-right tabular-nums">${item.Price.toFixed(2)}</TableCell>
+                      <TableCell className="py-2 text-right tabular-nums font-medium">${item.Total.toFixed(2)}</TableCell>
+                    </TableRow>
                   ))}
-                </tbody>
-                <tfoot>
-                  <tr className="font-semibold">
-                    <td colSpan={4} className="pt-3 text-right">Total:</td>
-                    <td className="pt-3 text-right tabular-nums">
+                </TableBody>
+                <TableFooter>
+                  <TableRow className="font-semibold">
+                    <TableCell colSpan={4} className="pt-3 text-right">Total:</TableCell>
+                    <TableCell className="pt-3 text-right tabular-nums">
                       ${extracted.Items.reduce((s, it) => s + it.Total, 0).toFixed(2)}
-                    </td>
-                  </tr>
-                </tfoot>
-              </table>
+                    </TableCell>
+                  </TableRow>
+                </TableFooter>
+              </Table>
             </div>
 
             <div className="flex justify-end gap-3">
@@ -215,6 +249,8 @@ export default function InvoiceScanPage() {
             </div>
           </CardContent>
         </Card>
+      )}
+      </>
       )}
     </div>
   );

@@ -8,6 +8,7 @@ import { requirePermission } from "@/lib/route-guards";
 import { z } from "zod";
 import { createRouteLogger } from "@/lib/logger";
 import { recordCalibrations } from "@/domain/config/calibration-service";
+import { getRestaurantInboundEmail } from "@/lib/inbound-address";
 import { Prisma } from "@prisma/client";
 
 const UpdateSchema = z.object({
@@ -15,6 +16,7 @@ const UpdateSchema = z.object({
   concept: z.string().max(200).optional().nullable(),
   ownerEmail: z.string().email().optional().nullable(),
   chefEmail: z.string().email().optional().nullable(),
+  chefPhone: z.string().regex(/^\+\d{7,15}$/, "E.164 format required (e.g. +61400000000)").optional().nullable(),
   foodCostTargetPct: z.number().min(1).max(99).optional(),
   onboardingState: z.record(z.string(), z.unknown()).optional().nullable(),
 });
@@ -32,6 +34,7 @@ export async function GET(request: NextRequest) {
         concept: true,
         ownerEmail: true,
         chefEmail: true,
+        chefPhone: true,
         foodCostTargetPct: true,
         onboardingState: true,
       },
@@ -41,6 +44,7 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({
       ...restaurant,
       foodCostTargetPct: Number(restaurant.foodCostTargetPct),
+      inboundEmail: getRestaurantInboundEmail(restaurant.id),
     });
   } catch (error) {
     log.error("failed", error);
@@ -89,6 +93,7 @@ export async function PUT(request: NextRequest) {
         concept: true,
         ownerEmail: true,
         chefEmail: true,
+        chefPhone: true,
         foodCostTargetPct: true,
         onboardingState: true,
       },

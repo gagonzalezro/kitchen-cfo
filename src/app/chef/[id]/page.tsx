@@ -7,6 +7,7 @@ import { notFound } from "next/navigation";
 import { ChefHat, ClipboardList } from "lucide-react";
 import { AdminRailNote } from "@/components/admin/rail-note";
 import { AdminSummaryCard } from "@/components/admin/summary-card";
+import { ChefActionChecklist } from "@/components/reports/chef-action-checklist";
 import { ChefPanel } from "@/components/reports/chef-panel";
 import { ReportPageShell } from "@/components/reports/report-page-shell";
 import { ReportSectionHeader } from "@/components/reports/report-section-header";
@@ -22,6 +23,7 @@ import { deriveInsights } from "@/domain/insights/derive";
 import { formatAud, formatPct } from "@/lib/format";
 import { requireTenantRestaurantId } from "@/lib/tenant";
 import { getWeeklyReportContext } from "@/services/reports/report-context";
+import { listChefActionsForReport } from "@/services/chef-actions/chef-action-service";
 
 type PageProps = {
   params: Promise<{ id: string }>;
@@ -41,6 +43,11 @@ export default async function ChefPanelPage({ params }: PageProps) {
 
   const reportContext = await getWeeklyReportContext(id, restaurantId);
   if (!reportContext) notFound();
+
+  // Chef Control Loop checklist (mutable layer over immutable metrics).
+  // Empty for reports generated before the loop shipped — backfill via
+  // POST /api/chef-actions. Never blocks the page on failure.
+  const checklist = await listChefActionsForReport(id, restaurantId).catch(() => []);
 
   const { report, metrics, priorMetrics, priorWeeks } = reportContext;
 
@@ -150,6 +157,7 @@ export default async function ChefPanelPage({ params }: PageProps) {
           title="Kitchen control brief."
           description="Prep priorities, cost alerts and usage drift from the same weekly evidence."
         />
+        <ChefActionChecklist initialActions={checklist} />
         <ChefPanel metrics={metrics} narrativeChef={report.narrativeChef} />
       </section>
 

@@ -91,22 +91,22 @@ export function deriveInsights(
     }
   }
 
-  // ── 2. Usage anomalies (from wasteFlags) ──────────────────────────────
-  for (const flag of metrics.wasteFlags) {
+  // ── 2. Usage anomalies (from purchaseExcessFlags) ──────────────────────────────
+  for (const flag of metrics.purchaseExcessFlags ?? []) {
     usageIssueIds.add(flag.ingredientId);
 
     const severity: InsightSeverity =
-      flag.estimatedWasteAud > 80 ? "critical" : "notable";
+      flag.estimatedExcessAud > 80 ? "critical" : "notable";
 
     insights.push({
       type: "usage_anomaly",
       severity,
       ingredientId: flag.ingredientId,
       ingredientName: flag.ingredientName,
-      headline: `${flag.ingredientName} usage ${pct(flag.wastePct)} above recipe target`,
-      explanation: `Purchased ${flag.purchasedAP_kg.toFixed(1)} vs theoretical ${flag.theoreticalAP_kg.toFixed(1)} — difference of ${flag.differenceKg.toFixed(1)} base units, estimated ${aud(flag.estimatedWasteAud)} impact.`,
-      actionable: `Audit ${flag.ingredientName} prep quantities and portioning against recipe specs.`,
-      impactAud: flag.estimatedWasteAud,
+      headline: `${flag.ingredientName} purchases ${pct(flag.excessPct)} above recipe target`,
+      explanation: `Purchased ${flag.purchasedAP_kg.toFixed(1)} vs theoretical ${flag.theoreticalAP_kg.toFixed(1)} — difference of ${flag.differenceKg.toFixed(1)} base units, estimated ${aud(flag.estimatedExcessAud)} impact. Note: this is purchase excess vs theoretical, NOT confirmed waste. Requires stock counts to confirm waste.`,
+      actionable: `Audit ${flag.ingredientName} prep quantities and portioning against recipe specs. Verify with stock count.`,
+      impactAud: flag.estimatedExcessAud,
     });
   }
 
@@ -115,10 +115,10 @@ export function deriveInsights(
     if (!usageIssueIds.has(id)) continue;
 
     const drop = metrics.topMarginDrops.find((d) => d.ingredientId === id);
-    const flag = metrics.wasteFlags.find((f) => f.ingredientId === id);
+    const flag = metrics.purchaseExcessFlags?.find((f) => f.ingredientId === id);
     if (!drop || !flag) continue;
 
-    const combinedImpact = drop.weeklyImpactAud + flag.estimatedWasteAud;
+    const combinedImpact = drop.weeklyImpactAud + flag.estimatedExcessAud;
 
     insights.push({
       type: "compound_issue",
@@ -126,7 +126,7 @@ export function deriveInsights(
       ingredientId: id,
       ingredientName: drop.ingredientName,
       headline: `${drop.ingredientName} has both price and usage pressure — combined ${aud(combinedImpact)} impact`,
-      explanation: `Price variance adds ${aud(drop.weeklyImpactAud)} while usage variance adds ${aud(flag.estimatedWasteAud)}. Addressing either signal alone leaves the other active.`,
+      explanation: `Price variance adds ${aud(drop.weeklyImpactAud)} while purchase excess adds ${aud(flag.estimatedExcessAud)}. Addressing either signal alone leaves the other active.`,
       actionable: `Prioritize ${drop.ingredientName} — renegotiate supplier terms and tighten prep quantities in the same cycle.`,
       impactAud: combinedImpact,
     });

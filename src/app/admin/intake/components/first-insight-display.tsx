@@ -29,6 +29,7 @@ function driverReasonBadge(reason: FirstInsightDriver["reason"]) {
     pressure: "Cost pressure",
     coverage_gap: "Coverage gap",
     stable: "Stable",
+    benchmark: "vs benchmark",
   };
   return map[reason] ?? reason;
 }

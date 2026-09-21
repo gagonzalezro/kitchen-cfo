@@ -54,6 +54,7 @@ export async function POST(request: NextRequest) {
             purchaseCoverage: readiness.purchaseCoverage,
             recipeCoveragePct: readiness.recipeCoveragePct,
             dciEstimate: readiness.dciEstimate,
+            isBootstrap: readiness.isBootstrap,
           },
         },
         { status: 400 }

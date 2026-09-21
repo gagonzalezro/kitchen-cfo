@@ -3,7 +3,7 @@
 // Tone: collaborative, operational, no blame language.
 
 import type { WeeklyMetricsJSON } from "@/domain/types";
-import { formatAud, formatPct, emailFooter } from "./helpers";
+import { formatAud, formatPct, emailFooter, chefMobileUrl } from "./helpers";
 import { escapeHtml } from "@/lib/sanitize";
 
 export function chefReportHtml(
@@ -35,6 +35,14 @@ export function chefReportHtml(
   <p style="margin:0 0 8px;color:#22c55e;font-size:11px;letter-spacing:2px;text-transform:uppercase;font-weight:700">ProfitLens &middot; Kitchen Briefing</p>
   <h1 style="margin:0;color:#ffffff;font-size:22px;font-weight:700;letter-spacing:-0.5px;line-height:1.2">${escapeHtml(metrics.restaurant)}</h1>
   <p style="margin:6px 0 0;color:#94a3b8;font-size:13px">Week of ${escapeHtml(metrics.weekStart)} – ${escapeHtml(metrics.weekEnd)}</p>
+</td></tr>
+
+<!-- MONDAY LINE-UP CTA — one-tap direct action, no login needed -->
+<tr><td style="padding:16px 32px;background:#020617;border-top:1px solid #1e293b">
+  <a href="${chefMobileUrl(reportId)}" style="display:block;padding:14px 20px;background:#22c55e;color:#020617;font-size:14px;font-weight:700;text-decoration:none;border-radius:8px;text-align:center;letter-spacing:-0.3px" target="_blank">
+    &#x1F373;&nbsp; Open Monday Kitchen Line-up
+  </a>
+  <p style="margin:8px 0 0;font-size:11px;color:#64748b;text-align:center">Tap above to view your full kitchen panel with actions for today</p>
 </td></tr>
 
 <!-- QUICK NUMBERS -->

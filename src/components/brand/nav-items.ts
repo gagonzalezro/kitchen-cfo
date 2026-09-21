@@ -24,6 +24,7 @@ export const APP_NAV_MORE_ITEMS: AppNavItem[] = [
   { href: "/admin/import", label: "Import" },
   { href: "/admin/prep", label: "Prep Config", matchPrefixes: ["/admin/prep"] },
   { href: "/admin/suppliers", label: "Suppliers" },
+  { href: "/admin/bookings", label: "Bookings", matchPrefixes: ["/admin/bookings"] },
   { href: "/admin/hq", label: "HQ", matchPrefixes: ["/admin/hq"] },
   { href: "/admin/rules", label: "Rules", matchPrefixes: ["/admin/rules"] },
   { href: "/admin/exports", label: "Exports", matchPrefixes: ["/admin/exports"] },

@@ -10,6 +10,8 @@ import { AdminEmptyState } from "@/components/admin/empty-state";
 import { AdminPageHeader } from "@/components/admin/page-header";
 import { AdminSavedViews } from "@/components/admin/saved-views";
 import { AdminTableCellStack } from "@/components/admin/table-cell-stack";
+import { RecipeFastTrackPanel } from "@/components/admin/recipe-fast-track-panel";
+import type { RecipeFastTrackResponse } from "@/services/admin/recipe-fast-track";
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from "@/components/ui/card";
 import { Empty, EmptyHeader, EmptyTitle, EmptyDescription, EmptyMedia, EmptyContent } from "@/components/ui/empty";
 import { TableSkeleton } from "@/components/admin/table-skeleton";
@@ -69,6 +71,10 @@ function RecipesPageContent() {
   const searchParams = useSearchParams();
   const [recipes, setRecipes] = useState<Recipe[]>([]);
   const [loading, setLoading] = useState(true);
+  const [fastTrack, setFastTrack] = useState<RecipeFastTrackResponse | null>(null);
+  const [fastTrackLoading, setFastTrackLoading] = useState(true);
+  const [fastTrackError, setFastTrackError] = useState<string | null>(null);
+  const [fastTrackAttempt, setFastTrackAttempt] = useState(0);
   const { sort, toggleSort } = useTableSort<RecipeSortKey>({
     key: "name",
     direction: "asc",
@@ -98,12 +104,31 @@ function RecipesPageContent() {
       setLoading(false);
     }
 
+    async function loadFastTrack() {
+      try {
+        const res = await fetch("/api/recipes/fast-track");
+        if (cancelled) return;
+        if (!res.ok) {
+          setFastTrackError("Could not load the revenue ranking.");
+          return;
+        }
+        const data = (await res.json()) as RecipeFastTrackResponse;
+        setFastTrack(data);
+        setFastTrackError(null);
+      } catch {
+        if (!cancelled) setFastTrackError("Could not load the revenue ranking.");
+      } finally {
+        if (!cancelled) setFastTrackLoading(false);
+      }
+    }
+
     void loadInitial();
+    void loadFastTrack();
 
     return () => {
       cancelled = true;
     };
-  }, [session.isPending, session.data]);
+  }, [session.isPending, session.data, fastTrackAttempt]);
 
   const filteredRecipes = useMemo(() => {
     let result = recipes;
@@ -226,6 +251,17 @@ function RecipesPageContent() {
             description: "per recipe build",
           },
         ]}
+      />
+
+      <RecipeFastTrackPanel
+        data={fastTrack}
+        loading={fastTrackLoading}
+        error={fastTrackError}
+        onRetry={() => {
+          setFastTrackLoading(true);
+          setFastTrackError(null);
+          setFastTrackAttempt((attempt) => attempt + 1);
+        }}
       />
 
       <Card className="gap-0 py-0 rounded-xl border-border/45 bg-card/40 shadow-none backdrop-blur-sm">

@@ -11,7 +11,7 @@ import {
 // Recipe:   0.1 KG EP per serving, 80% yield → 0.125 KG AP each → 12.5 KG total
 // Theoretical: 12.5 KG × $20/KG = $250 (25% FC)
 // Purchases:   15 KG × $22/KG = $330 (33% FC), variance = +$80 (OVER)
-// Waste:       15 − 12.5 = 2.5 KG → 16.7% of purchased (> 8% threshold → flagged)
+// Purchase Excess: 15 − 12.5 = 2.5 KG → 16.7% of purchased (> 8% threshold → flagged)
 
 const CHICKEN = {
   id: "ing-1",
@@ -177,33 +177,33 @@ describe("calculateWeeklyMetrics — DCI weighted score", () => {
   });
 });
 
-// ─── Recipe Coverage + Flags ─────────────────────────────────────────────────
+// ─── Recipe Coverage + Purchase Excess Flags ──────────────────────────────────
 
-describe("calculateWeeklyMetrics — recipe coverage and waste", () => {
+describe("calculateWeeklyMetrics — recipe coverage and purchase excess", () => {
   it("reports 100% recipe coverage when all revenue is mapped", () => {
     const result = calculateWeeklyMetrics(BASE_INPUT);
     expect(result.recipeCoveragePct).toBe(100);
   });
 
-  it("flags waste when purchased quantity exceeds theoretical by > 8%", () => {
-    // 15 purchased, 12.5 theoretical → 16.7% waste → flagged
+  it("flags purchase excess when purchased quantity exceeds theoretical by > 8%", () => {
+    // 15 purchased, 12.5 theoretical → 16.7% excess → flagged
     const result = calculateWeeklyMetrics(BASE_INPUT);
-    expect(result.wasteFlags).toHaveLength(1);
-    expect(result.wasteFlags[0].ingredientName).toBe("Chicken");
-    expect(result.wasteFlags[0].wastePct).toBeCloseTo(16.67, 1);
-    expect(result.wasteFlags[0].estimatedWasteAud).toBe(50); // 2.5 × $20
+    expect(result.purchaseExcessFlags).toHaveLength(1);
+    expect(result.purchaseExcessFlags[0].ingredientName).toBe("Chicken");
+    expect(result.purchaseExcessFlags[0].excessPct).toBeCloseTo(16.67, 1);
+    expect(result.purchaseExcessFlags[0].estimatedExcessAud).toBe(50); // 2.5 × $20
   });
 
-  it("does not flag waste when difference is within 8% threshold", () => {
+  it("does not flag purchase excess when difference is within 8% threshold", () => {
     const input: EngineInput = {
       ...BASE_INPUT,
       purchaseLines: [
-        // 12.5 KG theoretical, 13 KG purchased → 3.8% waste → no flag
+        // 12.5 KG theoretical, 13 KG purchased → 3.8% excess → no flag
         { ingredientId: "ing-1", baseQuantity: 13, baseUnitCost: 20, totalCost: 260 },
       ],
     };
     const result = calculateWeeklyMetrics(input);
-    expect(result.wasteFlags).toHaveLength(0);
+    expect(result.purchaseExcessFlags).toHaveLength(0);
   });
 
   it("generates a topMarginDrop alert when ingredient variance exceeds $50", () => {
@@ -286,8 +286,8 @@ describe("calculateWeeklyMetrics — guardrails", () => {
     expect(result.dciReasons.some((r) => r.includes("Recipe coverage"))).toBe(true);
   });
 
-  it("G7: suppresses waste flags when purchase coverage is below 70%", () => {
-    // 2 ingredients, only chicken purchased → 50% < 70% → waste suppressed
+  it("G7: suppresses purchase excess flags when purchase coverage is below 70%", () => {
+    // 2 ingredients, only chicken purchased → 50% < 70% → purchase excess suppressed
     const input: EngineInput = {
       ...BASE_INPUT,
       ingredients: [
@@ -296,7 +296,7 @@ describe("calculateWeeklyMetrics — guardrails", () => {
       ],
     };
     const result = calculateWeeklyMetrics(input);
-    expect(result.wasteFlags).toHaveLength(0);
+    expect(result.purchaseExcessFlags).toHaveLength(0);
   });
 });
 
@@ -310,7 +310,7 @@ describe("calculateWeeklyMetrics — edge cases", () => {
     expect(result.foodCostRealPct).toBe(0);
     expect(result.varianceAud).toBe(-250); // theoretical − 0 = under by $250
     expect(result.varianceDirection).toBe("UNDER");
-    expect(result.wasteFlags).toHaveLength(0); // no purchases = coverage 0/1 = 0% < 70% → G7
+    expect(result.purchaseExcessFlags).toHaveLength(0); // no purchases = coverage 0/1 = 0% < 70% → G7
   });
 
   it("handles recipeFactor less than 1 (combo item)", () => {
@@ -373,8 +373,8 @@ describe("calculateWeeklyMetrics — suggestedChefActions", () => {
     expect(Array.isArray(result.suggestedChefActions)).toBe(true);
   });
 
-  it("includes action mentioning flagged ingredient when waste flag exists", () => {
-    // BASE_INPUT: Chicken has 16.7% waste → should appear in actions
+  it("includes action mentioning flagged ingredient when purchase excess flag exists", () => {
+    // BASE_INPUT: Chicken has 16.7% purchase excess → should appear in actions
     const result = calculateWeeklyMetrics(BASE_INPUT);
     expect(result.suggestedChefActions.some((a) => a.includes("Chicken"))).toBe(true);
   });
@@ -385,7 +385,7 @@ describe("calculateWeeklyMetrics — suggestedChefActions", () => {
   });
 
   it("returns empty array for clean ON_TARGET week with no flags", () => {
-    // 13 KG purchased vs 12.5 theoretical → 3.8% waste → no flag; variance $10 → ON_TARGET
+    // 13 KG purchased vs 12.5 theoretical → 3.8% excess → no flag; variance $10 → ON_TARGET
     const input: EngineInput = {
       ...BASE_INPUT,
       purchaseLines: [
@@ -393,7 +393,7 @@ describe("calculateWeeklyMetrics — suggestedChefActions", () => {
       ],
     };
     const result = calculateWeeklyMetrics(input);
-    expect(result.wasteFlags).toHaveLength(0);
+    expect(result.purchaseExcessFlags).toHaveLength(0);
     expect(result.topMarginDrops).toHaveLength(0);
     expect(result.suggestedChefActions).toHaveLength(0);
   });
