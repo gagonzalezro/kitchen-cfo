@@ -102,7 +102,7 @@ function buildDefaultRecoverableBreakdown(metrics: WeeklyMetricsV1): Recoverable
 function buildDefaultSupplierRecommendations(
   metrics: WeeklyMetricsV1,
 ): SupplierRecommendation[] {
-  return metrics.priceVarianceDetails
+  return (metrics.priceVarianceDetails ?? [])
     .filter((item) => item.impactAud > 0)
     .slice(0, 3)
     .map((item, index) => ({
@@ -120,11 +120,11 @@ function buildDefaultSupplierRecommendations(
 function buildDefaultWhatIfSuggestions(metrics: WeeklyMetricsV1): string[] {
   const suggestions: string[] = [];
 
-  for (const item of metrics.priceVarianceDetails.slice(0, 2)) {
+  for (const item of (metrics.priceVarianceDetails ?? []).slice(0, 2)) {
     suggestions.push(`Test a lower unit cost for ${item.ingredientName}.`);
   }
 
-  for (const item of metrics.usageVarianceDetails.slice(0, 1)) {
+  for (const item of (metrics.usageVarianceDetails ?? []).slice(0, 1)) {
     suggestions.push(`Test a tighter portion for ${item.ingredientName}.`);
   }
 
