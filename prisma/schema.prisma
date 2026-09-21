@@ -109,6 +109,15 @@ enum PrepTaskStatus {
   DONE
 }
 
+enum ChefActionExecutionStatus {
+  PROPOSED
+  ACCEPTED
+  IN_PROGRESS
+  COMPLETED
+  REJECTED
+  CANCELLED
+}
+
 enum ChefActionStatus {
   PENDING
   DONE
@@ -139,6 +148,8 @@ enum OutcomeAssessmentStatus {
 enum OutcomeMethodologyType {
   legacy_spend_delta_v1
   price_change_v1
+  usage_portioning_v1
+  waste_reduction_v1
 }
 
 // — Modules & Bookings —
@@ -148,6 +159,12 @@ enum ModuleId {
   BOOKINGS
   PREP
   INTELLIGENCE
+}
+
+enum CommercialTier {
+  STARTER
+  PROFESSIONAL
+  ENTERPRISE
 }
 
 enum ReservationStatus {
@@ -185,6 +202,7 @@ model Restaurant {
   ollamaVisionModel   String?   // e.g. "llava:latest", "minicpm-v"
   ollamaBaseUrl       String?   // e.g. "http://127.0.0.1:11434" (null = use default)
   onboardingState     Json?
+  commercialTier      CommercialTier @default(STARTER)
   createdAt           DateTime  @default(now())
   updatedAt           DateTime  @updatedAt
 
@@ -203,6 +221,8 @@ model Restaurant {
   reportRuns          ReportRun[]
   featureFlags        RestaurantFeatureFlag[]
   moduleEntitlements  ModuleEntitlement[]
+  moduleSettings      RestaurantModuleSetting[]
+  moduleAccessEvents  ModuleAccessEvent[]
   bookingSettings     BookingSettings?
   guests              Guest[]
   capacitySlots       CapacitySlot[]
@@ -666,24 +686,27 @@ model ActionMemory {
 // ChefAction rows are the mutable control-loop layer on top.
 
 model ChefAction {
-  id              String           @id @default(cuid())
+  id              String                    @id @default(cuid())
   restaurantId    String
   weeklyReportId  String
-  actionKey       String           // stable per report: hash of normalized title (idempotent regen)
+  actionKey       String                    // stable per report: hash of normalized title (idempotent regen)
   title           String
   detail          String?
   ingredientId    String?
   ingredientName  String?
-  owner           ChefActionOwner  @default(KITCHEN)
-  dueDate         DateTime?        @db.Date
-  status          ChefActionStatus @default(PENDING)
+  owner           ChefActionOwner           @default(KITCHEN)
+  dueDate         DateTime?                 @db.Date
+  status          ChefActionStatus          @default(PENDING)
+  executionStatus ChefActionExecutionStatus @default(PROPOSED)
+  executionEvidence Json?                   // [{kind, detail, timestamp, author}] photos, notes, timestamps
   completedAt     DateTime?
-  verifiedOutcome String?          // legacy methodology "legacy-spend-delta-v1": "improved" | "unchanged" | "worsened"
-  verifiedDeltaAud Decimal?        @db.Decimal(10, 2) // priorSpend - currentSpend (+ = saved)
+  executedAt      DateTime?
+  verifiedOutcome String?                   // legacy methodology "legacy-spend-delta-v1": "improved" | "unchanged" | "worsened"
+  verifiedDeltaAud Decimal?                 @db.Decimal(10, 2) // priorSpend - currentSpend (+ = saved)
   verificationNote String?
-  impactAud       Decimal          @default(0) @db.Decimal(10, 2)
-  createdAt       DateTime         @default(now())
-  updatedAt       DateTime         @updatedAt
+  impactAud       Decimal                   @default(0) @db.Decimal(10, 2)
+  createdAt       DateTime                  @default(now())
+  updatedAt       DateTime                  @updatedAt
 
   restaurant   Restaurant   @relation(fields: [restaurantId], references: [id])
   weeklyReport WeeklyReport @relation(fields: [weeklyReportId], references: [id], onDelete: Cascade)
@@ -707,6 +730,9 @@ model ActionOutcomeAssessment {
   evidenceRefs           Json?                    // [{kind, ref, detail}] pointers to spend/price/stock evidence
   observedOutcome        OutcomeAssessmentStatus  @default(NOT_EVALUATED)
   attributableBenefitAud Decimal?                 @db.Decimal(10, 2) // null unless methodology proves benefit
+  // Attribution tracking: which spend components were claimed by this assessment
+  // Prevents double-attribution across multiple assessments
+  attributedSpendRefs    Json?                    // [{ingredientId, amountAud, basis, methodology}]
   limitations            String?
   evaluatedAt            DateTime                 @default(now())
   createdAt              DateTime                 @default(now())
@@ -780,18 +806,80 @@ model Chain {
 // Flag OFF + graceUntil in future = GRACE (writes allowed + banner).
 // Flag OFF + graceUntil past/null = SUSPENDED (read-only + paywall, no export).
 // Ledger data is never deleted.
+//
+// v2.2 module split: commercial right (ModuleEntitlement) ≠ operational
+// preference (RestaurantModuleSetting) ≠ technical availability (FeatureFlag).
+// A technical flag NEVER grants a contract. Manual admin grants cover pilots.
+
+enum ModuleEntitlementOrigin {
+  PILOT
+  TRIAL
+  CONTRACT
+  MANUAL_GRANT
+}
 
 model ModuleEntitlement {
+  id           String                   @id @default(cuid())
+  restaurantId String
+  moduleId     ModuleId
+  origin       ModuleEntitlementOrigin  @default(MANUAL_GRANT)
+  commercialTier CommercialTier?        // tier that granted this module (STARTER/PROFESSIONAL/ENTERPRISE)
+  concessionNote String?                // audit trail: why granted outside normal tier
+  validFrom    DateTime?                @db.Date
+  validUntil   DateTime?                @db.Date
+  trialEndsAt  DateTime?
+  graceUntil   DateTime?
+  suspendedAt  DateTime?
+  suspendReason String?
+  grantedBy    String?                  // admin user id / email that granted the right
+  grantedAt    DateTime                 @default(now())
+  notes        String?
+  createdAt    DateTime                 @default(now())
+  updatedAt    DateTime                 @updatedAt
+
+  restaurant Restaurant @relation(fields: [restaurantId], references: [id])
+
+  @@unique([restaurantId, moduleId])
+  @@index([restaurantId])
+}
+
+model RestaurantModuleSetting {
   id           String   @id @default(cuid())
   restaurantId String
   moduleId     ModuleId
-  graceUntil   DateTime?
+  enabled      Boolean  @default(true) // operational preference: active vs paused
+  updatedBy    String?                // user id that changed the preference
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
 
   restaurant Restaurant @relation(fields: [restaurantId], references: [id])
 
   @@unique([restaurantId, moduleId])
+  @@index([restaurantId])
+}
+
+enum ModuleAccessEventKind {
+  ENTITLEMENT_GRANTED
+  ENTITLEMENT_REVOKED
+  ENTITLEMENT_SUSPENDED
+  ENTITLEMENT_UNSUSPENDED
+  SETTING_ENABLED
+  SETTING_DISABLED
+}
+
+model ModuleAccessEvent {
+  id           String                 @id @default(cuid())
+  restaurantId String
+  moduleId     ModuleId
+  kind         ModuleAccessEventKind
+  actor        String                 // user id/email or "system"
+  reason       String?
+  metadata     Json?
+  createdAt    DateTime               @default(now())
+
+  restaurant Restaurant @relation(fields: [restaurantId], references: [id])
+
+  @@index([restaurantId, moduleId, createdAt])
   @@index([restaurantId])
 }
 

@@ -1,21 +1,20 @@
 // src/services/bookings/module-guard.ts
 // Kitchen CFO — Module entitlement guard.
-// ACTIVE → GRACE (writes + banner) → SUSPENDED (read-only + paywall, no export).
-// Reads are always allowed; ledger is never deleted. See ADR-0003.
+//
+// DEPRECATED: delegates to the shared service at
+// src/services/modules/module-access-service.ts.
+// Kept so existing bookings call sites keep working while block 5 migrates
+// them to the shared guard. New code must import from services/modules.
 
-import { TenantError } from "@/lib/tenant";
-import { getOptionalPrismaDelegate } from "@/lib/prisma-compat";
-import { isRestaurantFlagEnabled } from "@/services/feature-flags/feature-flag-service";
+import type { ModuleId } from "@/domain/modules/module-catalog";
 import {
-  MODULE_FLAG_BY_ID,
-  type ModuleId,
-} from "@/domain/modules/module-catalog";
-import {
-  canExportInStatus,
-  canWriteInStatus,
-  resolveEntitlementStatus,
-  type EntitlementStatus,
-} from "@/domain/modules/entitlement";
+  getModuleAccess,
+  requireModuleRead,
+  requireModuleWrite,
+  assertExportAllowed,
+  type ModuleAccessDecision,
+} from "@/services/modules/module-access-service";
+import type { EntitlementStatus } from "@/domain/modules/entitlement";
 
 export interface ModuleStatus {
   moduleId: ModuleId;
@@ -28,68 +27,36 @@ export interface ModuleStatus {
   paywall: boolean;
 }
 
-async function getGraceUntil(
-  restaurantId: string,
-  moduleId: ModuleId
-): Promise<Date | null> {
-  const delegate = getOptionalPrismaDelegate<{
-    findUnique: (args: unknown) => Promise<{ graceUntil: Date | null } | null>;
-  }>("moduleEntitlement", "Module entitlements");
-  if (!delegate?.findUnique) return null;
-  const row = await delegate.findUnique({
-    where: { restaurantId_moduleId: { restaurantId, moduleId } },
-  });
-  return row?.graceUntil ?? null;
+function toLegacyStatus(decision: ModuleAccessDecision): ModuleStatus {
+  const canWrite = decision.canWrite;
+  const canExport = decision.canExport;
+  const status: EntitlementStatus =
+    canWrite && canExport ? "ACTIVE" : canWrite ? "GRACE" : "SUSPENDED";
+  return {
+    moduleId: decision.moduleId,
+    flagEnabled: canWrite || canExport,
+    graceUntil: null,
+    status,
+    canWrite,
+    canRead: true,
+    canExport,
+    paywall: !canWrite && !canExport,
+  };
 }
 
 export async function getModuleStatus(
   restaurantId: string,
-  moduleId: ModuleId
+  moduleId: ModuleId,
 ): Promise<ModuleStatus> {
-  const flagId = MODULE_FLAG_BY_ID[moduleId];
-  const flagEnabled = await isRestaurantFlagEnabled(restaurantId, flagId);
-  const graceUntil = await getGraceUntil(restaurantId, moduleId);
-  const status = resolveEntitlementStatus({ flagEnabled, graceUntil });
-  return {
-    moduleId,
-    flagEnabled,
-    graceUntil,
-    status,
-    canWrite: canWriteInStatus(status),
-    canRead: true,
-    canExport: canExportInStatus(status),
-    paywall: status === "SUSPENDED",
-  };
+  return toLegacyStatus(await getModuleAccess(restaurantId, moduleId));
 }
 
 /** Reads (ledger, guests, slots) are always allowed, even when suspended. */
-export async function requireModuleRead(
+export async function requireModuleReadLegacy(
   restaurantId: string,
-  moduleId: ModuleId
+  moduleId: ModuleId,
 ): Promise<ModuleStatus> {
-  return getModuleStatus(restaurantId, moduleId);
+  return toLegacyStatus(await requireModuleRead(restaurantId, moduleId));
 }
 
-/** Throws 403 + paywall when SUSPENDED. Allows ACTIVE and GRACE. */
-export async function requireModuleWrite(
-  restaurantId: string,
-  moduleId: ModuleId
-): Promise<ModuleStatus> {
-  const status = await getModuleStatus(restaurantId, moduleId);
-  if (!status.canWrite) {
-    throw new TenantError(`Module ${moduleId} is suspended — renew to keep accepting changes`, 403);
-  }
-  return status;
-}
-
-/** Throws 403 when export is not allowed (SUSPENDED). */
-export async function assertExportAllowed(
-  restaurantId: string,
-  moduleId: ModuleId
-): Promise<ModuleStatus> {
-  const status = await getModuleStatus(restaurantId, moduleId);
-  if (!status.canExport) {
-    throw new TenantError(`Export blocked while ${moduleId} is suspended`, 403);
-  }
-  return status;
-}
+export { requireModuleRead, requireModuleWrite, assertExportAllowed };

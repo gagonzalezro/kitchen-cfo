@@ -32,7 +32,9 @@ export type OutcomeAssessmentStatus =
 
 export type OutcomeMethodologyType =
   | "legacy-spend-delta-v1"
-  | "price-change-v1";
+  | "price-change-v1"
+  | "usage-portioning-v1"
+  | "waste-reduction-v1";
 
 export const OUTCOME_METHODOLOGY_VERSION = "price-change-v1/2026-09-21";
 
