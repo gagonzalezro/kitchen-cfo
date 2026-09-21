@@ -226,6 +226,8 @@ model Restaurant {
   prepItems           PrepItem[]
   chefActions         ChefAction[]
   outcomeAssessments  ActionOutcomeAssessment[]
+  deliveries          ReportDelivery[]
+  inboundEvents       InboundEvent[]
 
   @@index([parentId])
   @@index([chainId])
@@ -512,6 +514,7 @@ model WeeklyReport {
   reportRuns  ReportRun[]
   whatIfScenarios WhatIfScenario[]
   chefActions ChefAction[]
+  deliveries  ReportDelivery[]
 
   @@unique([restaurantId, weekStart])
   @@index([restaurantId])
@@ -972,5 +975,50 @@ model ReservationEvent {
   reservation Reservation @relation(fields: [reservationId], references: [id], onDelete: Cascade)
 
   @@index([reservationId])
+  @@index([restaurantId])
+}
+
+// — Delivery + provider inbox (E04) —
+// Per-recipient durable delivery ledger and webhook inbox. Status columns
+// stay TEXT (validated by TS unions) so this migration adds no PG enums.
+
+model ReportDelivery {
+  id                String   @id @default(cuid())
+  restaurantId      String
+  weeklyReportId    String
+  channel           String   // EMAIL_OWNER | EMAIL_CHEF
+  recipient         String
+  status            String   // ACCEPTED | FAILED_TRANSIENT | FAILED_PERMANENT
+  providerMessageId String?
+  idempotencyKey    String   @unique
+  contentHash       String
+  attempts          Int      @default(1)
+  lastError         String?
+  nextRetryAt       DateTime?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  restaurant   Restaurant   @relation(fields: [restaurantId], references: [id])
+  weeklyReport WeeklyReport @relation(fields: [weeklyReportId], references: [id], onDelete: Cascade)
+
+  @@index([restaurantId, weeklyReportId])
+  @@index([status, nextRetryAt])
+}
+
+model InboundEvent {
+  id            String    @id @default(cuid())
+  provider      String    @default("resend")
+  eventId       String    @unique
+  eventType     String?
+  restaurantId  String?
+  status        String    // RECEIVED | PROCESSED | FAILED_TRANSIENT | FAILED_PERMANENT | IGNORED
+  attempts      Int       @default(1)
+  error         String?
+  resultSummary Json?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  restaurant Restaurant? @relation(fields: [restaurantId], references: [id], onDelete: SetNull)
+
   @@index([restaurantId])
 }
