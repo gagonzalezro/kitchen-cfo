@@ -46,9 +46,9 @@ vi.mock("@/services/llm/generateNarrative", () => ({
   getDefaultNarrativeMode: vi.fn(() => "deterministic"),
 }));
 
-vi.mock("@/services/email/sendReport", () => ({
-  sendOwnerReport: vi.fn(),
-  sendChefReport: vi.fn(),
+vi.mock("@/services/email/delivery-service", () => ({
+  deliverReport: vi.fn(),
+  retryPendingReportDeliveries: vi.fn(async () => []),
 }));
 
 vi.mock("@/services/feature-flags/feature-flag-service", () => ({

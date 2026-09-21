@@ -14,6 +14,11 @@ const mockPrisma = vi.hoisted(() => ({
   ingredient: {
     update: vi.fn(),
   },
+  inboundEvent: {
+    findUnique: vi.fn(),
+    upsert: vi.fn(),
+    update: vi.fn(),
+  },
   $transaction: vi.fn(),
 }));
 
@@ -415,6 +420,105 @@ describe("POST /api/webhooks/resend/inbound", () => {
     expect(res.status).toBe(401);
     const body = await res.json();
     expect(body.error).toContain("Missing required signature headers");
+  });
+
+  it("P03: fails closed in production when the webhook secret is missing", async () => {
+    const previous = process.env.NODE_ENV;
+    process.env.NODE_ENV = "production";
+    try {
+      const req = new NextRequest("http://localhost/api/webhooks/resend/inbound", {
+        method: "POST",
+        body: JSON.stringify({ from: "a@b.com", to: ["c@d.com"] }),
+      });
+      const res = await POST(req);
+      expect(res.status).toBe(500);
+      expect(mockPrisma.inboundEvent.findUnique).not.toHaveBeenCalled();
+    } finally {
+      process.env.NODE_ENV = previous;
+    }
+  });
+
+  it("P03: replayed event returns the stored outcome without reprocessing", async () => {
+    mockPrisma.inboundEvent.findUnique.mockResolvedValueOnce({
+      status: "PROCESSED",
+      resultSummary: { status: "duplicate", message: "All invoices were already uploaded." },
+    });
+
+    const req = new NextRequest("http://localhost/api/webhooks/resend/inbound", {
+      method: "POST",
+      body: JSON.stringify({
+        type: "email.received",
+        data: {
+          email_id: "email_replay_1",
+          from: "supplier@bidfood.com.au",
+          to: ["invoices+rest_1@inbound.profitlens.app"],
+          subject: "Tax Invoice INV-100",
+          attachments: [],
+        },
+      }),
+    });
+
+    const res = await POST(req);
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ status: "duplicate", deduped: true });
+    expect(mockPrisma.inboundEvent.upsert).not.toHaveBeenCalled();
+    // No reprocessing: the service's first DB touch would be restaurant lookup.
+    expect(mockPrisma.restaurant.findFirst).not.toHaveBeenCalled();
+    expect(mockPrisma.purchaseBatch.findUnique).not.toHaveBeenCalled();
+  });
+
+  it("P03: transient processing failure returns 503 with durable pending state", async () => {
+    mockPrisma.inboundEvent.findUnique.mockResolvedValueOnce(null);
+    mockPrisma.inboundEvent.upsert.mockResolvedValueOnce({ id: "evt-1" });
+    mockPrisma.inboundEvent.update.mockResolvedValueOnce({ id: "evt-1" });
+    mockPrisma.restaurant.findFirst.mockRejectedValueOnce(new Error("DB down"));
+
+    const req = new NextRequest("http://localhost/api/webhooks/resend/inbound", {
+      method: "POST",
+      body: JSON.stringify({
+        type: "email.received",
+        data: {
+          email_id: "email_transient_1",
+          from: "supplier@bidfood.com.au",
+          to: ["invoices+rest_1@inbound.profitlens.app"],
+          subject: "Tax Invoice INV-101",
+          attachments: [],
+        },
+      }),
+    });
+
+    const res = await POST(req);
+    expect(res.status).toBe(503);
+    const body = await res.json();
+    expect(body.retryable).toBe(true);
+    expect(mockPrisma.inboundEvent.update).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { eventId: "email:email_transient_1" } }),
+    );
+  });
+
+  it("P03: unmatched restaurant stays a durable 200 outcome, not a retry", async () => {
+    mockPrisma.inboundEvent.findUnique.mockResolvedValueOnce(null);
+    mockPrisma.inboundEvent.upsert.mockResolvedValueOnce({ id: "evt-2" });
+    mockPrisma.inboundEvent.update.mockResolvedValueOnce({ id: "evt-2" });
+    mockPrisma.restaurant.findFirst.mockResolvedValueOnce(null);
+
+    const req = new NextRequest("http://localhost/api/webhooks/resend/inbound", {
+      method: "POST",
+      body: JSON.stringify({
+        type: "email.received",
+        data: {
+          email_id: "email_unknown_venue",
+          from: "stranger@unknown.com",
+          to: ["invoices+unknown@inbound.profitlens.app"],
+          subject: "Hello",
+          attachments: [],
+        },
+      }),
+    });
+
+    const res = await POST(req);
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ status: "unmatched_restaurant" });
   });
 });
 
