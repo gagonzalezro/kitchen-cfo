@@ -6,6 +6,7 @@ const mocks = vi.hoisted(() => ({
   restaurant: { findUnique: vi.fn() },
   reportDelivery: { findUnique: vi.fn(), upsert: vi.fn(), count: vi.fn() },
   requireModuleWrite: vi.fn(),
+  assertAutomationAllowed: vi.fn(),
 }));
 
 vi.mock("@/lib/db", () => ({
@@ -18,6 +19,7 @@ vi.mock("@/lib/db", () => ({
 
 vi.mock("@/services/modules/module-access-service", () => ({
   requireModuleWrite: mocks.requireModuleWrite,
+  assertAutomationAllowed: mocks.assertAutomationAllowed,
 }));
 
 import {
@@ -70,6 +72,7 @@ describe("E04/P01: deliverReport ledger", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.requireModuleWrite.mockResolvedValue({ canWrite: true });
+    mocks.assertAutomationAllowed.mockResolvedValue({ canRunAutomation: true });
     mocks.weeklyReport.findUnique.mockResolvedValue(REPORT);
     mocks.restaurant.findUnique.mockResolvedValue(RESTAURANT);
     mocks.reportDelivery.findUnique.mockResolvedValue(null);
@@ -172,9 +175,35 @@ describe("E04/P01: deliverReport ledger", () => {
     expect(upsertArg.create.lastError).toMatch(/timed out/i);
   });
 
+  it("worker crash between provider accept and ledger persist recovers by key", async () => {
+    const keys: string[] = [];
+    const sender = vi.fn(async ({ idempotencyKey }: { idempotencyKey: string }) => {
+      keys.push(idempotencyKey);
+      return { data: { id: `pg-msg-${keys.length}` } };
+    });
+    mocks.restaurant.findUnique.mockResolvedValue({ ownerEmail: "owner@venue.com", chefEmail: null });
+    // First attempt: provider accepts, then the worker dies before persist.
+    mocks.reportDelivery.upsert.mockRejectedValueOnce(new Error("worker died"));
+    await expect(
+      deliverReport({ restaurantId: "rest-1", reportId: "rep-1", sender, sleep: noopSleep }),
+    ).rejects.toThrow("worker died");
+    // Retry recomputes the identical key: provider dedupes, ledger keeps one row.
+    mocks.reportDelivery.upsert.mockImplementation(async (args: unknown) => args);
+    const retry = await deliverReport({ restaurantId: "rest-1", reportId: "rep-1", sender, sleep: noopSleep });
+    expect(retry.allAccepted).toBe(true);
+    expect(keys).toHaveLength(2);
+    expect(keys[0]).toBe(keys[1]);
+    // Two physical upsert calls (one crashed, one persisted) against the same
+    // unique key: a single logical row, provider-deduped by the stable key.
+    expect(mocks.reportDelivery.upsert).toHaveBeenCalledTimes(2);
+    for (const call of mocks.reportDelivery.upsert.mock.calls) {
+      expect((call[0] as { where: { idempotencyKey: string } }).where.idempotencyKey).toBe(keys[0]);
+    }
+  });
+
   it("suspended module denies delivery before any send or row", async () => {
     const { TenantError } = await import("@/lib/tenant").catch(() => ({ TenantError: Error }));
-    mocks.requireModuleWrite.mockRejectedValue(new TenantError("suspended"));
+    mocks.assertAutomationAllowed.mockRejectedValue(new TenantError("suspended"));
     const sender = okSender();
     await expect(
       deliverReport({ restaurantId: "rest-1", reportId: "rep-1", sender, sleep: noopSleep }),
@@ -182,12 +211,35 @@ describe("E04/P01: deliverReport ledger", () => {
     expect(sender).not.toHaveBeenCalled();
     expect(mocks.reportDelivery.upsert).not.toHaveBeenCalled();
   });
+
+  it("paused module blocks automated sends but allows an explicit manual resend", async () => {
+    const { TenantError } = await import("@/lib/tenant").catch(() => ({ TenantError: Error }));
+    mocks.assertAutomationAllowed.mockRejectedValue(new TenantError("paused"));
+    mocks.requireModuleWrite.mockResolvedValue({ canWrite: true });
+    const sender = okSender();
+    await expect(
+      deliverReport({ restaurantId: "rest-1", reportId: "rep-1", sender, sleep: noopSleep }),
+    ).rejects.toThrow();
+    expect(sender).not.toHaveBeenCalled();
+    expect(mocks.reportDelivery.upsert).not.toHaveBeenCalled();
+    // D10 manual resend: same content, write access, paused is fine.
+    const manual = await deliverReport({
+      restaurantId: "rest-1",
+      reportId: "rep-1",
+      mode: "manual",
+      sender,
+      sleep: noopSleep,
+    });
+    expect(manual.allAccepted).toBe(true);
+    expect(sender).toHaveBeenCalledTimes(2);
+  });
 });
 
 describe("E04/JOB-03: retryPendingReportDeliveries", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.requireModuleWrite.mockResolvedValue({ canWrite: true });
+    mocks.assertAutomationAllowed.mockResolvedValue({ canRunAutomation: true });
     mocks.weeklyReport.findUnique.mockResolvedValue(REPORT);
     mocks.restaurant.findUnique.mockResolvedValue(RESTAURANT);
     mocks.reportDelivery.findUnique.mockResolvedValue(null);

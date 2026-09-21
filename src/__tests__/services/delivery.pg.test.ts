@@ -49,6 +49,7 @@ describe.skipIf(!enabled)("E04 delivery ledger on real PostgreSQL", () => {
     await prisma.reportDelivery.deleteMany({ where: { restaurantId } });
     await prisma.weeklyReport.deleteMany({ where: { restaurantId } });
     await prisma.moduleEntitlement.deleteMany({ where: { restaurantId } });
+    await prisma.restaurantModuleSetting.deleteMany({ where: { restaurantId } });
     await prisma.restaurant.deleteMany({ where: { id: restaurantId } });
     await prisma.$disconnect();
   });
@@ -98,6 +99,59 @@ describe.skipIf(!enabled)("E04 delivery ledger on real PostgreSQL", () => {
     expect(await prisma.reportDelivery.count({ where: { weeklyReportId: reportId } })).toBe(2);
     const report = await prisma.weeklyReport.findUnique({ where: { id: reportId } });
     expect(report?.status).toBe("SENT");
+  });
+
+  it("paused module blocks the worker with zero sends; resume accepts once", async () => {
+    const paused = await prisma.weeklyReport.create({
+      data: {
+        restaurantId,
+        weekStart: new Date("2026-08-31"),
+        weekEnd: new Date("2026-09-06"),
+        status: "GENERATED",
+        metricsJson: JSON.parse(JSON.stringify(BASE_WEEKLY_METRICS)),
+        narrativeOwner: "Owner narrative.",
+        narrativeChef: "Chef narrative.",
+      },
+    });
+    // Create a pending delivery: both recipients fail transiently.
+    const failing = async () => ({ data: null, error: { name: "rate_limit_exceeded", message: "slow" } });
+    const first = await deliverReport({ restaurantId, reportId: paused.id, sender: failing, sleep: async () => {} });
+    expect(first.allAccepted).toBe(false);
+
+    // Pause FINANCIAL_CORE before the worker runs.
+    await prisma.restaurantModuleSetting.upsert({
+      where: { restaurantId_moduleId: { restaurantId, moduleId: "FINANCIAL_CORE" } },
+      update: { enabled: false, updatedBy: "admin-pg" },
+      create: { restaurantId, moduleId: "FINANCIAL_CORE", enabled: false, updatedBy: "admin-pg" },
+    });
+    const calls: string[] = [];
+    const good = async ({ to }: { to: string }) => {
+      calls.push(to);
+      return { data: { id: `pg-msg-${to}` } };
+    };
+    await expect(
+      deliverReport({ restaurantId, reportId: paused.id, sender: good, sleep: async () => {} }),
+    ).rejects.toThrow();
+    expect(calls).toEqual([]);
+    // Recoverable: rows stay FAILED_TRANSIENT, report stays GENERATED.
+    expect(
+      await prisma.reportDelivery.count({ where: { weeklyReportId: paused.id, status: "FAILED_TRANSIENT" } }),
+    ).toBe(2);
+    expect((await prisma.weeklyReport.findUnique({ where: { id: paused.id } }))?.status).toBe("GENERATED");
+
+    // Resume: exactly one send per recipient, then SENT, no duplicates.
+    await prisma.restaurantModuleSetting.update({
+      where: { restaurantId_moduleId: { restaurantId, moduleId: "FINANCIAL_CORE" } },
+      data: { enabled: true },
+    });
+    const resumed = await deliverReport({ restaurantId, reportId: paused.id, sender: good, sleep: async () => {} });
+    expect(resumed.allAccepted).toBe(true);
+    expect(calls.sort()).toEqual(["chef@pg.test", "owner@pg.test"]);
+    expect(await prisma.reportDelivery.count({ where: { weeklyReportId: paused.id, status: "ACCEPTED" } })).toBe(2);
+    expect((await prisma.weeklyReport.findUnique({ where: { id: paused.id } }))?.status).toBe("SENT");
+
+    await prisma.reportDelivery.deleteMany({ where: { weeklyReportId: paused.id } });
+    await prisma.weeklyReport.delete({ where: { id: paused.id } });
   });
 
   it("concurrent identical deliveries keep one row per channel with one key", async () => {
