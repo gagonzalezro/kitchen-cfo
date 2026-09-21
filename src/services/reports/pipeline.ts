@@ -30,7 +30,7 @@ import {
   parseNarrativeMode,
   type NarrativeMode,
 } from "@/services/llm/generateNarrative";
-import { sendOwnerReport, sendChefReport } from "@/services/email/sendReport";
+import { deliverReport } from "@/services/email/delivery-service";
 import { resolveFlags } from "@/services/feature-flags/feature-flag-service";
 import { buildReportActions } from "@/services/reports/report-artifacts";
 import { buildReportHistoryContext } from "@/services/reports/report-history";
@@ -439,43 +439,33 @@ export async function runReportPipeline(input: PipelineInput): Promise<PipelineR
       };
     }
 
-    // ── Step 5: Send emails (non-fatal, report stays GENERATED on failure) ──
+    // ── Step 5: Deliver emails (durable per-recipient ledger, E04/P01) ──
+    // deliverReport persists ACCEPTED/FAILED per recipient, skips recipients
+    // already ACCEPTED, and marks SENT only when every intended recipient is
+    // accepted. Partial failure keeps GENERATED for the delivery retry path
+    // (retryPendingReportDeliveries) — never regenerates, never resends owner
+    // when only the chef failed.
     if (sendEmail) {
-      log.info("sending emails");
-      try {
-        const { restaurant } = engineInput;
-        const chefMetrics = shouldIncludeChefFocus
-          ? metricsJson
-          : {
-              ...metricsJson,
-              suggestedChefActions: [],
-            };
-        await Promise.all([
-          restaurant.ownerEmail
-            ? sendOwnerReport(
-                metricsJson,
-                narrativeOwner ?? "",
-                restaurant.ownerEmail,
-                report.id
-              )
-            : Promise.resolve(),
-          restaurant.chefEmail
-            ? sendChefReport(
-                chefMetrics,
-                narrativeChef ?? "",
-                restaurant.chefEmail,
-                report.id
-              )
-            : Promise.resolve(),
-        ]);
-
-        await prisma.weeklyReport.update({
-          where: { id: report.id },
-          data: { status: "SENT" },
+      log.info("delivering emails");
+      const delivery = await deliverReport({
+        restaurantId,
+        reportId: report.id,
+        triggeredBy: `pipeline:${triggeredBy}`,
+        includeChefFocus: shouldIncludeChefFocus,
+      });
+      if (!delivery.allAccepted) {
+        const failures = delivery.results
+          .filter((r) => r.status !== "ACCEPTED" && r.status !== "SKIPPED_ACCEPTED")
+          .map((r) => `${r.channel}:${r.status}:${r.error ?? "unknown"}`)
+          .join("; ");
+        log.error("email delivery incomplete — report stays GENERATED", { failures });
+        await updateRun({
+          status: "FAILED_RETRYABLE",
+          error: failures || "No recipients configured — report stays GENERATED",
+          step: "send_email_failed",
         });
-      } catch (emailError) {
-        log.error("email failed — report stays GENERATED", emailError);
-        // Non-fatal: report status stays GENERATED
+      } else {
+        await updateRun({ step: "send_email" });
       }
 
       // ── Chef WhatsApp push (non-fatal, with the weekly send) ──

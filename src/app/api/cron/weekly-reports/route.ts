@@ -13,6 +13,7 @@ import { prisma } from "@/lib/db";
 import { createRouteLogger } from "@/lib/logger";
 import { resolveBrandId } from "@/lib/tenant";
 import { getPriorWeekDates } from "@/domain/time/restaurant-week";
+import { retryPendingReportDeliveries } from "@/services/email/delivery-service";
 import { validateReportData } from "@/app/api/reports/_queries";
 import {
   runReportPipeline,
@@ -74,10 +75,15 @@ export async function GET(request: NextRequest) {
           },
           select: { status: true },
         });
-        if (existing?.status === "SENT" || existing?.status === "GENERATED") {
-          return { restaurant: r, week, skip: true, reason: `already ${existing.status}` };
+        if (existing?.status === "SENT") {
+          return { restaurant: r, week, skip: true, reason: "already SENT", retryDelivery: false };
         }
-        return { restaurant: r, week, skip: false, reason: null };
+        if (existing?.status === "GENERATED") {
+          // JOB-03: a failed delivery leaves GENERATED. Resume delivery only —
+          // never regenerate the report and never resend accepted recipients.
+          return { restaurant: r, week, skip: true, reason: "already GENERATED — delivery retry only", retryDelivery: true };
+        }
+        return { restaurant: r, week, skip: false, reason: null, retryDelivery: false };
       })
     );
 
@@ -92,9 +98,45 @@ export async function GET(request: NextRequest) {
       skipped: skipped.length,
     });
 
+    // ── Resume delivery for GENERATED reports FIRST (no regeneration, E04/JOB-03) ──
+    // deliverReport revalidates FINANCIAL_CORE write access per report before
+    // any send; accepted recipients are skipped, failed ones retried. Runs
+    // even when no restaurant is eligible for fresh generation.
+    const retryCandidates = eligibility.filter((e) => e.retryDelivery);
+    const retryJobs = await Promise.allSettled(
+      retryCandidates.map(async ({ restaurant }) => {
+        const outcomes = await retryPendingReportDeliveries({ restaurantId: restaurant.id });
+        return { restaurant: restaurant.name, outcomes };
+      }),
+    );
+    type RetryResultRow = {
+      restaurant: string;
+      status: string;
+      reportId?: string;
+      reason?: string;
+      reports?: number;
+      recipients?: string[];
+    };
+    const retryResults: RetryResultRow[] = retryJobs.flatMap((job, i): RetryResultRow[] => {
+      const name = retryCandidates[i].restaurant.name;
+      if (job.status === "fulfilled") {
+        if (job.value.outcomes.length === 0) {
+          return [{ restaurant: name, status: "delivery_retry", reason: "nothing pending", reports: 0 }];
+        }
+        return job.value.outcomes.map((o) => ({
+          restaurant: name,
+          reportId: o.reportId,
+          status: o.allAccepted ? "delivered" : "delivery_pending",
+          recipients: o.results.map((r) => `${r.channel}:${r.status}`),
+        }));
+      }
+      const err = job.reason as Error;
+      return [{ restaurant: name, status: "error", reason: `delivery retry failed: ${err?.message ?? "unknown"}` }];
+    });
+
     if (eligible.length === 0) {
       log.done({ weekStart, weekEnd, eligible: 0, skipped: skipped.length });
-      return NextResponse.json({ weekStart, weekEnd, results: skipped });
+      return NextResponse.json({ weekStart, weekEnd, results: [...skipped, ...retryResults] });
     }
 
     // ── Run pipeline for all eligible restaurants IN PARALLEL ──
@@ -116,8 +158,10 @@ export async function GET(request: NextRequest) {
       })
     );
 
+
     const results = [
       ...skipped,
+      ...retryResults,
       ...pipelineJobs.map((job, i) => {
         const entry = eligible[i];
         const name = entry.restaurant.name;
