@@ -6,7 +6,11 @@
 import type { ReservationActor, ReservationStatus } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import { getModuleStatus } from "@/services/bookings/module-guard";
-import { requireModuleWrite } from "@/services/modules/module-access-service";
+import {
+  assertReservationCreateAllowed,
+  getModuleAccess,
+  requireModuleWrite,
+} from "@/services/modules/module-access-service";
 import {
   DEFAULT_BOOKING_RULES,
   canCancelAt,
@@ -210,7 +214,10 @@ export async function createReservation(
   input: ReservationInput,
   now: Date = new Date()
 ) {
-  await requireModuleWrite(restaurantId, "BOOKINGS");
+  // E02: new reservations need an active module, not just generic canWrite
+  // (which stays true while paused for shared entry). Re-checked here, just
+  // before the effect — not only when the request/job was enqueued.
+  await assertReservationCreateAllowed(restaurantId, "BOOKINGS");
   const rules = await getBookingSettings(restaurantId);
   const { guestId, partySize, scheduledAt } = input;
   const createdBy = input.createdBy ?? "STAFF";
@@ -278,6 +285,18 @@ export async function transitionReservation(
   now: Date = new Date()
 ) {
   await requireModuleWrite(restaurantId, "BOOKINGS");
+  // D02: while paused, existing reservations stay human-managed (STAFF) so
+  // guests are never left unattended; GUEST/AGENT transitions are blocked.
+  // Suspended/uncontracted still deny everyone via requireModuleWrite above.
+  if (input.actor !== "STAFF") {
+    const access = await getModuleAccess(restaurantId, "BOOKINGS");
+    if (!access.canRunAutomation) {
+      throw new BookingsError(
+        "Reservation changes are unavailable while bookings are paused — contact staff",
+        403,
+      );
+    }
+  }
   const current = await prisma.reservation.findFirst({ where: { id, restaurantId } });
   if (!current) throw new BookingsNotFoundError("Reservation not found");
 
@@ -421,6 +440,10 @@ export async function publicCreateReservation(
   const email = input.email?.trim() || null;
   const phone = input.phone?.trim() || null;
   if (!email && !phone) throw new BookingsError("Phone or email is required");
+
+  // E02: fail before creating the guest row so a rejected public booking
+  // leaves no orphan Guest/Reservation/Event rows behind.
+  await assertReservationCreateAllowed(ctx.restaurantId, "BOOKINGS");
 
   // Returning guest? match by phone first, then email.
   let guest = phone

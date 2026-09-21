@@ -8,6 +8,7 @@
 
 import type { ModuleId } from "@/domain/modules/module-catalog";
 import { resolveEntitlementStatus } from "@/domain/modules/entitlement";
+import { dayInTimeZone } from "@/domain/time/restaurant-week";
 
 export interface AccessEntitlementView {
   flagEnabled: boolean;
@@ -31,6 +32,12 @@ export interface ModuleAccessInput {
   /** Technical availability (rollout / kill-switch). */
   flagAvailable: boolean;
   now?: Date;
+  /**
+   * Calendar used for the inclusive validUntil day (D12).
+   * Defaults to Australia/Sydney (business day); callers with a
+   * restaurant timezone may pass it explicitly.
+   */
+  timeZone?: string;
 }
 
 export interface ModuleAccessDecision {
@@ -39,7 +46,22 @@ export interface ModuleAccessDecision {
   canWrite: boolean;
   canRunAutomation: boolean;
   canExport: boolean;
+  /**
+   * Operation-level right to START new restricted operations
+   * (e.g. new reservations). Requires a vigente commercial right AND an
+   * operationally active module. False while paused even though canWrite
+   * stays true for shared entry (E02).
+   */
+  canCreateReservation: boolean;
   reasons: string[];
+}
+
+/**
+ * validUntil is an inclusive calendar day (D12): expiry happens when the
+ * venue-local day AFTER validUntil starts, not at 00:00 UTC of the date.
+ */
+export function isPastValidUntil(validUntil: Date, now: Date, timeZone: string): boolean {
+  return dayInTimeZone(now, timeZone) > dayInTimeZone(validUntil, timeZone);
 }
 
 /**
@@ -48,6 +70,7 @@ export interface ModuleAccessDecision {
  */
 export function decideModuleAccess(input: ModuleAccessInput): ModuleAccessDecision {
   const now = input.now ?? new Date();
+  const timeZone = input.timeZone ?? "Australia/Sydney";
   const reasons: string[] = [];
 
   // 1. Technical availability gates everything except history reads.
@@ -59,6 +82,7 @@ export function decideModuleAccess(input: ModuleAccessInput): ModuleAccessDecisi
       canWrite: false,
       canRunAutomation: false,
       canExport: false,
+      canCreateReservation: false,
       reasons,
     };
   }
@@ -72,6 +96,7 @@ export function decideModuleAccess(input: ModuleAccessInput): ModuleAccessDecisi
       canWrite: false,
       canRunAutomation: false,
       canExport: false,
+      canCreateReservation: false,
       reasons,
     };
   }
@@ -85,10 +110,12 @@ export function decideModuleAccess(input: ModuleAccessInput): ModuleAccessDecisi
       canWrite: false,
       canRunAutomation: false,
       canExport: false,
+      canCreateReservation: false,
       reasons,
     };
   }
-  if (e.validUntil && now > e.validUntil) {
+  // D12: validUntil is an inclusive venue-local day, not 00:00 UTC.
+  if (e.validUntil && isPastValidUntil(e.validUntil, now, timeZone)) {
     reasons.push("Entitlement expired.");
     return {
       moduleId: input.moduleId,
@@ -96,6 +123,7 @@ export function decideModuleAccess(input: ModuleAccessInput): ModuleAccessDecisi
       canWrite: false,
       canRunAutomation: false,
       canExport: false,
+      canCreateReservation: false,
       reasons,
     };
   }
@@ -107,6 +135,7 @@ export function decideModuleAccess(input: ModuleAccessInput): ModuleAccessDecisi
       canWrite: false,
       canRunAutomation: false,
       canExport: false,
+      canCreateReservation: false,
       reasons,
     };
   }
@@ -120,6 +149,7 @@ export function decideModuleAccess(input: ModuleAccessInput): ModuleAccessDecisi
       canWrite: false,
       canRunAutomation: false,
       canExport: false,
+      canCreateReservation: false,
       reasons,
     };
   }
@@ -136,9 +166,11 @@ export function decideModuleAccess(input: ModuleAccessInput): ModuleAccessDecisi
       canReadHistory: true,
       // Paused: reads + import/entry stay open; new automation and policy-defined
       // writes are blocked. canWrite stays true for data entry; automation false.
+      // E02: starting NEW restricted operations (reservations) is denied here.
       canWrite: true,
       canRunAutomation: false,
       canExport: true,
+      canCreateReservation: false,
       reasons,
     };
   }
@@ -149,6 +181,7 @@ export function decideModuleAccess(input: ModuleAccessInput): ModuleAccessDecisi
     canWrite: true,
     canRunAutomation: true,
     canExport: true,
+    canCreateReservation: true,
     reasons,
   };
 }

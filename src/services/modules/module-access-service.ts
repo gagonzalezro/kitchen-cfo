@@ -108,6 +108,27 @@ export async function requireModuleWrite(
   return decision;
 }
 
+/**
+ * E02 — Throws 403 when NEW restricted operations must not start.
+ * Requires a vigente commercial right AND an operationally active module.
+ * Unlike requireModuleWrite, this denies while paused (canWrite stays true
+ * for shared entry/history). Re-check at the service just before the effect,
+ * never only when the job was enqueued.
+ */
+export async function assertReservationCreateAllowed(
+  restaurantId: string,
+  moduleId: ModuleId = "BOOKINGS",
+): Promise<ModuleAccessDecision> {
+  const decision = await getModuleAccess(restaurantId, moduleId);
+  if (!decision.canCreateReservation) {
+    throw new TenantError(
+      `New ${moduleId} operations blocked: ${decision.reasons[0] ?? "access denied"}`,
+      403,
+    );
+  }
+  return decision;
+}
+
 /** Throws 403 when export is not allowed. */
 export async function assertExportAllowed(
   restaurantId: string,

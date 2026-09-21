@@ -44,6 +44,7 @@ export async function PATCH(
         canWrite: decision.canWrite,
         canRunAutomation: decision.canRunAutomation,
         canExport: decision.canExport,
+        canCreateReservation: decision.canCreateReservation,
       },
       reasons: decision.reasons,
     });
