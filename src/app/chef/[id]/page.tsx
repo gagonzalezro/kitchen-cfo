@@ -101,9 +101,9 @@ export default async function ChefPanelPage({ params }: PageProps) {
                 value: report.narrativeStatus,
                 emphasis: report.narrativeStatus === "FAILED" ? "secondary" : undefined,
               },
-              { label: "Variance", value: formatAud(metrics.varianceAud ?? 0) },
+              { label: "Variance", value: formatAud(metrics.varianceAud) },
               {
-                label: "Waste Kg",
+                label: "Purchase Excess Kg",
                 value: metrics.dciPurchaseCoverage < 70 ? "N/A" : formatKg(purchaseExcessKg),
                 emphasis: "secondary",
               },
@@ -120,16 +120,16 @@ export default async function ChefPanelPage({ params }: PageProps) {
             rows={[
               {
                 label: "Purchase Excess Kg",
-                value: metrics.dciPurchaseCoverage < 70 ? "N/A" : `${(metrics.totalPurchaseExcess_kg ?? 0).toFixed(1)} kg`,
+                value: metrics.dciPurchaseCoverage < 70 ? "N/A" : formatKg(purchaseExcessKg),
                 emphasis: "secondary",
               },
               {
                 label: "Margin Drift",
-                value: formatAud(metrics.varianceAud ?? 0),
+                value: formatAud(metrics.varianceAud),
                 emphasis: "primary",
               },
               {
-                label: "Top Waste Flags",
+                label: "Purchase Excess Flags",
                 value: `${purchaseExcessFlags.length}`,
                 emphasis: "secondary",
               },

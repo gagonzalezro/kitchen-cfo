@@ -178,6 +178,12 @@ export function assessPriceChange(input: PriceChangeAssessmentInput): PriceChang
     limitations: reasons,
   });
 
+  if (!input.ingredientId.trim() || !input.baselineLabel.trim() || !input.baselineUnit.trim() || !input.currentUnit.trim()) {
+    return fail([...limitations, "Product, baseline and normalized units are required."]);
+  }
+  if (![input.baselinePriceAP, input.currentPriceAP, input.eligibleQtyAP].every(Number.isFinite)) {
+    return fail([...limitations, "Prices and eligible quantity must be finite."]);
+  }
   if (input.baselineUnit !== input.currentUnit) {
     return fail([
       ...limitations,

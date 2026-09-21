@@ -255,7 +255,7 @@ export interface WeeklyMetricsV1 extends WeeklyMetricsBase {
 export interface WeeklyMetricsV2 extends WeeklyMetricsBase {
   contractVersion: "2.0" | "2.1";
   /** Which engine semantics produced this snapshot. V2.0 = pre-clarification, V2.1 = purchase-variance. */
-  methodologyVersion?: "v2.0-legacy" | "v2.1-purchase-variance";
+  methodologyVersion?: "v1-legacy" | "v2.0-legacy" | "v2.1-purchase-variance";
   recoverableMarginAud?: number;
   recoverableBreakdown?: RecoverableBreakdownItem[];
   supplierRecommendations?: SupplierRecommendation[];

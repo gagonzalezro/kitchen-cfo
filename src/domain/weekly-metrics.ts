@@ -9,7 +9,7 @@ import type {
   WeeklyMetricsV1,
   WeeklyMetricsV2,
 } from "@/domain/types";
-import { toPurchaseExcessFlag } from "@/domain/finance/financial-semantics";
+import { getTotalPurchaseExcessAud, getTotalPurchaseExcessKg, toPurchaseExcessFlag } from "@/domain/finance/financial-semantics";
 
 function buildDefaultHealthcheck(metrics: WeeklyMetricsV1): HealthcheckAlert[] {
   const alerts: HealthcheckAlert[] = [];
@@ -49,15 +49,11 @@ function buildDefaultHealthcheck(metrics: WeeklyMetricsV1): HealthcheckAlert[] {
 }
 
 function legacyExcessAud(m: WeeklyMetricsV1): number | null {
-  if (m.totalPurchaseExcessAud != null) return m.totalPurchaseExcessAud;
-  if (m.totalWasteAud != null) return m.totalWasteAud;
-  return null;
+  return getTotalPurchaseExcessAud(m);
 }
 
 function legacyExcessKg(m: WeeklyMetricsV1): number | null {
-  if (m.totalPurchaseExcess_kg != null) return m.totalPurchaseExcess_kg;
-  if (m.totalWaste_kg != null) return m.totalWaste_kg;
-  return null;
+  return getTotalPurchaseExcessKg(m);
 }
 
 function legacyExcessFlags(m: {
@@ -67,36 +63,6 @@ function legacyExcessFlags(m: {
   if (Array.isArray(m.purchaseExcessFlags)) return m.purchaseExcessFlags;
   if (Array.isArray(m.wasteFlags)) return m.wasteFlags.map(toPurchaseExcessFlag);
   return [];
-}
-
-/**
- * V1 used source "waste" with a 0.50 rate — a double-count risk against
- * usage variance. When normalizing, reinterpret legacy waste amount as
- * unexplained residual at the V2 unexplained rate (0.30) so old snapshots
- * stay readable without overstating recoverability.
- */
-function buildDefaultRecoverableBreakdown(metrics: WeeklyMetricsV1): RecoverableBreakdownItem[] {
-  const varianceBreakdown = metrics.varianceBreakdown;
-  if (!varianceBreakdown) {
-    return [];
-  }
-
-  const sources: Array<{
-    source: RecoverableBreakdownItem["source"];
-    amountAud: number;
-    recoveryRate: number;
-  }> = [
-    { source: "price", amountAud: Math.max(0, varianceBreakdown.priceVarianceAud), recoveryRate: 0.8 },
-    { source: "usage", amountAud: Math.max(0, varianceBreakdown.usageVarianceAud), recoveryRate: 0.7 },
-    { source: "unexplained", amountAud: Math.max(0, varianceBreakdown.unexplainedAud), recoveryRate: 0.3 },
-  ];
-
-  return sources
-    .filter((item) => item.amountAud > 0)
-    .map((item) => ({
-      ...item,
-      recoverableAud: Number((item.amountAud * item.recoveryRate).toFixed(2)),
-    }));
 }
 
 function buildDefaultSupplierRecommendations(
@@ -150,8 +116,8 @@ export function normalizeWeeklyMetrics(raw: unknown): WeeklyMetricsJSON {
     const isV21 = (v2 as { contractVersion?: string }).contractVersion === "2.1";
     const flags = legacyExcessFlags(v2 as unknown as WeeklyMetricsV1 & WeeklyMetricsV2);
     const totalAud =
-      v2.totalPurchaseExcessAud ?? (v2.totalWasteAud as number | null | undefined) ?? null;
-    // Fix legacy V2.0 breakdowns that used source "waste": reinterpret as unexplained.
+      getTotalPurchaseExcessAud(v2);
+    // Relabel legacy components without recalculating historical amounts or rates.
     const rawBreakdown = (v2.recoverableBreakdown ?? []) as Array<
       RecoverableBreakdownItem & { source: string }
     >;
@@ -160,8 +126,8 @@ export function normalizeWeeklyMetrics(raw: unknown): WeeklyMetricsJSON {
         ? {
             source: "unexplained" as const,
             amountAud: item.amountAud,
-            recoveryRate: 0.3,
-            recoverableAud: Number((item.amountAud * 0.3).toFixed(2)),
+            recoveryRate: item.recoveryRate,
+            recoverableAud: item.recoverableAud,
           }
         : (item as RecoverableBreakdownItem),
     );
@@ -171,7 +137,8 @@ export function normalizeWeeklyMetrics(raw: unknown): WeeklyMetricsJSON {
       methodologyVersion:
         v2.methodologyVersion ?? (isV21 ? "v2.1-purchase-variance" : "v2.0-legacy"),
       purchaseExcessFlags: (v2.purchaseExcessFlags as PurchaseExcessAlert[] | undefined) ?? flags,
-      totalPurchaseExcessAud: v2.totalPurchaseExcessAud ?? totalAud,
+      totalPurchaseExcessAud: totalAud,
+      totalPurchaseExcess_kg: getTotalPurchaseExcessKg(v2),
       potentialSavingsAud: v2.potentialSavingsAud ?? v2.recoverableMarginAud ?? 0,
       recoverableMarginAud: v2.recoverableMarginAud ?? v2.potentialSavingsAud ?? 0,
       recoverableBreakdown,
@@ -182,12 +149,13 @@ export function normalizeWeeklyMetrics(raw: unknown): WeeklyMetricsJSON {
   }
 
   const v1 = metrics as WeeklyMetricsV1;
-  const recoverableBreakdown = buildDefaultRecoverableBreakdown(v1);
+  // A historical total is not evidence for a newly calculated breakdown.
+  const recoverableBreakdown: RecoverableBreakdownItem[] = [];
 
   return {
     ...v1,
     contractVersion: "2.1",
-    methodologyVersion: "v2.1-purchase-variance",
+    methodologyVersion: "v1-legacy",
     purchaseExcessFlags: legacyExcessFlags(v1),
     totalPurchaseExcess_kg: legacyExcessKg(v1),
     totalPurchaseExcessAud: legacyExcessAud(v1),

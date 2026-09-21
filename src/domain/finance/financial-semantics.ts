@@ -72,7 +72,7 @@ export function getTotalPurchaseExcessAud(metrics: {
   totalPurchaseExcessAud?: number | null;
   totalWasteAud?: number | null;
 }): number | null {
-  if (metrics.totalPurchaseExcessAud != null) return metrics.totalPurchaseExcessAud;
+  if (metrics.totalPurchaseExcessAud !== undefined) return metrics.totalPurchaseExcessAud;
   if (metrics.totalWasteAud != null) return metrics.totalWasteAud;
   return null;
 }
@@ -81,7 +81,7 @@ export function getTotalPurchaseExcessKg(metrics: {
   totalPurchaseExcess_kg?: number | null;
   totalWaste_kg?: number | null;
 }): number | null {
-  if (metrics.totalPurchaseExcess_kg != null) return metrics.totalPurchaseExcess_kg;
+  if (metrics.totalPurchaseExcess_kg !== undefined) return metrics.totalPurchaseExcess_kg;
   if (metrics.totalWaste_kg != null) return metrics.totalWaste_kg;
   return null;
 }
