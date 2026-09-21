@@ -20,7 +20,7 @@ import {
 } from "@/components/reports/report-detector-panels";
 import { Button } from "@/components/ui/button";
 import { deriveInsights } from "@/domain/insights/derive";
-import { getPurchaseExcessFlags, getTotalPurchaseExcessAud, getTotalPurchaseExcessKg } from "@/domain/finance/financial-semantics";
+import { getPurchaseExcessFlags, getTotalPurchaseExcessKg } from "@/domain/finance/financial-semantics";
 import { formatAud, formatKg, formatPct } from "@/lib/format";
 import { requireTenantRestaurantId } from "@/lib/tenant";
 import { getWeeklyReportContext } from "@/services/reports/report-context";

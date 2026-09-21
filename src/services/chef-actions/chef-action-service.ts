@@ -7,6 +7,7 @@
 // Bulk writes only: createMany + single $transaction (P6).
 
 import { prisma } from "@/lib/db";
+import { getOptionalPrismaDelegate } from "@/lib/prisma-compat";
 import { Prisma, ChefActionStatus, ChefActionOwner } from "@prisma/client";
 import {
   buildChefActions,
@@ -16,6 +17,10 @@ import {
   verifyActionOutcome,
   type VerifiedOutcome,
 } from "@/domain/chef-actions/verifyChefActions";
+import {
+  observeSpendMovement,
+  type OutcomeAssessmentStatus,
+} from "@/domain/chef-actions/outcomeAssessment";
 import type { WeeklyMetricsJSON, IngredientMetric } from "@/domain/types";
 
 export class ChefActionNotFoundError extends Error {
@@ -234,19 +239,34 @@ export interface VerifySummary {
   verified: number;
   improved: number;
   worsened: number;
+  insufficientEvidence: number;
+  assessmentsCreated: number;
+}
+
+export interface SerializedOutcomeAssessment {
+  id: string;
+  chefActionId: string;
+  observedOutcome: OutcomeAssessmentStatus;
+  attributableBenefitAud: number | null;
+  methodologyType: string;
+  limitations: string | null;
+  evaluatedAt: string;
 }
 
 /**
- * Week N+1 auto-verification: for each open/done action of the prior report,
- * compare ingredient spend N vs N+1 and stamp outcome + delta + note.
- * DONE actions and improved outcomes close as VERIFIED; open actions with
- * flat/worsened spend stay PENDING with the evidence attached.
+ * Week N+1 outcome evaluation (non-causal).
+ * For each PENDING/DONE action of the prior report, records a spend
+ * OBSERVATION as a new ActionOutcomeAssessment row (methodology
+ * legacy-spend-delta-v1, attributableBenefitAud always null).
+ * Only chef-completed (DONE) actions close as VERIFIED (legacy execution
+ * closure) — spend improvement alone never closes an unexecuted action and
+ * never claims attributable benefit. Re-evaluation appends a new row.
  */
 export async function verifyPriorChefActions(params: {
   restaurantId: string;
   priorReportId: string;
-  priorMetrics: Pick<WeeklyMetricsJSON, "ingredientBreakdown">;
-  currentMetrics: Pick<WeeklyMetricsJSON, "ingredientBreakdown">;
+  priorMetrics: Pick<WeeklyMetricsJSON, "ingredientBreakdown" | "salesTotal" | "salesDaysCount">;
+  currentMetrics: Pick<WeeklyMetricsJSON, "ingredientBreakdown" | "salesTotal" | "salesDaysCount">;
 }): Promise<VerifySummary> {
   const { restaurantId, priorReportId, priorMetrics, currentMetrics } = params;
 
@@ -263,39 +283,137 @@ export async function verifyPriorChefActions(params: {
     verified: 0,
     improved: 0,
     worsened: 0,
+    insufficientEvidence: 0,
+    assessmentsCreated: 0,
   };
   if (open.length === 0) return summary;
 
   const priorMaps = spendMaps(priorMetrics.ingredientBreakdown ?? []);
   const currentMaps = spendMaps(currentMetrics.ingredientBreakdown ?? []);
 
+  const assessmentDelegate = getOptionalPrismaDelegate<{
+    create: (args: unknown) => Promise<unknown>;
+  }>("actionOutcomeAssessment", "Action outcome assessments");
+
   const writes: Array<ReturnType<typeof prisma.chefAction.update>> = [];
+  const assessmentWrites: Array<Promise<unknown>> = [];
   for (const action of open) {
     const priorSpend = lookupSpend(priorMaps, action.ingredientId, action.ingredientName);
     const currentSpend = lookupSpend(currentMaps, action.ingredientId, action.ingredientName);
+    const observation = observeSpendMovement({
+      priorSpendAud: priorSpend,
+      currentSpendAud: currentSpend,
+      priorSalesTotal: priorMetrics.salesTotal ?? null,
+      currentSalesTotal: currentMetrics.salesTotal ?? null,
+      priorSalesDays: priorMetrics.salesDaysCount ?? null,
+      currentSalesDays: currentMetrics.salesDaysCount ?? null,
+      ingredientName: action.ingredientName,
+    });
+    // Legacy stamp for readers of old snapshots (observation mapped, no causal claim).
     const verification = verifyActionOutcome(priorSpend, currentSpend, action.ingredientName);
-    if (!verification) continue;
+    if (!verification && observation.observedDeltaAud == null) {
+      if (observation.status === "INSUFFICIENT_EVIDENCE") summary.insufficientEvidence++;
+      // Still record the assessment: missing spend IS the evidence.
+      if (assessmentDelegate?.create) {
+        assessmentWrites.push(
+          assessmentDelegate.create({
+            data: {
+              restaurantId,
+              chefActionId: action.id,
+              methodologyType: "legacy_spend_delta_v1",
+              methodologyVersion: "legacy-spend-delta-v1/2026-09-21",
+              evidenceRefs: {
+                priorSpendAud: priorSpend,
+                currentSpendAud: currentSpend,
+              },
+              observedOutcome: "INSUFFICIENT_EVIDENCE",
+              attributableBenefitAud: null,
+              limitations: observation.reason,
+            },
+          }),
+        );
+        summary.assessmentsCreated++;
+      }
+      continue;
+    }
 
-    const closes =
-      action.status === ChefActionStatus.DONE || verification.outcome === "improved";
-    if (verification.outcome === "improved") summary.improved++;
-    if (verification.outcome === "worsened") summary.worsened++;
+    // Only chef-completed actions close. Improvement without execution stays open.
+    const closes = action.status === ChefActionStatus.DONE;
+    if (observation.status === "OBSERVED_IMPROVEMENT") summary.improved++;
+    if (observation.status === "OBSERVED_DETERIORATION") summary.worsened++;
+    if (observation.status === "INSUFFICIENT_EVIDENCE") summary.insufficientEvidence++;
     if (closes) summary.verified++;
 
     writes.push(
       prisma.chefAction.update({
         where: { id: action.id },
         data: {
-          verifiedOutcome: verification.outcome,
-          verifiedDeltaAud: verification.deltaAud,
-          verificationNote: verification.note,
+          verifiedOutcome: verification?.outcome ?? "unchanged",
+          verifiedDeltaAud: observation.observedDeltaAud ?? verification?.deltaAud ?? 0,
+          verificationNote: observation.reason,
           ...(closes ? { status: ChefActionStatus.VERIFIED } : {}),
         },
       }),
     );
+
+    if (assessmentDelegate?.create) {
+      assessmentWrites.push(
+        assessmentDelegate.create({
+          data: {
+            restaurantId,
+            chefActionId: action.id,
+            methodologyType: "legacy_spend_delta_v1",
+            methodologyVersion: "legacy-spend-delta-v1/2026-09-21",
+            evidenceRefs: {
+              priorSpendAud: priorSpend,
+              currentSpendAud: currentSpend,
+              priorSalesTotal: priorMetrics.salesTotal ?? null,
+              currentSalesTotal: currentMetrics.salesTotal ?? null,
+            },
+            observedOutcome: observation.status,
+            attributableBenefitAud: null,
+            limitations: observation.reason,
+          },
+        }),
+      );
+      summary.assessmentsCreated++;
+    }
   }
 
-  // P6: one transaction, no per-row awaits in a loop.
+  // P6: one transaction for chef_action stamps, then assessments (best-effort).
   if (writes.length > 0) await prisma.$transaction(writes);
+  if (assessmentWrites.length > 0) await Promise.allSettled(assessmentWrites);
   return summary;
+}
+
+export async function listOutcomeAssessments(
+  chefActionId: string,
+  restaurantId: string,
+): Promise<SerializedOutcomeAssessment[]> {
+  const delegate = getOptionalPrismaDelegate<{
+    findMany: (args: unknown) => Promise<Array<{
+      id: string;
+      chefActionId: string;
+      observedOutcome: string;
+      attributableBenefitAud: { toString: () => string } | number | null;
+      methodologyType: string;
+      limitations: string | null;
+      evaluatedAt: Date;
+    }>>;
+  }>("actionOutcomeAssessment", "Action outcome assessments");
+  if (!delegate?.findMany) return [];
+  const rows = await delegate.findMany({
+    where: { chefActionId, restaurantId },
+    orderBy: { evaluatedAt: "asc" },
+  });
+  return rows.map((row) => ({
+    id: row.id,
+    chefActionId: row.chefActionId,
+    observedOutcome: row.observedOutcome as OutcomeAssessmentStatus,
+    attributableBenefitAud:
+      row.attributableBenefitAud != null ? Number(row.attributableBenefitAud.toString()) : null,
+    methodologyType: row.methodologyType,
+    limitations: row.limitations,
+    evaluatedAt: row.evaluatedAt.toISOString(),
+  }));
 }

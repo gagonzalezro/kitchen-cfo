@@ -122,6 +122,25 @@ enum ChefActionOwner {
   SHARED
 }
 
+// — Action Outcome Assessments —
+// Execution (ChefAction.status) is separate from outcome (rows below).
+// VERIFIED on ChefAction is legacy (closed under the old causal spend rule)
+// and is never written for new assessments. Re-evaluation appends a row.
+
+enum OutcomeAssessmentStatus {
+  NOT_EVALUATED
+  INSUFFICIENT_EVIDENCE
+  OBSERVED_IMPROVEMENT
+  NO_OBSERVED_IMPROVEMENT
+  OBSERVED_DETERIORATION
+  ATTRIBUTABLE_BENEFIT
+}
+
+enum OutcomeMethodologyType {
+  legacy_spend_delta_v1
+  price_change_v1
+}
+
 // — Modules & Bookings —
 
 enum ModuleId {
@@ -193,6 +212,7 @@ model Restaurant {
   actionMemories      ActionMemory[]
   prepItems           PrepItem[]
   chefActions         ChefAction[]
+  outcomeAssessments  ActionOutcomeAssessment[]
 
   @@index([parentId])
   @@index([chainId])
@@ -658,7 +678,7 @@ model ChefAction {
   dueDate         DateTime?        @db.Date
   status          ChefActionStatus @default(PENDING)
   completedAt     DateTime?
-  verifiedOutcome String?          // "improved" | "unchanged" | "worsened"
+  verifiedOutcome String?          // legacy methodology "legacy-spend-delta-v1": "improved" | "unchanged" | "worsened"
   verifiedDeltaAud Decimal?        @db.Decimal(10, 2) // priorSpend - currentSpend (+ = saved)
   verificationNote String?
   impactAud       Decimal          @default(0) @db.Decimal(10, 2)
@@ -667,10 +687,35 @@ model ChefAction {
 
   restaurant   Restaurant   @relation(fields: [restaurantId], references: [id])
   weeklyReport WeeklyReport @relation(fields: [weeklyReportId], references: [id], onDelete: Cascade)
+  assessments  ActionOutcomeAssessment[]
 
   @@unique([weeklyReportId, actionKey])
   @@index([restaurantId, status])
   @@index([weeklyReportId])
+}
+
+model ActionOutcomeAssessment {
+  id                     String                   @id @default(cuid())
+  restaurantId           String
+  chefActionId           String
+  baselineWeekStart      DateTime?                @db.Date
+  baselineWeekEnd        DateTime?                @db.Date
+  evaluatedWeekStart     DateTime?                @db.Date
+  evaluatedWeekEnd       DateTime?                @db.Date
+  methodologyType        OutcomeMethodologyType   @default(legacy_spend_delta_v1)
+  methodologyVersion     String                   @default("legacy-spend-delta-v1/2026-09-21")
+  evidenceRefs           Json?                    // [{kind, ref, detail}] pointers to spend/price/stock evidence
+  observedOutcome        OutcomeAssessmentStatus  @default(NOT_EVALUATED)
+  attributableBenefitAud Decimal?                 @db.Decimal(10, 2) // null unless methodology proves benefit
+  limitations            String?
+  evaluatedAt            DateTime                 @default(now())
+  createdAt              DateTime                 @default(now())
+
+  restaurant Restaurant @relation(fields: [restaurantId], references: [id])
+  chefAction ChefAction @relation(fields: [chefActionId], references: [id], onDelete: Cascade)
+
+  @@index([chefActionId, evaluatedAt])
+  @@index([restaurantId, observedOutcome])
 }
 
 // — Prep List —

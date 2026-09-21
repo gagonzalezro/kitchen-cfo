@@ -14,6 +14,10 @@ const mockPrisma = vi.hoisted(() => ({
     updateMany: vi.fn(),
     update: vi.fn(),
   },
+  actionOutcomeAssessment: {
+    create: vi.fn(),
+    findMany: vi.fn(),
+  },
   weeklyReport: {
     findFirst: vi.fn(),
   },
@@ -176,22 +180,28 @@ describe("verifyPriorChefActions", () => {
       costActualAud: e.spend,
     }));
 
-  it("closes improved actions as VERIFIED in a single transaction", async () => {
+  const metricsWithSales = (
+    entries: Array<{ id: string; name: string; spend: number }>,
+    salesTotal = 2000,
+  ) => ({
+    ingredientBreakdown: breakdown(entries),
+    salesTotal,
+    salesDaysCount: 7,
+  });
+
+  it("closes DONE actions as VERIFIED with observation (never attributed benefit)", async () => {
     mockPrisma.chefAction.findMany.mockResolvedValue([
       row({ id: "act-1", status: ChefActionStatus.DONE }),
     ]);
     mockPrisma.chefAction.update.mockImplementation((args: unknown) => args);
+    mockPrisma.actionOutcomeAssessment.create.mockResolvedValue({ id: "ass-1" });
     mockPrisma.$transaction.mockResolvedValue([]);
 
     const summary = await verifyPriorChefActions({
       restaurantId: "rest-1",
       priorReportId: "rep-n",
-      priorMetrics: {
-        ingredientBreakdown: breakdown([{ id: "ing-chicken", name: "Chicken Breast", spend: 380 }]),
-      } as never,
-      currentMetrics: {
-        ingredientBreakdown: breakdown([{ id: "ing-chicken", name: "Chicken Breast", spend: 260 }]),
-      } as never,
+      priorMetrics: metricsWithSales([{ id: "ing-chicken", name: "Chicken Breast", spend: 380 }]) as never,
+      currentMetrics: metricsWithSales([{ id: "ing-chicken", name: "Chicken Breast", spend: 260 }]) as never,
     });
 
     expect(summary).toMatchObject({ checked: 1, verified: 1, improved: 1 });
@@ -206,6 +216,86 @@ describe("verifyPriorChefActions", () => {
       verifiedDeltaAud: 120,
       status: ChefActionStatus.VERIFIED,
     });
+    // Assessment appended with null attributable benefit (legacy methodology).
+    expect(mockPrisma.actionOutcomeAssessment.create).toHaveBeenCalledOnce();
+    const assessment = mockPrisma.actionOutcomeAssessment.create.mock.calls[0][0] as {
+      data: Record<string, unknown>;
+    };
+    expect(assessment.data).toMatchObject({
+      observedOutcome: "OBSERVED_IMPROVEMENT",
+      attributableBenefitAud: null,
+    });
+  });
+
+  it("keeps PENDING actions open even when spend improved (no execution, no close)", async () => {
+    mockPrisma.chefAction.findMany.mockResolvedValue([
+      row({ id: "act-pending", status: ChefActionStatus.PENDING }),
+    ]);
+    mockPrisma.chefAction.update.mockImplementation((args: unknown) => args);
+    mockPrisma.actionOutcomeAssessment.create.mockResolvedValue({ id: "ass-2" });
+    mockPrisma.$transaction.mockResolvedValue([]);
+
+    const summary = await verifyPriorChefActions({
+      restaurantId: "rest-1",
+      priorReportId: "rep-n",
+      priorMetrics: metricsWithSales([{ id: "ing-chicken", name: "Chicken Breast", spend: 380 }]) as never,
+      currentMetrics: metricsWithSales([{ id: "ing-chicken", name: "Chicken Breast", spend: 260 }]) as never,
+    });
+
+    expect(summary).toMatchObject({ checked: 1, verified: 0, improved: 1 });
+    const writes = mockPrisma.$transaction.mock.calls[0][0] as Array<unknown>;
+    const data = (writes[0] as unknown as { data: Record<string, unknown> }).data;
+    expect(data.status).toBeUndefined();
+    expect(mockPrisma.actionOutcomeAssessment.create).toHaveBeenCalledOnce();
+  });
+
+  it("records INSUFFICIENT_EVIDENCE when spend falls with sales (volume unresolved)", async () => {
+    mockPrisma.chefAction.findMany.mockResolvedValue([
+      row({ id: "act-3", status: ChefActionStatus.PENDING }),
+    ]);
+    mockPrisma.chefAction.update.mockImplementation((args: unknown) => args);
+    mockPrisma.actionOutcomeAssessment.create.mockResolvedValue({ id: "ass-3" });
+    mockPrisma.$transaction.mockResolvedValue([]);
+
+    const summary = await verifyPriorChefActions({
+      restaurantId: "rest-1",
+      priorReportId: "rep-n",
+      priorMetrics: metricsWithSales([{ id: "ing-chicken", name: "Chicken Breast", spend: 380 }], 2000) as never,
+      currentMetrics: metricsWithSales([{ id: "ing-chicken", name: "Chicken Breast", spend: 260 }], 1300) as never,
+    });
+
+    expect(summary).toMatchObject({ checked: 1, verified: 0, insufficientEvidence: 1 });
+    const assessment = mockPrisma.actionOutcomeAssessment.create.mock.calls[0][0] as {
+      data: Record<string, unknown>;
+    };
+    expect(assessment.data).toMatchObject({
+      observedOutcome: "INSUFFICIENT_EVIDENCE",
+      attributableBenefitAud: null,
+    });
+  });
+
+  it("re-evaluation appends a new assessment (no overwrite, no duplicate benefit)", async () => {
+    mockPrisma.chefAction.findMany.mockResolvedValue([
+      row({ id: "act-1", status: ChefActionStatus.DONE }),
+    ]);
+    mockPrisma.chefAction.update.mockImplementation((args: unknown) => args);
+    mockPrisma.actionOutcomeAssessment.create.mockResolvedValue({ id: "ass-x" });
+    mockPrisma.$transaction.mockResolvedValue([]);
+
+    const input = {
+      restaurantId: "rest-1",
+      priorReportId: "rep-n",
+      priorMetrics: metricsWithSales([{ id: "ing-chicken", name: "Chicken Breast", spend: 380 }]) as never,
+      currentMetrics: metricsWithSales([{ id: "ing-chicken", name: "Chicken Breast", spend: 260 }]) as never,
+    };
+    await verifyPriorChefActions(input);
+    await verifyPriorChefActions(input);
+
+    expect(mockPrisma.actionOutcomeAssessment.create).toHaveBeenCalledTimes(2);
+    for (const call of mockPrisma.actionOutcomeAssessment.create.mock.calls) {
+      const data = (call[0] as { data: Record<string, unknown> }).data;
+      expect(data.attributableBenefitAud).toBeNull();
+    }
   });
 
   it("keeps worsened PENDING actions open with evidence attached", async () => {
@@ -213,17 +303,14 @@ describe("verifyPriorChefActions", () => {
       row({ id: "act-2", status: ChefActionStatus.PENDING }),
     ]);
     mockPrisma.chefAction.update.mockImplementation((args: unknown) => args);
+    mockPrisma.actionOutcomeAssessment.create.mockResolvedValue({ id: "ass-4" });
     mockPrisma.$transaction.mockResolvedValue([]);
 
     const summary = await verifyPriorChefActions({
       restaurantId: "rest-1",
       priorReportId: "rep-n",
-      priorMetrics: {
-        ingredientBreakdown: breakdown([{ id: "ing-chicken", name: "Chicken Breast", spend: 200 }]),
-      } as never,
-      currentMetrics: {
-        ingredientBreakdown: breakdown([{ id: "ing-chicken", name: "Chicken Breast", spend: 260 }]),
-      } as never,
+      priorMetrics: metricsWithSales([{ id: "ing-chicken", name: "Chicken Breast", spend: 200 }]) as never,
+      currentMetrics: metricsWithSales([{ id: "ing-chicken", name: "Chicken Breast", spend: 260 }]) as never,
     });
 
     expect(summary).toMatchObject({ checked: 1, verified: 0, worsened: 1 });
