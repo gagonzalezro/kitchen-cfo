@@ -1,0 +1,17 @@
+{
+  "Doc": {
+    "VendorName": "Validation Supplier",
+    "Number": "VALIDATION-W2",
+    "Date": "07/09/2026"
+  },
+  "Items": [
+    {
+      "Name": "Validation Chicken",
+      "Quantity": 15,
+      "ReceiveQuantity": 15,
+      "Price": 20,
+      "Total": 300,
+      "ItemMeasureTypeName": "Kg"
+    }
+  ]
+}

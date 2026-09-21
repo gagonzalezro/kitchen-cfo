@@ -1,0 +1,19 @@
+// Template only. Copy to repository root as playwright.staging.config.ts.
+import { defineConfig, devices } from "@playwright/test";
+import path from "node:path";
+const baseURL = process.env.E2E_BASE_URL;
+const evidence = process.env.VALIDATION_EVIDENCE_DIR;
+if (!baseURL || !evidence) throw new Error("Set E2E_BASE_URL and VALIDATION_EVIDENCE_DIR");
+if (new URL(baseURL).protocol !== "https:") throw new Error("Use the verified HTTPS staging hostname");
+export default defineConfig({
+  testDir: "./e2e-staging",
+  forbidOnly: true,
+  fullyParallel: false,
+  workers: 1,
+  retries: 0,
+  timeout: 60_000,
+  outputDir: path.join(evidence, "playwright-artifacts"),
+  reporter: [["list"], ["json", { outputFile: path.join(evidence, "playwright.json") }]],
+  use: { ...devices["Desktop Chrome"], baseURL, trace: "on", screenshot: "only-on-failure" },
+  // No localhost webServer, no inherited dev-auth setup.
+});

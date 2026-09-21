@@ -1,0 +1,35 @@
+{
+  "kind": "Synthetic independent arithmetic oracle, not a captured application result",
+  "week1": {
+    "salesDays": 7,
+    "unitsSold": 150,
+    "salesAud": "3000.00",
+    "purchasedKg": "15.0000",
+    "purchaseAud": "330.00",
+    "purchaseToSalesPct": "11.00"
+  },
+  "week2": {
+    "salesDays": 7,
+    "unitsSold": 150,
+    "salesAud": "3000.00",
+    "purchasedKg": "15.0000",
+    "purchaseAud": "300.00",
+    "purchaseToSalesPct": "10.00"
+  },
+  "priceCase": {
+    "baselineAudPerKg": "22.00",
+    "currentAudPerKg": "20.00",
+    "eligibleKg": "15.0000",
+    "estimatedBenefitAud": "30.00",
+    "requires": "Verified comparable evidence and valid execution timeline; unavailable until E03 is implemented"
+  },
+  "legacy": {
+    "attributableBenefitAud": null
+  },
+  "notSpecified": [
+    "DCI",
+    "recoverableMarginAud",
+    "theoreticalVarianceAud",
+    "numberOfActions"
+  ]
+}
