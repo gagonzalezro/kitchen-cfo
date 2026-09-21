@@ -55,6 +55,17 @@ vi.mock("@/services/feature-flags/feature-flag-service", () => ({
   resolveFlags,
 }));
 
+vi.mock("@/services/modules/module-access-service", () => ({
+  assertAutomationAllowed: vi.fn(async () => ({
+    moduleId: "FINANCIAL_CORE",
+    canReadHistory: true,
+    canWrite: true,
+    canRunAutomation: true,
+    canExport: true,
+    reasons: [],
+  })),
+}));
+
 describe("runReportPipeline narrative isolation", () => {
   beforeEach(() => {
     vi.clearAllMocks();

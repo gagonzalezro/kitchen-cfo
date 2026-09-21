@@ -8,6 +8,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { createRouteLogger } from "@/lib/logger";
 import { requirePermission } from "@/lib/route-guards";
 import { handleTenantError } from "@/lib/tenant";
+import { assertAutomationAllowed } from "@/services/modules/module-access-service";
 import { GenerateReportSchema } from "@/domain/schemas/reports";
 import { validateReportReadiness } from "@/application/usecases/reports/validate-report-readiness";
 import {
@@ -24,6 +25,7 @@ export async function POST(request: NextRequest) {
 
     // ── Auth + tenant ──
     const { restaurantId, brandId } = await requirePermission("reports:generate");
+    await assertAutomationAllowed(restaurantId, "FINANCIAL_CORE");
 
     // ── Validate input ──
     const body = await request.json();

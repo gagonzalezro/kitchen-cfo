@@ -50,6 +50,7 @@ import {
   verifyPriorChefActions,
 } from "@/services/chef-actions/chef-action-service";
 import { pushChefBriefing } from "@/services/notifications/whatsapp";
+import { assertAutomationAllowed } from "@/services/modules/module-access-service";
 
 // Re-export so callers can catch it without importing from engine
 export { EngineGuardrailError };
@@ -123,6 +124,9 @@ export async function runReportPipeline(input: PipelineInput): Promise<PipelineR
 
   const log = createRouteLogger(`pipeline/${restaurantId}/${weekStart}`, requestId);
   log.info("start", { triggeredBy });
+
+  // Fail fast: no partial writes when automations are blocked for this restaurant.
+  await assertAutomationAllowed(restaurantId, "FINANCIAL_CORE");
 
   const reportRun = getOptionalPrismaDelegate<{
     findFirst: (args: unknown) => Promise<{ id: string } | null>;

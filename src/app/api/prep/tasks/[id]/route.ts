@@ -5,6 +5,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { requirePermission } from "@/lib/route-guards";
 import { handleTenantError } from "@/lib/tenant";
+import { requireModuleWrite } from "@/services/modules/module-access-service";
 import { PrepNotFoundError, updatePrepTask } from "@/services/prep/prep-service";
 
 const PREP_FEEDBACK = ["LEFTOVER", "JUST_RIGHT", "RAN_OUT"] as const;
@@ -24,6 +25,7 @@ export async function PATCH(
 ) {
   try {
     const { restaurantId } = await requirePermission("prep:write");
+    await requireModuleWrite(restaurantId, "PREP");
     const { id } = await params;
     const body = await request.json();
     const parsed = UpdatePrepTaskSchema.safeParse(body);

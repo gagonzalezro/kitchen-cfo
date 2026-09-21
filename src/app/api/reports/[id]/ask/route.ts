@@ -3,6 +3,7 @@ import { z } from "zod";
 import { createRouteLogger } from "@/lib/logger";
 import { requirePermission } from "@/lib/route-guards";
 import { handleTenantError } from "@/lib/tenant";
+import { assertAutomationAllowed } from "@/services/modules/module-access-service";
 import { answerReportQuestion } from "@/services/llm/report-assistant";
 import { isRestaurantFlagEnabled } from "@/services/feature-flags/feature-flag-service";
 import { getLocalModelAvailability } from "@/services/llm/local-model";
@@ -21,6 +22,7 @@ export async function POST(
 
   try {
     const { restaurantId } = await requirePermission("reports:view");
+    await assertAutomationAllowed(restaurantId, "INTELLIGENCE");
     const { id } = await params;
     const body = AskReportSchema.safeParse(await request.json());
 

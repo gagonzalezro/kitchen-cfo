@@ -3,6 +3,7 @@ import { z } from "zod";
 import { createRouteLogger } from "@/lib/logger";
 import { requirePermission } from "@/lib/route-guards";
 import { handleTenantError } from "@/lib/tenant";
+import { requireModuleRead } from "@/services/modules/module-access-service";
 import { isRestaurantFlagEnabled } from "@/services/feature-flags/feature-flag-service";
 import { generateIntelligenceSummary } from "@/services/llm/intelligence-summary";
 import { getLocalModelAvailability } from "@/services/llm/local-model";
@@ -21,6 +22,7 @@ export async function GET(request: NextRequest) {
 
   try {
     const { restaurantId } = await requirePermission("reports:view");
+    await requireModuleRead(restaurantId, "INTELLIGENCE");
     const parsed = IntelligenceSummaryQuerySchema.safeParse({
       view: request.nextUrl.searchParams.get("view") ?? undefined,
       weeks: request.nextUrl.searchParams.get("weeks") ?? undefined,

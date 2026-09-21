@@ -6,6 +6,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requirePermission } from "@/lib/route-guards";
 import { handleTenantError } from "@/lib/tenant";
+import { requireModuleRead } from "@/services/modules/module-access-service";
 import { getTasksForDate, todayForRestaurant } from "@/services/prep/prep-service";
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -13,6 +14,7 @@ const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 export async function GET(request: NextRequest) {
   try {
     const { restaurantId } = await requirePermission("prep:write");
+    await requireModuleRead(restaurantId, "PREP");
 
     const dateParam = request.nextUrl.searchParams.get("date");
     let date: Date;

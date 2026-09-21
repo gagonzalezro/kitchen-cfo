@@ -6,6 +6,7 @@
 
 import { getOptionalPrismaDelegate } from "@/lib/prisma-compat";
 import type { ModuleId } from "@/domain/modules/module-catalog";
+import { Prisma } from "@prisma/client";
 
 type GrantInput = {
   restaurantId: string;
@@ -37,18 +38,20 @@ async function logEvent(params: {
     create: (args: unknown) => Promise<unknown>;
   }>("moduleAccessEvent", "Module access events");
   if (!delegate?.create) return;
-  await delegate
-    .create({
+  try {
+    await delegate.create({
       data: {
         restaurantId: params.restaurantId,
         moduleId: params.moduleId,
         kind: params.kind,
         actor: params.actor,
         reason: params.reason ?? null,
-        metadata: (params.metadata ?? null) as unknown as undefined,
+        metadata: (params.metadata ?? null) as unknown as Prisma.InputJsonValue,
       },
-    })
-    .catch(() => undefined);
+    });
+  } catch {
+    // best-effort audit trail
+  }
 }
 
 /** Admin-only commercial grant (pilots, trials, contracts). No Stripe needed. */

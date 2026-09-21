@@ -6,7 +6,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { requirePermission } from "@/lib/route-guards";
 import { handleTenantError } from "@/lib/tenant";
-import { requireModuleRead, requireModuleWrite } from "@/services/bookings/module-guard";
+import { requireModuleRead, requireModuleWrite } from "@/services/modules/module-access-service";
 import {
   BookingsError,
   getBookingSettings,

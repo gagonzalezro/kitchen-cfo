@@ -8,6 +8,7 @@ import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { requirePermission } from "@/lib/route-guards";
 import { handleTenantError } from "@/lib/tenant";
+import { requireModuleWrite } from "@/services/modules/module-access-service";
 import {
   deactivatePrepItem,
   PrepNotFoundError,
@@ -49,6 +50,7 @@ export async function PATCH(
 ) {
   try {
     const { restaurantId, brandId } = await requirePermission("prep:write");
+    await requireModuleWrite(restaurantId, "PREP");
     const { id } = await params;
     const body = await request.json();
     const parsed = UpdatePrepItemSchema.safeParse(body);
@@ -117,6 +119,7 @@ export async function DELETE(
 ) {
   try {
     const { restaurantId } = await requirePermission("prep:write");
+    await requireModuleWrite(restaurantId, "PREP");
     const { id } = await params;
     await deactivatePrepItem(restaurantId, id);
     return NextResponse.json({ success: true });

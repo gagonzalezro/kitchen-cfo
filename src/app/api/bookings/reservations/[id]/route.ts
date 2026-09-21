@@ -7,7 +7,7 @@ import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { requirePermission } from "@/lib/route-guards";
 import { handleTenantError } from "@/lib/tenant";
-import { requireModuleRead, requireModuleWrite } from "@/services/bookings/module-guard";
+import { requireModuleRead, requireModuleWrite } from "@/services/modules/module-access-service";
 import {
   BookingsError,
   listReservationEvents,

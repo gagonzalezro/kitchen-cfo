@@ -8,6 +8,7 @@ import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { requirePermission } from "@/lib/route-guards";
 import { handleTenantError } from "@/lib/tenant";
+import { requireModuleRead, requireModuleWrite } from "@/services/modules/module-access-service";
 import { createPrepItem, listPrepItems } from "@/services/prep/prep-service";
 
 const PREP_ITEM_TYPES = ["PREPARATION", "INGREDIENT"] as const;
@@ -41,6 +42,7 @@ async function ingredientBelongsToBrand(ingredientId: string, brandId: string) {
 export async function GET(request: NextRequest) {
   try {
     const { restaurantId } = await requirePermission("prep:write");
+    await requireModuleRead(restaurantId, "PREP");
     const includeInactive =
       request.nextUrl.searchParams.get("includeInactive") === "true";
     const items = await listPrepItems(restaurantId, includeInactive);
@@ -53,6 +55,7 @@ export async function GET(request: NextRequest) {
 export async function POST(request: NextRequest) {
   try {
     const { restaurantId, brandId } = await requirePermission("prep:write");
+    await requireModuleWrite(restaurantId, "PREP");
     const body = await request.json();
     const parsed = CreatePrepItemSchema.safeParse(body);
     if (!parsed.success) {

@@ -140,6 +140,49 @@ vi.mock("@/services/email/sendReport", () => ({
   sendChefReport: vi.fn(),
 }));
 
+vi.mock("@/services/modules/module-access-service", () => ({
+  getModuleAccess: vi.fn(async () => ({
+    moduleId: "FINANCIAL_CORE",
+    canReadHistory: true,
+    canWrite: true,
+    canRunAutomation: true,
+    canExport: true,
+    reasons: [],
+  })),
+  requireModuleRead: vi.fn(async (r: string, m: string) => ({
+    moduleId: m,
+    canReadHistory: true,
+    canWrite: true,
+    canRunAutomation: true,
+    canExport: true,
+    reasons: [],
+  })),
+  requireModuleWrite: vi.fn(async (r: string, m: string) => ({
+    moduleId: m,
+    canReadHistory: true,
+    canWrite: true,
+    canRunAutomation: true,
+    canExport: true,
+    reasons: [],
+  })),
+  assertExportAllowed: vi.fn(async (r: string, m: string) => ({
+    moduleId: m,
+    canReadHistory: true,
+    canWrite: true,
+    canRunAutomation: true,
+    canExport: true,
+    reasons: [],
+  })),
+  assertAutomationAllowed: vi.fn(async (r: string, m: string) => ({
+    moduleId: m,
+    canReadHistory: true,
+    canWrite: true,
+    canRunAutomation: true,
+    canExport: true,
+    reasons: [],
+  })),
+}));
+
 describe("runReportPipeline (mocked)", () => {
   beforeEach(() => {
     vi.clearAllMocks();

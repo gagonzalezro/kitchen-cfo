@@ -6,6 +6,7 @@
 import type { ReservationActor, ReservationStatus } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import { getModuleStatus } from "@/services/bookings/module-guard";
+import { requireModuleWrite } from "@/services/modules/module-access-service";
 import {
   DEFAULT_BOOKING_RULES,
   canCancelAt,
@@ -209,6 +210,7 @@ export async function createReservation(
   input: ReservationInput,
   now: Date = new Date()
 ) {
+  await requireModuleWrite(restaurantId, "BOOKINGS");
   const rules = await getBookingSettings(restaurantId);
   const { guestId, partySize, scheduledAt } = input;
   const createdBy = input.createdBy ?? "STAFF";
@@ -275,6 +277,7 @@ export async function transitionReservation(
   input: TransitionInput,
   now: Date = new Date()
 ) {
+  await requireModuleWrite(restaurantId, "BOOKINGS");
   const current = await prisma.reservation.findFirst({ where: { id, restaurantId } });
   if (!current) throw new BookingsNotFoundError("Reservation not found");
 

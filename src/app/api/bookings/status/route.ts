@@ -6,13 +6,13 @@
 import { NextResponse } from "next/server";
 import { requirePermission } from "@/lib/route-guards";
 import { handleTenantError } from "@/lib/tenant";
-import { getModuleStatus } from "@/services/bookings/module-guard";
+import { getModuleAccess } from "@/services/modules/module-access-service";
 
 export async function GET() {
   try {
     const { restaurantId } = await requirePermission("bookings:read");
-    const status = await getModuleStatus(restaurantId, "BOOKINGS");
-    return NextResponse.json(status);
+    const access = await getModuleAccess(restaurantId, "BOOKINGS");
+    return NextResponse.json(access);
   } catch (error) {
     return handleTenantError(error);
   }

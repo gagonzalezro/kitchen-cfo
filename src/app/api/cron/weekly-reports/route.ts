@@ -107,6 +107,8 @@ export async function GET(request: NextRequest) {
     }
 
     // ── Run pipeline for all eligible restaurants IN PARALLEL ──
+    // No session/module check here: runReportPipeline re-checks
+    // FINANCIAL_CORE automation per restaurant (fail fast, no partial writes).
     const pipelineJobs = await Promise.allSettled(
       eligible.map(async (restaurant) => {
         const brandId = await resolveBrandId(restaurant.id);
