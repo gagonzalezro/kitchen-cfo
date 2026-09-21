@@ -109,8 +109,7 @@ describe("module enforcement across entries", () => {
     expect(gated).toEqual([]);
   });
 
-  it("repeated grants/settings are idempotent (upsert on stable keys)", async () => {
-    mockPrisma.moduleEntitlement.upsert.mockResolvedValue({ id: "e1" });
+  it("repeated grants/settings are idempotent (upsert on stable keys)", async () => {    mockPrisma.moduleEntitlement.upsert.mockResolvedValue({ id: "e1" });
     mockPrisma.restaurantModuleSetting.upsert.mockResolvedValue({ id: "s1" });
     const grant = {
       restaurantId: "rest-1",
@@ -129,5 +128,32 @@ describe("module enforcement across entries", () => {
     await updateModuleSetting({ restaurantId: "rest-1", moduleId: "BOOKINGS", enabled: false, actor: "owner-1" });
     await updateModuleSetting({ restaurantId: "rest-1", moduleId: "BOOKINGS", enabled: false, actor: "owner-1" });
     expect(mockPrisma.restaurantModuleSetting.upsert).toHaveBeenCalledTimes(2);
+  });
+
+  it("what-if lab is gated on FINANCIAL_CORE (read / write / automation)", async () => {
+    const fs = await import("fs");
+    const path = await import("path");
+    const read = (rel: string) =>
+      fs.readFileSync(path.resolve(process.cwd(), rel), "utf8");
+    // Policy: what-if simulates on Core reports — no separate module.
+    const collection = read("src/app/api/reports/[id]/what-if/route.ts");
+    expect(collection).toMatch(/requireModuleRead\(restaurantId, "FINANCIAL_CORE"\)/);
+    expect(collection).toMatch(/requireModuleWrite\(restaurantId, "FINANCIAL_CORE"\)/);
+    expect(read("src/app/api/reports/[id]/what-if/simulate/route.ts")).toMatch(
+      /assertAutomationAllowed\(restaurantId, "FINANCIAL_CORE"\)/,
+    );
+    const scenario = read("src/app/api/reports/[id]/what-if/[scenarioId]/route.ts");
+    expect(scenario.match(/requireModuleWrite\(restaurantId, "FINANCIAL_CORE"\)/g)).toHaveLength(2);
+
+    // Paused Core: reads and saves stay open, new simulations do not start.
+    const paused = decideModuleAccess({
+      moduleId: "FINANCIAL_CORE",
+      entitlement: { flagEnabled: true },
+      setting: { enabled: false },
+      flagAvailable: true,
+    });
+    expect(paused.canReadHistory).toBe(true);
+    expect(paused.canWrite).toBe(true);
+    expect(paused.canRunAutomation).toBe(false);
   });
 });

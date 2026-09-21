@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createRouteLogger } from "@/lib/logger";
 import { requirePermission } from "@/lib/route-guards";
+import { assertAutomationAllowed } from "@/services/modules/module-access-service";
 import { handleTenantError } from "@/lib/tenant";
 import { SimulateWhatIfSchema } from "@/domain/schemas/what-if";
 import {
@@ -18,6 +19,7 @@ export async function POST(
   try {
     const { restaurantId, brandId } = await requirePermission("reports:view");
     const { id } = await params;
+    await assertAutomationAllowed(restaurantId, "FINANCIAL_CORE");
     const body = SimulateWhatIfSchema.safeParse(await request.json());
 
     if (!body.success) {

@@ -354,6 +354,7 @@ export async function runReportPipeline(input: PipelineInput): Promise<PipelineR
         const verification = await verifyPriorChefActions({
           restaurantId,
           priorReportId: priorReport.id,
+          evaluatedReportId: report.id,
           priorMetrics,
           currentMetrics: metricsJson,
         });

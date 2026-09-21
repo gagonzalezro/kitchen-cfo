@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createRouteLogger } from "@/lib/logger";
 import { requirePermission } from "@/lib/route-guards";
+import { requireModuleRead, requireModuleWrite } from "@/services/modules/module-access-service";
 import { handleTenantError } from "@/lib/tenant";
 import { SaveWhatIfScenarioSchema } from "@/domain/schemas/what-if";
 import {
@@ -21,6 +22,7 @@ export async function GET(
   try {
     const { restaurantId, brandId } = await requirePermission("reports:view");
     const { id } = await params;
+    await requireModuleRead(restaurantId, "FINANCIAL_CORE");
     const context = await loadWhatIfReportContext({
       reportId: id,
       restaurantId,
@@ -68,6 +70,7 @@ export async function POST(
   try {
     const { restaurantId, brandId } = await requirePermission("reports:view");
     const { id } = await params;
+    await requireModuleWrite(restaurantId, "FINANCIAL_CORE");
     const body = SaveWhatIfScenarioSchema.safeParse(await request.json());
 
     if (!body.success) {

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createRouteLogger } from "@/lib/logger";
 import { requirePermission } from "@/lib/route-guards";
+import { requireModuleWrite } from "@/services/modules/module-access-service";
 import { handleTenantError } from "@/lib/tenant";
 import { SaveWhatIfScenarioSchema } from "@/domain/schemas/what-if";
 import {
@@ -21,6 +22,7 @@ export async function PUT(
   try {
     const { restaurantId, brandId } = await requirePermission("reports:view");
     const { id, scenarioId } = await params;
+    await requireModuleWrite(restaurantId, "FINANCIAL_CORE");
     const body = SaveWhatIfScenarioSchema.safeParse(await request.json());
 
     if (!body.success) {
@@ -90,6 +92,7 @@ export async function DELETE(
   try {
     const { restaurantId } = await requirePermission("reports:view");
     const { id, scenarioId } = await params;
+    await requireModuleWrite(restaurantId, "FINANCIAL_CORE");
 
     await deleteWhatIfScenario({
       reportId: id,
