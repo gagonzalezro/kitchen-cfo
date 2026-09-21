@@ -175,9 +175,9 @@ ${topActions.length > 0 ? `
       </td>
       <td width="25%" style="padding:0 0 0 6px;vertical-align:top">
         <div style="background:#f0fdf4;border:1px solid #bbf7d0;border-radius:8px;padding:14px 14px 12px;text-align:left">
-          <p style="margin:0;font-size:10px;color:#166534;text-transform:uppercase;letter-spacing:1.5px;font-weight:600">Recoverable</p>
+          <p style="margin:0;font-size:10px;color:#166534;text-transform:uppercase;letter-spacing:1.5px;font-weight:600">Est. recoverable</p>
           <p style="margin:6px 0 0;font-size:22px;font-weight:700;color:#16a34a;letter-spacing:-0.5px">${formatAud(metrics.potentialSavingsAud)}</p>
-          <p style="margin:3px 0 0;font-size:11px;color:#15803d">opportunity</p>
+          <p style="margin:3px 0 0;font-size:11px;color:#15803d">estimate — not recovered cash</p>
         </div>
       </td>
     </tr>

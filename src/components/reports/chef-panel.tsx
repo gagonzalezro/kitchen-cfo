@@ -300,11 +300,11 @@ export function ChefPanel({ metrics, narrativeChef }: ChefPanelProps) {
 
       <div className="grid gap-5 xl:grid-cols-2">
         <ReportPanel
-          title="Waste alerts"
+          title="Purchase-excess alerts"
           description={
             sortedWasteFlags.length > 0
-              ? "Waste and over-purchase signals ranked by current cost exposure."
-              : "No material waste signal crossed the current thresholds."
+              ? "Purchases above recipe target, ranked by estimated exposure. Stock counts needed to confirm waste."
+              : "No material purchase-excess signal crossed the current thresholds."
           }
           icon={sortedWasteFlags.length > 0 ? Sprout : CheckCircle2}
           tone={sortedWasteFlags.length > 0 ? "warning" : "success"}

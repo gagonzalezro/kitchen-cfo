@@ -34,7 +34,7 @@ function VerificationBadge({ action }: { action: SerializedChefAction }) {
         className="rounded-full border-(--tone-success-border) bg-(--tone-success-bg)/35 px-2.5 py-1 text-[0.68rem] text-(--tone-success-foreground)"
       >
         <TrendingDown data-icon="inline-start" />
-        Down {formatAud(delta)} vs last week
+        Down {formatAud(delta)} vs last week (observed)
       </Badge>
     );
   }

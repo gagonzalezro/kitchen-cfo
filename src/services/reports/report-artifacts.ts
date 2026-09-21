@@ -103,7 +103,7 @@ function buildMetricEvidence(metrics: WeeklyMetricsJSON): ReportEvidenceItem[] {
       metricKey: "varianceAud",
     },
     {
-      label: "Recoverable margin",
+      label: "Est. recoverable",
       value: formatAud(metrics.recoverableMarginAud ?? metrics.potentialSavingsAud),
       metricKey: "recoverableMarginAud",
     },

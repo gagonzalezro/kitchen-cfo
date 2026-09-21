@@ -153,10 +153,10 @@ function headlineForMetrics(metrics: WeeklyMetricsJSON) {
 function recoveryLineForMetrics(metrics: WeeklyMetricsJSON) {
   const recoverable = metrics.recoverableMarginAud ?? metrics.potentialSavingsAud;
   if (recoverable > 0) {
-    return `${formatBriefAud(recoverable, true)} is recoverable`;
+    return `${formatBriefAud(recoverable, true)} estimated opportunity (not recovered cash)`;
   }
 
-  return "No meaningful recoverable margin found";
+  return "No meaningful estimated opportunity found";
 }
 
 function buildNumbers(metrics: WeeklyMetricsJSON): DecisionNumber[] {

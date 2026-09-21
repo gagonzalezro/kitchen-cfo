@@ -290,10 +290,10 @@ export function generateOwnerNarrative(
     parts.push("Actions: " + actions.join(" "));
   }
 
-  // Closing — savings potential
+  // Closing — estimated opportunity (never recovered cash, never summed with addressed amounts)
   if (metrics.potentialSavingsAud > 0) {
     parts.push(
-      `Executing these actions could recover up to ${aud(metrics.potentialSavingsAud)} this week.`
+      `These actions address an estimated ${aud(metrics.potentialSavingsAud)} opportunity this week (estimate, not recovered cash).`
     );
   }
 

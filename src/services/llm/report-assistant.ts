@@ -54,7 +54,12 @@ Rules:
 - Be direct and concrete.
 - Maximum 160 words.
 - When relevant, mention the exact number and the exact driver.
-- If asked for advice, keep it tied to the evidence in the report only.`;
+- If asked for advice, keep it tied to the evidence in the report only.
+- Evidence strength (never overstate):
+  - Purchase variance above theoretical is NOT confirmed waste; stock counts are needed.
+  - Spend movement alone never proves an action worked; volume and stock effects are unresolved.
+  - Attributable benefit exists only when a methodology names it; otherwise say evidence is insufficient.
+  - Estimated opportunity, amounts under action, and observed improvement are different things — never sum them into one total.`;
 
 export async function answerReportQuestion(
   input: ReportAssistantInput,
