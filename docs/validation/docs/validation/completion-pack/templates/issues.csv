@@ -1,0 +1,10 @@
+issue_id,severity,case_id,summary,reproduction,expected,observed,affected_tenants,owner,status,fix_commit,regression_evidence
+"ENG-01","P0","AUTH-02","Onboarding gives FOUNDER_ADMIN and enables self-grant","Signup then create restaurant then grant","Customer cannot grant commercial access","Confirmed composition in source; real E2E pending","new venues","","OPEN","",""
+"ENG-02","P1","MOD-08","Paused Bookings retains generic canWrite","Pause then create reservation","No new reservations","Source guard checks canWrite which stays true","","","OPEN","",""
+"ENG-03","P1","AUTH-05","Grant audit not atomic","Force logEvent write failure","Grant rolls back or durable audit guaranteed","Best-effort catch","","","OPEN","",""
+"ENG-04","P1","PRICE-01","Price attribution has no production service/evidence ledger","Search callers and persistence","Verified evidence and exclusive claim","Pure function and legacy persistence only","","","OPEN","",""
+"ENG-05","P1","PROVIDER-02","Email SDK returned error ignored","Return data:null error from send","Visible failure not SENT","Return value discarded","","","OPEN","",""
+"ENG-06","P1","PROVIDER-03","Partial email retry and delivery idempotency incomplete","Owner success chef failure then retry","Only failed delivery retried","No per-recipient durable idempotency in reviewed code","","","OPEN","",""
+"ENG-07","P0","PROVIDER-04","Missing webhook secret accepts unsigned request","Unset secret in isolated environment","Fail closed","Conditional verification","","","OPEN","",""
+"ENG-08","P1","PROVIDER-08","Inbound catch returns200 for transient failures","Temporary processing/DB failure","Durable pending or retry response","All exceptions mapped to200","","","OPEN","",""
+"ENG-09","P1","JOB-03","Cron skips GENERATED after delivery failure","Fail send then run cron","Delivery retry resumes","Eligibility skips GENERATED","","","OPEN","",""

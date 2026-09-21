@@ -37,7 +37,19 @@ export async function POST(
         { status: 400 },
       );
     }
-    await grantModuleEntitlement({
+    // E01: date coherence. Strings are YYYY-MM-DD so lexicographic compare
+    // is chronological. validUntil stays inclusive (see decideModuleAccess).
+    if (
+      parsed.data.validFrom &&
+      parsed.data.validUntil &&
+      parsed.data.validFrom > parsed.data.validUntil
+    ) {
+      return NextResponse.json(
+        { error: "validFrom must be on or before validUntil" },
+        { status: 400 },
+      );
+    }
+    const granted = await grantModuleEntitlement({
       restaurantId,
       moduleId: moduleId as ModuleId,
       origin: parsed.data.origin,
@@ -48,7 +60,8 @@ export async function POST(
       trialEndsAt: parsed.data.trialEndsAt ? new Date(parsed.data.trialEndsAt) : null,
       notes: parsed.data.notes ?? null,
     });
-    return NextResponse.json({ moduleId, granted: true }, { status: 201 });
+    const deduped = granted?.deduped ?? false;
+    return NextResponse.json({ moduleId, granted: true, deduped }, { status: 201 });
   } catch (error) {
     return handleTenantError(error);
   }

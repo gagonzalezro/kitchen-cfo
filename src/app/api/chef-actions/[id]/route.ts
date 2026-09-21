@@ -4,6 +4,7 @@
 
 import { NextRequest, NextResponse } from "next/server";
 import { requireTenantRestaurantId, handleTenantError } from "@/lib/tenant";
+import { requireModuleWrite } from "@/services/modules/module-access-service";
 import { createRouteLogger } from "@/lib/logger";
 import {
   updateChefAction,
@@ -22,6 +23,10 @@ export async function PATCH(
   const log = createRouteLogger("/api/chef-actions/[id]", request);
   try {
     const { restaurantId } = await requireTenantRestaurantId();
+    // D10/E05: any member may complete/reassign, but only with a vigente
+    // FINANCIAL_CORE right. Paused still allows completing planned work
+    // (canWrite stays true); suspended/uncontracted deny.
+    await requireModuleWrite(restaurantId, "FINANCIAL_CORE");
     const { id } = await params;
     const body = (await request.json().catch(() => ({}))) as {
       status?: string;

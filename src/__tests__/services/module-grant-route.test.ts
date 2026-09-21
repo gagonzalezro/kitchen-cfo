@@ -34,4 +34,20 @@ describe("grant route with real permission matrix and development bypass disable
     expect((await POST(request(), { params: Promise.resolve({ moduleId: "PREP" }) })).status).toBe(201);
     expect(mocks.grant).toHaveBeenCalledWith(expect.objectContaining({ restaurantId: "restaurant-a", actor: "actor-a", moduleId: "PREP" }));
   });
+  it("E01: rejects validFrom after validUntil without granting", async () => {
+    mocks.membership.mockResolvedValue({ role: "FOUNDER_ADMIN" });
+    const bad = new NextRequest("http://localhost/api/admin/modules/PREP/grant", {
+      method: "POST",
+      body: JSON.stringify({ origin: "PILOT", validFrom: "2026-12-31", validUntil: "2026-01-01" }),
+    });
+    expect((await POST(bad, { params: Promise.resolve({ moduleId: "PREP" }) })).status).toBe(400);
+    expect(mocks.grant).not.toHaveBeenCalled();
+  });
+  it("E01: replay response carries the deduped flag from the service", async () => {
+    mocks.membership.mockResolvedValue({ role: "FOUNDER_ADMIN" });
+    mocks.grant.mockResolvedValue({ entitlement: { id: "e1" }, deduped: true });
+    const res = await POST(request(), { params: Promise.resolve({ moduleId: "PREP" }) });
+    expect(res.status).toBe(201);
+    expect(await res.json()).toMatchObject({ moduleId: "PREP", granted: true, deduped: true });
+  });
 });

@@ -17,7 +17,7 @@ Preparado para Gus, 21 septiembre 2026. Uso: ejecutar personalmente o entregar a
 
 | Categoría | Estado al preparar este manual |
 | --- | --- |
-| Código local revisado | HEAD `7002a95` más correcciones sin commit de la validación anterior |
+| Código local revisado | HEAD `04e66a2` al cierre documental; correcciones anteriores incorporadas en commits durante esta sesión |
 | Evidencia anterior | 506 tests, lint/build; migraciones locales; dos casos de navegador con bypass y uno de concurrencia con PostgreSQL |
 | Producción/staging | No inspeccionado ni desplegado por este paquete |
 | Price-change persistido | Pendiente; la función pura no completa el flujo |
@@ -25,7 +25,7 @@ Preparado para Gus, 21 septiembre 2026. Uso: ejecutar personalmente o entregar a
 | Email/OCR/cron reales | Pendiente; aparecieron defectos adicionales descritos en 01 y 04 |
 | Piloto | Sin comenzar |
 
-El [registro anterior](reference/previous-validation.md) conserva lo realizado entonces. Este manual añade hallazgos nuevos: alta de restaurantes concede `FOUNDER_ADMIN`, Bookings pausado conserva `canWrite`, auditoría de grants es best-effort y entrega tiene huecos de error/reintento. Por tanto, el resultado anterior sobre la ruta de grants **no garantiza** que el usuario que llega a ella sea administración comercial autorizada.
+El [registro anterior](reference/previous-validation.md) conserva lo realizado entonces. Este manual añade hallazgos nuevos: alta de restaurantes concede `FOUNDER_ADMIN`, Bookings pausado conserva `canWrite`, auditoría de grants es best-effort y entrega tiene huecos de error/reintento. What-if recibió un guard FINANCIAL_CORE en `cca0189`; resta validarlo en staging. Por tanto, el resultado anterior sobre la ruta de grants **no garantiza** que el usuario que llega a ella sea administración comercial autorizada.
 
 ## Secuencia y condiciones de salida
 

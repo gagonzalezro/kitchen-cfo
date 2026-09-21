@@ -1,6 +1,6 @@
 # 01 — Trabajo de ingeniería antes del piloto
 
-Estado de todas las tareas siguientes: **pendiente de implementar y validar**, salvo las correcciones locales del registro anterior. Mantén cálculos en dominio con `decimal.js`, I/O en servicios con Prisma y validación de entrada en Zod. No agregues Labour, conectores, tiers ni un módulo base obligatorio.
+Estado de todas las tareas siguientes: **pendiente de implementar y validar**, salvo las correcciones locales del registro anterior. Excepción verificada durante la preparación: `cca0189` ya añade guards de FINANCIAL_CORE a What-if; esa parte requiere validación, no reimplementación. Mantén cálculos en dominio con `decimal.js`, I/O en servicios con Prisma y validación de entrada en Zod. No agregues Labour, conectores, tiers ni un módulo base obligatorio.
 
 ## E01 — Separar administración comercial de ownership del restaurante — P0
 
@@ -60,7 +60,7 @@ El cliente selecciona IDs; **el servidor determina** ingrediente, normalización
 3. Misma identidad de producto/calidad, unidad base y condiciones comparables: pack, proveedor/términos, descuentos, GST/base contable, volumen y transporte. Cambio de producto/proveedor/pack sin reconciliación documentada → evidencia insuficiente.
 4. Baseline previo a ejecución y periodo evaluado posterior, sin solapamiento. InvoiceDate solo tiene fecha: si la causalidad depende del orden dentro del mismo día, solicita evidencia temporal adicional o devuelve insuficiencia.
 5. Facturas verificadas contra original; cantidades recibidas positivas, no devueltas ni anuladas; normalización existente reutilizada. Define política explícita para notas de crédito y descuentos: inicialmente excluir casos sin conciliación, no tratarlos como compras negativas normales.
-6. Cantidad elegible proviene de las líneas actuales, no de unidades vendidas ni de stock estimado. Conserva snapshot de valores y referencias con hash del documento revisado; el modelo actual no garantiza almacenamiento durable del original, por lo que debes añadir referencia estable si falta.
+6. Acepta únicamente líneas con identidad de factura canónica reconciliada por E04: un PDF reexportado no se convierte en evidencia nueva porque tenga otro hash o PurchaseLine.id. Conserva identidad de documento/línea de origen; si no puedes resolver duplicados comerciales, la evidencia no está lista para atribución. Cantidad elegible proviene de las líneas actuales, no de unidades vendidas ni de stock estimado. Conserva snapshot de valores y referencias con hash del documento revisado; el modelo actual no garantiza almacenamiento durable del original, por lo que debes añadir referencia estable si falta.
 7. Calcula con Decimal, sin redondeos intermedios. Para varias líneas, baseline ponderado = suma de costes normalizados / suma de cantidad base; beneficio = suma de `(baselinePrice - currentLinePrice) × eligibleLineQty` en líneas comparables con mejora. Definir antes si se netean encarecimientos; recomendación: netearlos dentro del mismo producto/periodo para no seleccionar solo líneas favorables. Redondear el total a 2 decimales una vez. Limitar a la precisión de la columna, rechazar overflow y valores no finitos.
 8. Publica “Estimated price benefit against the verified baseline”, metodología y limitaciones. Nunca sumes esta cifra automáticamente a `recoverableMarginAud`, desperdicio, inventario o ahorro ya reclamado. El descenso de gasto por sí solo sigue sin atribuir beneficio.
 
@@ -99,7 +99,7 @@ Implementar las correcciones especificadas en [04-providers](04-providers.md) an
 
 ## E05 — Cerrar la matriz de accesos y fechas — P1
 
-- Revisar What-if: su propiedad modular no está explícita. Recomendación: FINANCIAL_CORE para simulación financiera; registrar decisión y aplicar guard de operación sin bloquear historial.
+- What-if: `cca0189` ya aplica FINANCIAL_CORE a nuevas operaciones. Registrar esa decisión y probar todas sus rutas, historia y estados; no duplicar los guards existentes.
 - `PATCH /api/chef-actions/[id]` comprueba tenant, no permiso específico. Resolver quién puede completar/asignar acciones y qué se permite en pausa/suspensión; añadir permiso/guard conforme a decisión.
 - Probar `validUntil` en el último día y gracia al borde de expiración. No asumir que una columna DATE implementa fin de día en Australia.
 - Cron calcula fechas con `Date` del runtime; verificar que el corte coincide con `Restaurant.timezone`, incluido cambio horario. Preferir helper común que calcule la semana completada por restaurante; no copiar lógica de fechas a cada ruta.

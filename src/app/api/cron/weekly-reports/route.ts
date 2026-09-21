@@ -12,6 +12,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { createRouteLogger } from "@/lib/logger";
 import { resolveBrandId } from "@/lib/tenant";
+import { getPriorWeekDates } from "@/domain/time/restaurant-week";
+import { retryPendingReportDeliveries } from "@/services/email/delivery-service";
 import { validateReportData } from "@/app/api/reports/_queries";
 import {
   runReportPipeline,
@@ -23,24 +25,11 @@ import {
 export const dynamic = "force-dynamic";
 export const maxDuration = 300;
 
-// ── Week date helpers ───────────────────────────────────────────────────────
-
-function getPriorWeekDates(): { weekStart: string; weekEnd: string } {
-  const now = new Date();
-  const dayOfWeek = now.getDay(); // 0=Sun, 1=Mon, …
-  // Go back to the Monday that started the most recently completed week.
-  // Sun(0)→6, Mon(1)→7, Tue(2)→8, ..., Sat(6)→12
-  const daysBack = dayOfWeek === 0 ? 6 : dayOfWeek + 6;
-  const weekStart = new Date(now);
-  weekStart.setDate(now.getDate() - daysBack);
-  weekStart.setHours(0, 0, 0, 0);
-  const weekEnd = new Date(weekStart);
-  weekEnd.setDate(weekStart.getDate() + 6);
-  return {
-    weekStart: weekStart.toISOString().split("T")[0],
-    weekEnd: weekEnd.toISOString().split("T")[0],
-  };
-}
+// E05: the completed week is computed PER RESTAURANT in its own timezone
+// (Restaurant.timezone, Australia/Sydney default). The old global helper
+// used the runtime's Date (UTC on Vercel) and could select the wrong week
+// around midnight and across DST. The top-level response echoes the
+// Sydney week; each result carries the week actually applied to it.
 
 // ── Handler ─────────────────────────────────────────────────────────────────
 
@@ -61,39 +50,47 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  const { weekStart, weekEnd } = getPriorWeekDates();
+  const now = new Date();
+  const defaultWeek = getPriorWeekDates("Australia/Sydney", now);
+  const { weekStart, weekEnd } = defaultWeek;
 
   try {
     // ── Find eligible restaurants ──
-    // Eligible = has sales data for this week AND no report yet (or DRAFT/FAILED)
+    // Eligible = has sales data for its own prior week AND no report yet (or DRAFT/FAILED)
     const restaurants = await prisma.restaurant.findMany({
-      select: { id: true, name: true },
+      select: { id: true, name: true, timezone: true },
     });
 
     // Filter in parallel: check sales existence + no already-SENT report
     const eligibility = await Promise.all(
       restaurants.map(async (r) => {
-        const validationErrors = await validateReportData(r.id, weekStart, weekEnd);
+        const week = getPriorWeekDates(r.timezone ?? "Australia/Sydney", now);
+        const validationErrors = await validateReportData(r.id, week.weekStart, week.weekEnd);
         if (validationErrors.length > 0) {
-          return { restaurant: r, skip: true, reason: "no sales data" };
+          return { restaurant: r, week, skip: true, reason: "no sales data" };
         }
         const existing = await prisma.weeklyReport.findUnique({
           where: {
-            restaurantId_weekStart: { restaurantId: r.id, weekStart: new Date(weekStart) },
+            restaurantId_weekStart: { restaurantId: r.id, weekStart: new Date(week.weekStart) },
           },
           select: { status: true },
         });
-        if (existing?.status === "SENT" || existing?.status === "GENERATED") {
-          return { restaurant: r, skip: true, reason: `already ${existing.status}` };
+        if (existing?.status === "SENT") {
+          return { restaurant: r, week, skip: true, reason: "already SENT", retryDelivery: false };
         }
-        return { restaurant: r, skip: false, reason: null };
+        if (existing?.status === "GENERATED") {
+          // JOB-03: a failed delivery leaves GENERATED. Resume delivery only —
+          // never regenerate the report and never resend accepted recipients.
+          return { restaurant: r, week, skip: true, reason: "already GENERATED — delivery retry only", retryDelivery: true };
+        }
+        return { restaurant: r, week, skip: false, reason: null, retryDelivery: false };
       })
     );
 
-    const eligible = eligibility.filter((e) => !e.skip).map((e) => e.restaurant);
+    const eligible = eligibility.filter((e) => !e.skip);
     const skipped = eligibility
       .filter((e) => e.skip)
-      .map((e) => ({ restaurant: e.restaurant.name, status: "skipped", reason: e.reason }));
+      .map((e) => ({ restaurant: e.restaurant.name, status: "skipped", reason: e.reason, weekStart: e.week.weekStart, weekEnd: e.week.weekEnd }));
 
     log.info("eligibility checked", {
       total: restaurants.length,
@@ -101,48 +98,88 @@ export async function GET(request: NextRequest) {
       skipped: skipped.length,
     });
 
+    // ── Resume delivery for GENERATED reports FIRST (no regeneration, E04/JOB-03) ──
+    // deliverReport revalidates FINANCIAL_CORE write access per report before
+    // any send; accepted recipients are skipped, failed ones retried. Runs
+    // even when no restaurant is eligible for fresh generation.
+    const retryCandidates = eligibility.filter((e) => e.retryDelivery);
+    const retryJobs = await Promise.allSettled(
+      retryCandidates.map(async ({ restaurant }) => {
+        const outcomes = await retryPendingReportDeliveries({ restaurantId: restaurant.id });
+        return { restaurant: restaurant.name, outcomes };
+      }),
+    );
+    type RetryResultRow = {
+      restaurant: string;
+      status: string;
+      reportId?: string;
+      reason?: string;
+      reports?: number;
+      recipients?: string[];
+    };
+    const retryResults: RetryResultRow[] = retryJobs.flatMap((job, i): RetryResultRow[] => {
+      const name = retryCandidates[i].restaurant.name;
+      if (job.status === "fulfilled") {
+        if (job.value.outcomes.length === 0) {
+          return [{ restaurant: name, status: "delivery_retry", reason: "nothing pending", reports: 0 }];
+        }
+        return job.value.outcomes.map((o) => ({
+          restaurant: name,
+          reportId: o.reportId,
+          status: o.allAccepted ? "delivered" : "delivery_pending",
+          recipients: o.results.map((r) => `${r.channel}:${r.status}`),
+        }));
+      }
+      const err = job.reason as Error;
+      return [{ restaurant: name, status: "error", reason: `delivery retry failed: ${err?.message ?? "unknown"}` }];
+    });
+
     if (eligible.length === 0) {
       log.done({ weekStart, weekEnd, eligible: 0, skipped: skipped.length });
-      return NextResponse.json({ weekStart, weekEnd, results: skipped });
+      return NextResponse.json({ weekStart, weekEnd, results: [...skipped, ...retryResults] });
     }
 
     // ── Run pipeline for all eligible restaurants IN PARALLEL ──
     // No session/module check here: runReportPipeline re-checks
     // FINANCIAL_CORE automation per restaurant (fail fast, no partial writes).
     const pipelineJobs = await Promise.allSettled(
-      eligible.map(async (restaurant) => {
+      eligible.map(async ({ restaurant, week }) => {
         const brandId = await resolveBrandId(restaurant.id);
         const result = await runReportPipeline({
           restaurantId: restaurant.id,
           brandId,
-          weekStart,
-          weekEnd,
+          weekStart: week.weekStart,
+          weekEnd: week.weekEnd,
           sendEmail: true,
           triggeredBy: "cron",
           requestId: request.headers.get("x-request-id"),
         });
-        return { restaurant: restaurant.name, status: result.status };
+        return { restaurant: restaurant.name, status: result.status, weekStart: week.weekStart, weekEnd: week.weekEnd };
       })
     );
 
+
     const results = [
       ...skipped,
+      ...retryResults,
       ...pipelineJobs.map((job, i) => {
-        const name = eligible[i].name;
+        const entry = eligible[i];
+        const name = entry.restaurant.name;
         if (job.status === "fulfilled") {
           return job.value;
         }
         const err = job.reason as Error;
+        const week = { weekStart: entry.week.weekStart, weekEnd: entry.week.weekEnd };
         if (err instanceof ConcurrentRunError) {
-          return { restaurant: name, status: "skipped", reason: "concurrent run in progress" };
+          return { restaurant: name, status: "skipped", reason: "concurrent run in progress", ...week };
         }
         if (err instanceof ReportAlreadySentError) {
-          return { restaurant: name, status: "skipped", reason: "already sent" };
+          return { restaurant: name, status: "skipped", reason: "already sent", ...week };
         }
         if (err instanceof EngineGuardrailError) {
-          return { restaurant: name, status: "error", reason: err.message };
+          return { restaurant: name, status: "error", reason: err.message, ...week };
         }
-        return { restaurant: name, status: "error", reason: err?.message ?? "unknown error" };
+        return { restaurant: name, status: "error", reason: err?.message ?? "unknown error", ...week };
       }),
     ];
 

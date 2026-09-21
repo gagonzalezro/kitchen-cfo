@@ -1,0 +1,27 @@
+// Template only. Copy to e2e-staging/auth-smoke.spec.ts after configuring staging.
+// This is a small auth smoke test, NOT the complete matrix or financial workflow.
+import { test, expect } from "@playwright/test";
+import path from "node:path";
+
+test("anonymous API request is rejected", async ({ request }) => {
+  const result = await request.get("/api/admin/modules");
+  expect([401, 403]).toContain(result.status());
+});
+
+test("owner sees module settings but cannot self-grant", async ({ browser, baseURL }) => {
+  const evidence = process.env.VALIDATION_EVIDENCE_DIR!;
+  const context = await browser.newContext({ baseURL, storageState: path.join(evidence, "auth/owner-a.json") });
+  try {
+    const page = await context.newPage();
+    const modules = await context.request.get("/api/admin/modules");
+    expect(modules.status()).toBe(200);
+    expect(modules.headers()["content-type"]).toContain("application/json");
+    await page.goto("/admin/modules");
+    await expect(page.getByRole("heading", { name: "Prep", exact: true })).toBeVisible();
+    const grant = await context.request.post("/api/admin/modules/PREP/grant", { data: { origin: "PILOT", reason: "Denied self-grant staging test" } });
+    expect(grant.status()).toBe(403);
+    // Add read-only DB evidence: no entitlement/event changed after the rejected request.
+  } finally {
+    await context.close();
+  }
+});

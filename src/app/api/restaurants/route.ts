@@ -6,9 +6,12 @@
 //   parentId string? — if set, creates a branch under the given restaurant
 //
 // On success:
-//   - Creates Restaurant + UserRestaurant(FOUNDER_ADMIN) in a transaction
+//   - Creates Restaurant + UserRestaurant(OWNER) in a transaction
 //   - Sets pfl_active_restaurant cookie to the new restaurant
 //   - Returns 201 with the new restaurant data
+// E01: onboarding NEVER grants FOUNDER_ADMIN. Owning a chain confers no
+// commercial (admin:all) power; that role is provisioned out-of-band
+// (prisma/seed.ts operator) and audited per-ID in staging.
 
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
@@ -113,7 +116,7 @@ export async function POST(request: NextRequest) {
         },
       });
       await tx.userRestaurant.create({
-        data: { userId, restaurantId: r.id, role: "FOUNDER_ADMIN" },
+        data: { userId, restaurantId: r.id, role: "OWNER" },
       });
       return r;
     });
