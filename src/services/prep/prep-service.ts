@@ -9,6 +9,8 @@ import {
   type PrepHistoryEntry,
 } from "@/domain/prep/suggestPrepQuantity";
 
+import { getModuleAccess } from "@/services/modules/module-access-service";
+
 const HISTORY_PER_ITEM = 30;
 const HISTORY_WINDOW_DAYS = 120;
 
@@ -91,7 +93,8 @@ export async function getTasksForDate(restaurantId: string, date: Date) {
   const existingIds = new Set(existing.map((t) => t.prepItemId));
   const missing = items.filter((i) => !existingIds.has(i.id));
 
-  if (missing.length > 0) {
+  const access = await getModuleAccess(restaurantId, "PREP");
+  if (missing.length > 0 && access.canRunAutomation) {
     const windowStart = new Date(date);
     windowStart.setUTCDate(windowStart.getUTCDate() - HISTORY_WINDOW_DAYS);
 
