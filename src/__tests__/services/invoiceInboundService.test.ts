@@ -423,8 +423,7 @@ describe("POST /api/webhooks/resend/inbound", () => {
   });
 
   it("P03: fails closed in production when the webhook secret is missing", async () => {
-    const previous = process.env.NODE_ENV;
-    process.env.NODE_ENV = "production";
+    vi.stubEnv("NODE_ENV", "production");
     try {
       const req = new NextRequest("http://localhost/api/webhooks/resend/inbound", {
         method: "POST",
@@ -434,7 +433,7 @@ describe("POST /api/webhooks/resend/inbound", () => {
       expect(res.status).toBe(500);
       expect(mockPrisma.inboundEvent.findUnique).not.toHaveBeenCalled();
     } finally {
-      process.env.NODE_ENV = previous;
+      vi.unstubAllEnvs();
     }
   });
 
