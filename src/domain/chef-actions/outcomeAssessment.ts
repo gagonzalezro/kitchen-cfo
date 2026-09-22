@@ -227,6 +227,110 @@ export function assessPriceChange(input: PriceChangeAssessmentInput): PriceChang
   };
 }
 
+// ─── Price-change multi-line computation (E03, pure) ───
+
+export interface PriceChangeLineInput {
+  /** Server-resolved normalized price, AUD per base unit. */
+  baseUnitCost: number;
+  /** Server-resolved received quantity in base units. */
+  baseQuantity: number;
+}
+
+export interface PriceChangeMultiLineInput {
+  ingredientId: string;
+  ingredientName: string;
+  /** Normalized unit shared by every line (server-verified). */
+  baseUnit: string;
+  /** Explicit baseline window label, e.g. "2026-09-07/2026-09-13". */
+  baselineLabel: string;
+  baselineLines: PriceChangeLineInput[];
+  currentLines: PriceChangeLineInput[];
+  limitation?: string | null;
+}
+
+/** Attributable benefit must fit DECIMAL(10,2) to persist. */
+export const MAX_ATTRIBUTABLE_BENEFIT_AUD = 99_999_999.99;
+
+/**
+ * Multi-line price-change math (E03/D06): quantity-weighted baseline unit
+ * price, per-line benefit netted within the same product/period (cheaper AND
+ * dearer lines count — no cherry-picking), a single 2-decimal rounding at
+ * the end, no intermediate rounding. Non-finite, non-positive or
+ * unpersistable inputs fail closed to INSUFFICIENT_EVIDENCE with null benefit.
+ */
+export function assessPriceChangeLines(input: PriceChangeMultiLineInput): PriceChangeAssessment {
+  const limitations: string[] = [];
+  if (input.limitation) limitations.push(input.limitation);
+  const fail = (reasons: string[]): PriceChangeAssessment => ({
+    status: "INSUFFICIENT_EVIDENCE",
+    attributableBenefitAud: null,
+    observedDeltaAud: 0,
+    methodology: "price-change-v1",
+    limitations: reasons,
+  });
+
+  if (!input.ingredientId.trim() || !input.baseUnit.trim() || !input.baselineLabel.trim()) {
+    return fail([...limitations, "Product, normalized unit and baseline window are required."]);
+  }
+  if (input.baselineLines.length === 0 || input.currentLines.length === 0) {
+    return fail([...limitations, "Baseline and evaluated evidence lines are both required."]);
+  }
+  const all = [...input.baselineLines, ...input.currentLines];
+  if (!all.every((l) => Number.isFinite(l.baseUnitCost) && Number.isFinite(l.baseQuantity))) {
+    return fail([...limitations, "Prices and quantities must be finite."]);
+  }
+  if (!all.every((l) => l.baseQuantity > 0 && l.baseUnitCost > 0)) {
+    return fail([...limitations, "Only positive received quantities at positive prices are eligible."]);
+  }
+
+  let baselineCost = new Decimal(0);
+  let baselineQty = new Decimal(0);
+  for (const line of input.baselineLines) {
+    baselineCost = baselineCost.plus(new Decimal(line.baseQuantity).mul(line.baseUnitCost));
+    baselineQty = baselineQty.plus(line.baseQuantity);
+  }
+  if (!baselineQty.isPositive()) {
+    return fail([...limitations, "Baseline carries no eligible quantity."]);
+  }
+  const baselinePrice = baselineCost.div(baselineQty);
+
+  let benefit = new Decimal(0);
+  let eligibleQty = new Decimal(0);
+  for (const line of input.currentLines) {
+    benefit = benefit.plus(baselinePrice.minus(line.baseUnitCost).mul(line.baseQuantity));
+    eligibleQty = eligibleQty.plus(line.baseQuantity);
+  }
+  if (!eligibleQty.isPositive()) {
+    return fail([...limitations, "No eligible quantity in the evaluated period."]);
+  }
+
+  const total = benefit.toDecimalPlaces(2);
+  if (!total.isFinite() || total.abs().greaterThan(MAX_ATTRIBUTABLE_BENEFIT_AUD)) {
+    return fail([...limitations, "Computed benefit exceeds persistable precision — evidence not attributable."]);
+  }
+  if (total.lessThanOrEqualTo(0)) {
+    return {
+      status: "NO_OBSERVED_IMPROVEMENT",
+      attributableBenefitAud: null,
+      observedDeltaAud: 0,
+      methodology: "price-change-v1",
+      limitations: [...limitations, `Baseline ${input.baselineLabel}; net benefit did not improve.`],
+    };
+  }
+  return {
+    status: "ATTRIBUTABLE_BENEFIT",
+    attributableBenefitAud: total.toNumber(),
+    observedDeltaAud: total.toNumber(),
+    methodology: "price-change-v1",
+    limitations: [
+      ...limitations,
+      `Estimated price benefit against the verified baseline ${input.baselineLabel}; ` +
+        `weighted baseline ${baselinePrice.toDecimalPlaces(4).toString()} AUD/${input.baseUnit}; ` +
+        `eligible ${eligibleQty.toString()} ${input.baseUnit}, netted within product/period.`,
+    ],
+  };
+}
+
 /**
  * Legacy execution mapping. ChefAction.status predates the split; map the new
  * lifecycle onto stored values without migrating history:

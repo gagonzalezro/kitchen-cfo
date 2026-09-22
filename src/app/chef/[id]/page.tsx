@@ -9,6 +9,7 @@ import { AdminRailNote } from "@/components/admin/rail-note";
 import { AdminSummaryCard } from "@/components/admin/summary-card";
 import { ChefActionChecklist } from "@/components/reports/chef-action-checklist";
 import { ChefPanel } from "@/components/reports/chef-panel";
+import { PriceAttributionReview } from "@/components/reports/price-attribution-review";
 import { ReportPageShell } from "@/components/reports/report-page-shell";
 import { ReportSectionHeader } from "@/components/reports/report-section-header";
 import { ReportSummary } from "@/components/reports/report-summary";
@@ -164,6 +165,16 @@ export default async function ChefPanelPage({ params }: PageProps) {
         <ChefActionChecklist initialActions={checklist} />
         <ChefPanel metrics={metrics} narrativeChef={report.narrativeChef} />
       </section>
+
+      {/* E03: verified-invoice attribution review for completed product actions.
+          Approval itself stays OWNER-gated at POST price-assessment (D04). */}
+      {checklist
+        .filter((a) => a.status === "DONE" && a.ingredientId)
+        .map((a) => (
+          <section key={a.id} className="flex flex-col gap-4">
+            <PriceAttributionReview actionId={a.id} />
+          </section>
+        ))}
 
       {/* Detector signals relevant to chef: action follow-up, price changes, usage drift */}
       {(metrics.actionFollowUp?.length ||
