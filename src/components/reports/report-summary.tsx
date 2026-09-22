@@ -56,6 +56,10 @@ const TONE_STYLES: Record<
   },
 };
 
+function isValueUnavailable(value: string) {
+  return value === "Not available" || value === "—" || value.trim() === "";
+}
+
 function MetricTile({ number }: { number: DecisionNumber }) {
   const tone = TONE_STYLES[number.tone];
   const unavailable = isValueUnavailable(number.value);
