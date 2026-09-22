@@ -1,6 +1,7 @@
+import { describe, it, expect } from "vitest";
 import { render, screen } from "@testing-library/react";
-import "@testing-library/jest-dom";
 import { ReportSummary } from "@/components/reports/report-summary";
+import { TestProviders } from "../test-providers";
 import type { DecisionAction, DecisionTone, DecisionDriver, DecisionNumber, DecisionContextItem } from "@/services/reports/report-decision-brief";
 
 const MOCK_BRIEF = {
@@ -39,71 +40,79 @@ const MOCK_BRIEF = {
   ] as DecisionContextItem[],
 };
 
+function renderWithProviders(ui: React.ReactElement) {
+  return render(<TestProviders>{ui}</TestProviders>);
+}
+
+function expectInDocument(element: HTMLElement | null) {
+  expect(element).not.toBeNull();
+}
+
 describe("ReportSummary", () => {
   it("renders headline and recovery line", () => {
-    render(<ReportSummary brief={MOCK_BRIEF} />);
-    expect(screen.getByText("You lost $2,840 this week")).toBeInTheDocument();
-    expect(screen.getByText("$1,920 estimated opportunity (not recovered cash)")).toBeInTheDocument();
+    renderWithProviders(<ReportSummary brief={MOCK_BRIEF} />);
+    expectInDocument(screen.getByText("You lost $2,840 this week"));
+    expectInDocument(screen.getByText("$1,920 estimated opportunity (not recovered cash)"));
   });
 
   it("renders confidence badge", () => {
-    render(<ReportSummary brief={MOCK_BRIEF} />);
-    expect(screen.getByText("Medium confidence")).toBeInTheDocument();
+    renderWithProviders(<ReportSummary brief={MOCK_BRIEF} />);
+    expectInDocument(screen.getByText("Medium confidence"));
   });
 
   it("renders metric tiles", () => {
-    render(<ReportSummary brief={MOCK_BRIEF} />);
-    expect(screen.getByText("Variance")).toBeInTheDocument();
-    expect(screen.getByText("$2,840")).toBeInTheDocument();
-    expect(screen.getByText("Recoverable")).toBeInTheDocument();
-    expect(screen.getByText("$1,920")).toBeInTheDocument();
-    expect(screen.getByText("Sales")).toBeInTheDocument();
-    expect(screen.getByText("$28,450")).toBeInTheDocument();
+    renderWithProviders(<ReportSummary brief={MOCK_BRIEF} />);
+    expectInDocument(screen.getByText("Variance"));
+    expectInDocument(screen.getByText("$2,840"));
+    expectInDocument(screen.getByText("Recoverable"));
+    expectInDocument(screen.getByText("$1,920"));
+    expectInDocument(screen.getByText("Sales"));
+    expectInDocument(screen.getByText("$28,450"));
   });
 
   it("renders drivers", () => {
-    render(<ReportSummary brief={MOCK_BRIEF} />);
-    expect(screen.getByText("Tomatoes: supplier pricing moved against you")).toBeInTheDocument();
-    expect(screen.getByText("Chicken: usage ran above recipe target")).toBeInTheDocument();
-    expect(screen.getByText("Lettuce: combined price and usage pressure")).toBeInTheDocument();
+    renderWithProviders(<ReportSummary brief={MOCK_BRIEF} />);
+    expectInDocument(screen.getByText("Tomatoes: supplier pricing moved against you"));
+    expectInDocument(screen.getByText("Chicken: usage ran above recipe target"));
+    expectInDocument(screen.getByText("Lettuce: combined price and usage pressure"));
   });
 
   it("renders actions", () => {
-    render(<ReportSummary brief={MOCK_BRIEF} />);
-    expect(screen.getByText("Review Tomatoes supplier pricing before next order")).toBeInTheDocument();
-    expect(screen.getByText("Tighten Chicken prep today")).toBeInTheDocument();
-    expect(screen.getByText("Fix Lettuce supplier and prep this week")).toBeInTheDocument();
+    renderWithProviders(<ReportSummary brief={MOCK_BRIEF} />);
+    expectInDocument(screen.getByText("Review Tomatoes supplier pricing before next order"));
+    expectInDocument(screen.getByText("Tighten Chicken prep today"));
+    expectInDocument(screen.getByText("Fix Lettuce supplier and prep this week"));
   });
 
   it("does not render Add data button when addDataHref is not provided", () => {
-    render(<ReportSummary brief={MOCK_BRIEF} />);
-    expect(screen.queryByRole("button", { name: /add data/i })).not.toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: /add data/i })).not.toBeInTheDocument();
+    renderWithProviders(<ReportSummary brief={MOCK_BRIEF} />);
+    expect(screen.queryByRole("button", { name: /add data/i })).toBeNull();
+    expect(screen.queryByRole("link", { name: /add data/i })).toBeNull();
   });
 
   it("renders Add data button as Link when addDataHref is provided", () => {
-    render(<ReportSummary brief={MOCK_BRIEF} addDataHref="/admin/intake" />);
+    renderWithProviders(<ReportSummary brief={MOCK_BRIEF} addDataHref="/admin/intake" />);
     const addDataLink = screen.getByRole("link", { name: /add data/i });
-    expect(addDataLink).toBeInTheDocument();
+    expectInDocument(addDataLink);
     expect(addDataLink).toHaveAttribute("href", "/admin/intake");
   });
 
   it("renders Plus icon in Add data button", () => {
-    render(<ReportSummary brief={MOCK_BRIEF} addDataHref="/admin/intake" />);
+    renderWithProviders(<ReportSummary brief={MOCK_BRIEF} addDataHref="/admin/intake" />);
     const addDataLink = screen.getByRole("link", { name: /add data/i });
     const plusIcon = addDataLink.querySelector("svg");
-    expect(plusIcon).toBeInTheDocument();
+    expectInDocument(plusIcon);
   });
 
   it("renders context section", () => {
-    render(<ReportSummary brief={MOCK_BRIEF} />);
-    expect(screen.getByText("View context")).toBeInTheDocument();
-    expect(screen.getByText("Food Cost 28.5% vs 25.0% target · Coverage 72% recipe coverage · Sales Days 5/7 captured this week")).toBeInTheDocument();
+    renderWithProviders(<ReportSummary brief={MOCK_BRIEF} />);
+    expectInDocument(screen.getByText("View context"));
+    expectInDocument(screen.getByText("Food Cost 28.5% vs 25.0% target · Coverage 72% recipe coverage · Sales Days 5/7 captured this week"));
   });
 
   it("renders restaurant name and week range", () => {
-    render(<ReportSummary brief={MOCK_BRIEF} />);
-    expect(screen.getByText("Demo Restaurant")).toBeInTheDocument();
-    expect(screen.getByText("AUD")).toBeInTheDocument();
+    renderWithProviders(<ReportSummary brief={MOCK_BRIEF} />);
+    expectInDocument(screen.getByText("Demo Restaurant"));
+    expectInDocument(screen.getByText("AUD"));
   });
 });
