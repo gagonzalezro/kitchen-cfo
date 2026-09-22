@@ -80,7 +80,7 @@ export default async function ChefPanelPage({ params }: PageProps) {
           </Link>
         </Button>
       }
-      summary={<ReportSummary brief={reportContext.decisionBrief} />}
+      summary={<ReportSummary brief={reportContext.decisionBrief} addDataHref="/admin/intake" />}
       aside={
         <>
           <AdminSummaryCard

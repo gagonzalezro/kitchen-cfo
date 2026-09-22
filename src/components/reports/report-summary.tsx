@@ -1,5 +1,7 @@
-import { ChevronDown } from "lucide-react";
+import Link from "next/link";
+import { ChevronDown, Plus } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
 import { ConfidenceBadge, type ConfidenceLevel } from "@/components/reports/confidence-badge";
 import { cn } from "@/lib/utils";
@@ -16,6 +18,7 @@ import {
 
 type Props = {
   brief: ReportDecisionBrief;
+  addDataHref?: string;
 };
 
 const TONE_STYLES: Record<
@@ -162,7 +165,7 @@ function HiddenSignalTile({ driver }: { driver: DecisionDriver }) {
   );
 }
 
-export function ReportSummary({ brief }: Props) {
+export function ReportSummary({ brief, addDataHref }: Props) {
   const tone = TONE_STYLES[brief.confidenceTone];
   const confidenceLevel = brief.confidenceLabel.split(" ")[0]?.toUpperCase() as ConfidenceLevel;
   const visibleDrivers = brief.drivers.slice(0, 3);
@@ -181,11 +184,21 @@ export function ReportSummary({ brief }: Props) {
               {brief.recoveryLine}
             </p>
             <p className="mt-3 text-sm leading-6 text-muted-foreground">
-              {brief.restaurant} · {formatWeekRange(brief.weekStart, brief.weekEnd)}
+              {brief.restaurant} · {formatWeekRange(brief.weekStart, brief.weekEnd)} · AUD
             </p>
           </div>
 
-          <ConfidenceBadge level={confidenceLevel} />
+          <div className="flex flex-col lg:flex-row lg:items-center gap-3">
+            <ConfidenceBadge level={confidenceLevel} />
+            {addDataHref ? (
+              <Button asChild className="lg:ml-auto">
+                <Link href={addDataHref}>
+                  <Plus className="mr-2 h-4 w-4" />
+                  Add data
+                </Link>
+              </Button>
+            ) : null}
+          </div>
         </div>
 
         {brief.confidenceNote ? (
