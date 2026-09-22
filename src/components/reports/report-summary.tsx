@@ -172,10 +172,6 @@ function HiddenSignalTile({ driver }: { driver: DecisionDriver }) {
   );
 }
 
-function isValueUnavailable(value: string) {
-  return value === "Not available" || value === "—" || value.trim() === "";
-}
-
 export function ReportSummary({ brief, addDataHref }: Props) {
   const tone = TONE_STYLES[brief.confidenceTone];
   const confidenceLevel = brief.confidenceLabel.split(" ")[0]?.toUpperCase() as ConfidenceLevel;
