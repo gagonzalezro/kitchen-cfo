@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import {
   observeSpendMovement,
   assessPriceChange,
+  assessPriceChangeLines,
 } from "@/domain/chef-actions/outcomeAssessment";
 
 describe("outcome assessment — no invented causality", () => {
@@ -104,5 +105,84 @@ describe("outcome assessment — no invented causality", () => {
     });
     expect(ok.limitations.join(" ")).toMatch(/2026-03-02–2026-03-08/);
     expect(ok.methodology).toBe("price-change-v1");
+  });
+});
+
+describe("E03: multi-line price-change math", () => {
+  const base = {
+    ingredientId: "ing-1",
+    ingredientName: "Chicken",
+    baseUnit: "KG",
+    baselineLabel: "2026-09-07/2026-09-13",
+  };
+  it("22→20 AUD/kg × 15 kg = 30.00 AUD", () => {
+    const r = assessPriceChangeLines({
+      ...base,
+      baselineLines: [{ baseUnitCost: 22, baseQuantity: 15 }],
+      currentLines: [{ baseUnitCost: 20, baseQuantity: 15 }],
+    });
+    expect(r).toMatchObject({ status: "ATTRIBUTABLE_BENEFIT", attributableBenefitAud: 30 });
+  });
+  it("weights multiple baseline lines by quantity", () => {
+    // (10kg×22 + 10kg×18)/20 = 20 baseline; current 20kg×19 → 20.00
+    const r = assessPriceChangeLines({
+      ...base,
+      baselineLines: [
+        { baseUnitCost: 22, baseQuantity: 10 },
+        { baseUnitCost: 18, baseQuantity: 10 },
+      ],
+      currentLines: [{ baseUnitCost: 19, baseQuantity: 20 }],
+    });
+    expect(r.attributableBenefitAud).toBe(20);
+  });
+  it("nets dearer lines within the product/period (no cherry-picking)", () => {
+    // baseline 20; current 10kg×19 (+10) and 10kg×21 (−10) → 0.00, no benefit
+    const r = assessPriceChangeLines({
+      ...base,
+      baselineLines: [{ baseUnitCost: 20, baseQuantity: 10 }],
+      currentLines: [
+        { baseUnitCost: 19, baseQuantity: 10 },
+        { baseUnitCost: 21, baseQuantity: 10 },
+      ],
+    });
+    expect(r).toMatchObject({ status: "NO_OBSERVED_IMPROVEMENT", attributableBenefitAud: null });
+  });
+  it("rounds once at the end, not per line", () => {
+    // 3 lines × (22 − 20.333) × 1kg = 5.001 → 5.00 (per-line rounding would differ)
+    const r = assessPriceChangeLines({
+      ...base,
+      baselineLines: [{ baseUnitCost: 22, baseQuantity: 3 }],
+      currentLines: [
+        { baseUnitCost: 20.333, baseQuantity: 1 },
+        { baseUnitCost: 20.333, baseQuantity: 1 },
+        { baseUnitCost: 20.333, baseQuantity: 1 },
+      ],
+    });
+    expect(r.attributableBenefitAud).toBe(5);
+  });
+  it.each([
+    [{ baseUnitCost: NaN, baseQuantity: 1 }],
+    [{ baseUnitCost: 20, baseQuantity: Infinity }],
+    [{ baseUnitCost: 0, baseQuantity: 1 }],
+    [{ baseUnitCost: 20, baseQuantity: -1 }],
+  ])("rejects non-finite/non-positive evidence: %j", (lines) => {
+    const r = assessPriceChangeLines({ ...base, baselineLines: [lines], currentLines: [{ baseUnitCost: 19, baseQuantity: 1 }] });
+    expect(r).toMatchObject({ status: "INSUFFICIENT_EVIDENCE", attributableBenefitAud: null });
+  });
+  it("price rise yields no positive claim", () => {
+    const r = assessPriceChangeLines({
+      ...base,
+      baselineLines: [{ baseUnitCost: 20, baseQuantity: 10 }],
+      currentLines: [{ baseUnitCost: 22, baseQuantity: 10 }],
+    });
+    expect(r).toMatchObject({ status: "NO_OBSERVED_IMPROVEMENT", attributableBenefitAud: null });
+  });
+  it("unpersistable benefit fails closed", () => {
+    const r = assessPriceChangeLines({
+      ...base,
+      baselineLines: [{ baseUnitCost: 1e12, baseQuantity: 1e6 }],
+      currentLines: [{ baseUnitCost: 1, baseQuantity: 1e6 }],
+    });
+    expect(r).toMatchObject({ status: "INSUFFICIENT_EVIDENCE", attributableBenefitAud: null });
   });
 });

@@ -58,6 +58,7 @@ const TONE_STYLES: Record<
 
 function MetricTile({ number }: { number: DecisionNumber }) {
   const tone = TONE_STYLES[number.tone];
+  const unavailable = isValueUnavailable(number.value);
 
   return (
     <div
@@ -69,10 +70,16 @@ function MetricTile({ number }: { number: DecisionNumber }) {
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
           <p className="metric-label">{number.label}</p>
-          <p className={cn("mt-2 text-[1.5rem] font-semibold tracking-[-0.05em]", tone.accent)}>
-            {number.value}
+          <p className={cn("mt-2 text-3xl font-semibold tracking-[-0.05em] tabular-nums", tone.accent)}>
+            {unavailable ? (
+              <span className="text-base font-normal text-muted-foreground">Not available</span>
+            ) : (
+              number.value
+            )}
           </p>
-          <p className={cn("mt-1 text-sm leading-6", tone.muted)}>{number.note}</p>
+          <p className={cn("mt-1 text-sm leading-6", tone.muted)}>
+            {unavailable ? "Data not available" : number.note}
+          </p>
         </div>
       </div>
     </div>

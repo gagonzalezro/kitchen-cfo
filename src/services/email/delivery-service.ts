@@ -13,7 +13,10 @@
 import { createHash } from "node:crypto";
 import { Resend } from "resend";
 import { prisma } from "@/lib/db";
-import { requireModuleWrite } from "@/services/modules/module-access-service";
+import {
+  assertAutomationAllowed,
+  requireModuleWrite,
+} from "@/services/modules/module-access-service";
 import { ownerReportHtml } from "./templates/ownerReport";
 import { chefReportHtml } from "./templates/chefReport";
 import type { WeeklyMetricsJSON } from "@/domain/types";
@@ -166,14 +169,21 @@ function contentHash(reportId: string, channel: string, body: string): string {
 
 /**
  * Deliver an already-generated report without regenerating metrics.
- * Revalidates FINANCIAL_CORE write access before any external effect
- * (paused venues keep canWrite; suspended/uncontracted deny).
- * Marks the report SENT only when every intended recipient is ACCEPTED.
+ *
+ * Mode "automation" (default: pipeline, cron, retry workers) requires
+ * canRunAutomation — a paused module blocks automated sending, exactly like
+ * any other automation. Mode "manual" (explicit human resend) requires only
+ * module write access, preserving the D10 manual operations while paused.
+ * Either way the check happens here, just before the external effect — never
+ * only at enqueue/generation time. Marks the report SENT only when every
+ * intended recipient is ACCEPTED.
  */
 export async function deliverReport(params: {
   restaurantId: string;
   reportId: string;
   triggeredBy?: string;
+  /** Automation (default) or explicit human resend (D10). */
+  mode?: "automation" | "manual";
   /** When false, the chef copy omits suggested actions (narrative.chefFocus flag). */
   includeChefFocus?: boolean;
   sender?: EmailSender;
@@ -183,6 +193,7 @@ export async function deliverReport(params: {
   const {
     restaurantId,
     reportId,
+    mode = "automation",
     includeChefFocus = true,
     sender = defaultSender(),
     sleep = defaultSleep,
@@ -203,8 +214,13 @@ export async function deliverReport(params: {
   });
 
   // Revalidate before external effects — never rely on the check from
-  // generation time or enqueue time (E04/P05).
-  await requireModuleWrite(restaurantId, "FINANCIAL_CORE");
+  // generation time or enqueue time (E04/P05). Automated sends need an
+  // operationally active module; an explicit human resend needs write access.
+  if (mode === "automation") {
+    await assertAutomationAllowed(restaurantId, "FINANCIAL_CORE");
+  } else {
+    await requireModuleWrite(restaurantId, "FINANCIAL_CORE");
+  }
 
   const metrics = report.metricsJson as unknown as WeeklyMetricsJSON;
   const channels: { channel: DeliveryChannel; recipient: string; subject: string; html: string }[] = [];
@@ -248,11 +264,14 @@ export async function deliverReport(params: {
       continue;
     }
 
-    let attempt = existing?.attempts ?? 0;
+    let cycle = 0;
+    const priorAttempts = existing?.attempts ?? 0;
     let outcome: { providerMessageId: string } | null = null;
     let lastError: DeliveryError | null = null;
-    while (attempt < MAX_ATTEMPTS) {
-      attempt += 1;
+    // Fresh attempt cycle per worker invocation: a row that already exhausted
+    // MAX_ATTEMPTS in a past cycle must stay retryable, never stuck forever.
+    while (cycle < MAX_ATTEMPTS) {
+      cycle += 1;
       try {
         outcome = await sendOnce(
           sender,
@@ -264,9 +283,10 @@ export async function deliverReport(params: {
       } catch (error) {
         lastError = error instanceof DeliveryError ? error : classifyThrownError(error);
         if (!lastError.transient) break;
-        if (attempt < MAX_ATTEMPTS) await sleep(backoffMs(attempt));
+        if (cycle < MAX_ATTEMPTS) await sleep(backoffMs(cycle));
       }
     }
+    const attempt = priorAttempts + cycle;
 
     if (outcome) {
       await prisma.reportDelivery.upsert({

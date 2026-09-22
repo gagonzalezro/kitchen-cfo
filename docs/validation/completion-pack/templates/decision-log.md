@@ -7,7 +7,7 @@ Registrar fecha, responsable, decisión final y cambio de código/test para cada
 | D01 | Quién puede conceder contratos | Administrador interno provisionado fuera del onboarding; ownership no concede esa capacidad | DECIDED 2026-09-21 |
 | D02 | Bookings pausado y reservas existentes | Bloquear nuevas/automatizadas; permitir gestión humana de existentes con permiso; suspensión conserva solo lectura | DECIDED 2026-09-21 |
 | D03 | Propiedad modular de What-if | FINANCIAL_CORE incorporado en cca0189; comprobar rutas e historial en staging | DECIDED 2026-09-21 (no duplicar guards; staging pendiente) |
-| D04 | Quién aprueba price attribution | Owner/admin revisor; actor, fecha y evidencia; chef registra ejecución | PENDING |
+| D04 | Quién aprueba price attribution | Owner/admin revisor; actor, fecha y evidencia; chef registra ejecución | DECIDED 2026-09-21 |
 | D05 | Unidad mínima de reserva de evidencia | Línea completa exclusiva inicialmente; parcial solo con ledger transaccional | PENDING |
 | D06 | Precio ponderado y aumentos dentro del periodo | Baseline ponderado; netear cambios del mismo producto/periodo para evitar cherry-picking | PENDING |
 | D07 | GST, flete, descuentos, créditos y packs | Base comparable documentada; excluir casos sin conciliación | PENDING |
@@ -16,6 +16,7 @@ Registrar fecha, responsable, decisión final y cambio de código/test para cada
 | D10 | Acciones en pausa/suspensión | Decisión explícita de operación/permiso, conservando historial y sin activar automatización | DECIDED 2026-09-21 |
 | D11 | Corrección de una atribución ya aceptada | Append-only/sustitución auditable, total vigente no suma original y corrección | PENDING |
 | D12 | Fechas de expiración/gracia/cron | Semántica por timezone del local y tests de borde | DECIDED 2026-09-21 |
+| D14 | Borrado de restaurante con ledger (CASCADE→RESTRICT) | RESTRICT según schema y ADR-0003; el borrado con datos falla en vez de borrar en cascada | DECIDED 2026-09-21 (requiere ack explícito de Gus antes de staging) |
 | D13 | Criterio de expansión | Dos ciclos conciliados y cero P0/P1; revisar esfuerzo y utilidad real | PENDING |
 
 ## Registro de decisión
@@ -47,8 +48,18 @@ Registrar fecha, responsable, decisión final y cambio de código/test para cada
 
 - ID: D08 — 2026-09-21 / Gus (vía agente, fase E04)
 - Alternativas consideradas: (a) reintentar regenerando; (b) ledger por destinatario con retry sin regenerar.
-- Decisión y motivo: (b). SENT = aceptación del proveedor por destinatario (HTTP 2xx + id), nunca recepción en buzón. Retry reenvía solo FAILED con la misma idempotencyKey de contenido; ACCEPTED se omite. Entrega pendiente revalida `requireModuleWrite(FINANCIAL_CORE)` por reporte antes de enviar: pausado permite entregar lo ya generado (canWrite), suspendido/sin contrato deniega. Sin destinatarios → nunca SENT.
+- Decisión y motivo: (b). SENT = aceptación del proveedor por destinatario (HTTP 2xx + id), nunca recepción en buzón. Retry reenvía solo FAILED con la misma idempotencyKey de contenido; ACCEPTED se omite. Corrección pre-E03: el envío AUTOMATIZADO (pipeline/cron/retry) exige `canRunAutomation` — pausado lo bloquea con cero llamadas y entrega recuperable; el reenvío MANUAL explícito (D10) exige write. Sin destinatarios → nunca SENT.
 - Implementación y test: `delivery-service.ts` + migración `20260922000000_report_delivery_inbox`; pipeline paso 5 y cron con retry; `delivery-service.test.ts` (14), `delivery.pg.test.ts` (3, PG real).
+
+- ID: D04 — 2026-09-21 / Gus (vía agente, fase E03; sigue recomendación del paquete)
+- Decisión y motivo: CHEF registra ejecución (PATCH existente); solo OWNER/admin (settings:write) aprueba una atribución en POST price-assessment. Evita auto-aprobación del propio beneficio. Pausado permite revisar (module write, análogo D10); suspendido/sin contrato deniega.
+- Implementación y test: price-assessment/route.ts + price-assessment-route.test.ts (5, incl. CHEF 403).
 
 - ID: D09 — 2026-09-21 / Gus (vía agente, fase E04)
 - Decisión: inbound de compras/ventas sigue sin exigir FINANCIAL_CORE (verificado por test `shared purchase/sales sources are not gated`). Webhook persiste inbox y revalida restaurante/dominio, pero no contrato. Límites de intake/abuso y dedupe por clave de negocio quedan como follow-up (fileHash + eventId cubren replay y reenvío de bytes).
+
+- ID: D14 — 2026-09-21 / Gus (vía agente, reconciliación pre-E03; PENDIENTE ACK EXPLÍCITO antes de staging)
+- Alternativas consideradas: (a) mantener CASCADE del historial (borrar restaurante borra ledger); (b) alinear a RESTRICT del schema (el borrado con datos falla).
+- Decisión y motivo: (b). El schema commiteado ya declara RESTRICT y ADR-0003 dice que el ledger nunca se borra; el historial con CASCADE es el resto desactualizado. La migración de reconciliación aplica el swap de forma guardada (solo si existe la variante CASCADE).
+- Impacto: `DELETE FROM Restaurant` con filas hijas pasará a fallar; el borrado de venues requiere protocolo explícito (a definir en G2, nunca borrado en cascada silencioso).
+- Implementación y test: `20260923000000_schema_reconciliation` §6; verificado en PG desechable (targets A/B + preservación con datos). Inventario completo en `reference/schema-drift.md`.
