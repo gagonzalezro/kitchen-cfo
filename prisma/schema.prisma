@@ -228,6 +228,7 @@ model Restaurant {
   outcomeAssessments  ActionOutcomeAssessment[]
   deliveries          ReportDelivery[]
   inboundEvents       InboundEvent[]
+  attributionClaims   PriceAttributionClaim[]
 
   @@index([parentId])
   @@index([chainId])
@@ -460,6 +461,11 @@ model PurchaseBatch {
   fileHash        String?  // SHA-256 of uploaded file content
   importedAt      DateTime @default(now())
   unmatchedLines  Json?    // [{name, quantityAP, unit, totalCost, reason}] items not matched to ingredients
+  // Price-change-v1 evidence: a batch counts as verified only with both set
+  // (human check against the original invoice). Unverified batches make any
+  // attribution INSUFFICIENT_EVIDENCE — never attributable by default.
+  verifiedAt      DateTime?
+  verifiedBy      String?
 
   restaurant Restaurant     @relation(fields: [restaurantId], references: [id])
   supplier   Supplier       @relation(fields: [supplierId], references: [id])
@@ -729,15 +735,45 @@ model ActionOutcomeAssessment {
   // Attribution tracking: which spend components were claimed by this assessment
   // Prevents double-attribution across multiple assessments
   attributedSpendRefs    Json?                    // [{ingredientId, amountAud, basis, methodology}]
+  // Price-change-v1 idempotency: client key + hash of the normalized request.
+  // Same key + same hash → same result (deduped). Same key + different hash
+  // → 409 conflict. Nullable so legacy rows are unaffected (PG allows
+  // multiple NULLs in a unique index).
+  idempotencyKey         String?
+  requestHash            String?
   limitations            String?
   evaluatedAt            DateTime                 @default(now())
   createdAt              DateTime                 @default(now())
 
   restaurant Restaurant @relation(fields: [restaurantId], references: [id])
   chefAction ChefAction @relation(fields: [chefActionId], references: [id], onDelete: Cascade)
+  claims     PriceAttributionClaim[]
 
+  @@unique([idempotencyKey])
   @@index([chefActionId, evaluatedAt])
   @@index([restaurantId, observedOutcome])
+}
+
+// Price-change-v1 evidence reservation (E03). One row per claimed CURRENT
+// purchase line, exclusive across ALL methodologies: the global unique on
+// purchaseLineId makes a second attribution of the same spend fail at the
+// database, including under concurrent transactions. Append-only: corrections
+// reference the superseded assessment in evidenceRefs but never release lines.
+model PriceAttributionClaim {
+  id               String   @id @default(cuid())
+  restaurantId     String
+  assessmentId     String
+  purchaseLineId   String   @unique
+  claimedQty       Decimal  @db.Decimal(10, 4)
+  claimedUnitPrice Decimal  @db.Decimal(10, 4)
+  snapshotJson     Json?
+  createdAt        DateTime @default(now())
+
+  restaurant Restaurant            @relation(fields: [restaurantId], references: [id])
+  assessment ActionOutcomeAssessment @relation(fields: [assessmentId], references: [id], onDelete: Cascade)
+
+  @@index([restaurantId])
+  @@index([assessmentId])
 }
 
 // — Prep List —
