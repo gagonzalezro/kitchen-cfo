@@ -7,7 +7,7 @@ Registrar fecha, responsable, decisión final y cambio de código/test para cada
 | D01 | Quién puede conceder contratos | Administrador interno provisionado fuera del onboarding; ownership no concede esa capacidad | DECIDED 2026-09-21 |
 | D02 | Bookings pausado y reservas existentes | Bloquear nuevas/automatizadas; permitir gestión humana de existentes con permiso; suspensión conserva solo lectura | DECIDED 2026-09-21 |
 | D03 | Propiedad modular de What-if | FINANCIAL_CORE incorporado en cca0189; comprobar rutas e historial en staging | DECIDED 2026-09-21 (no duplicar guards; staging pendiente) |
-| D04 | Quién aprueba price attribution | Owner/admin revisor; actor, fecha y evidencia; chef registra ejecución | PENDING |
+| D04 | Quién aprueba price attribution | Owner/admin revisor; actor, fecha y evidencia; chef registra ejecución | DECIDED 2026-09-21 |
 | D05 | Unidad mínima de reserva de evidencia | Línea completa exclusiva inicialmente; parcial solo con ledger transaccional | PENDING |
 | D06 | Precio ponderado y aumentos dentro del periodo | Baseline ponderado; netear cambios del mismo producto/periodo para evitar cherry-picking | PENDING |
 | D07 | GST, flete, descuentos, créditos y packs | Base comparable documentada; excluir casos sin conciliación | PENDING |
@@ -50,6 +50,10 @@ Registrar fecha, responsable, decisión final y cambio de código/test para cada
 - Alternativas consideradas: (a) reintentar regenerando; (b) ledger por destinatario con retry sin regenerar.
 - Decisión y motivo: (b). SENT = aceptación del proveedor por destinatario (HTTP 2xx + id), nunca recepción en buzón. Retry reenvía solo FAILED con la misma idempotencyKey de contenido; ACCEPTED se omite. Corrección pre-E03: el envío AUTOMATIZADO (pipeline/cron/retry) exige `canRunAutomation` — pausado lo bloquea con cero llamadas y entrega recuperable; el reenvío MANUAL explícito (D10) exige write. Sin destinatarios → nunca SENT.
 - Implementación y test: `delivery-service.ts` + migración `20260922000000_report_delivery_inbox`; pipeline paso 5 y cron con retry; `delivery-service.test.ts` (14), `delivery.pg.test.ts` (3, PG real).
+
+- ID: D04 — 2026-09-21 / Gus (vía agente, fase E03; sigue recomendación del paquete)
+- Decisión y motivo: CHEF registra ejecución (PATCH existente); solo OWNER/admin (settings:write) aprueba una atribución en POST price-assessment. Evita auto-aprobación del propio beneficio. Pausado permite revisar (module write, análogo D10); suspendido/sin contrato deniega.
+- Implementación y test: price-assessment/route.ts + price-assessment-route.test.ts (5, incl. CHEF 403).
 
 - ID: D09 — 2026-09-21 / Gus (vía agente, fase E04)
 - Decisión: inbound de compras/ventas sigue sin exigir FINANCIAL_CORE (verificado por test `shared purchase/sales sources are not gated`). Webhook persiste inbox y revalida restaurante/dominio, pero no contrato. Límites de intake/abuso y dedupe por clave de negocio quedan como follow-up (fileHash + eventId cubren replay y reenvío de bytes).
