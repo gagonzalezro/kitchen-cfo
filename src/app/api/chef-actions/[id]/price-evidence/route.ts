@@ -2,8 +2,8 @@
 // GET — evidence review bundle for price-change-v1 (E03 UI support).
 // Tenant-scoped read: the DONE action, its ingredient, VERIFIED purchase
 // lines for that ingredient, candidate later reports, and existing
-// price-change-v1 assessments. No prices are decided here; the POST route
-// re-resolves everything server-side.
+// price-change-v1 assessments with evidence validity status. No prices
+// are decided here; the POST route re-resolves everything server-side.
 
 import { NextRequest, NextResponse } from "next/server";
 import { requireTenantRestaurantId, handleTenantError } from "@/lib/tenant";
@@ -11,6 +11,7 @@ import { requirePermission } from "@/lib/route-guards";
 import { requireModuleRead } from "@/services/modules/module-access-service";
 import { createRouteLogger } from "@/lib/logger";
 import { prisma } from "@/lib/db";
+import { checkBatchVerificationValidity } from "@/services/purchases/verification-service";
 
 export async function GET(
   _request: NextRequest,
@@ -86,9 +87,48 @@ export async function GET(
         evaluatedWeekStart: true,
         evaluatedWeekEnd: true,
         createdAt: true,
+        evidenceRefs: true,
       },
       orderBy: { createdAt: "desc" },
     });
+
+    // For each assessment, check validity of evidence batches used
+    const assessmentsWithValidity = await Promise.all(
+      assessments.map(async (a) => {
+        const evidenceRefs = (a.evidenceRefs as Array<{ kind: string; ref: string }>) ?? [];
+        const batchIds = new Set<string>();
+        for (const ref of evidenceRefs) {
+          if (ref.kind === "baseline-line" || ref.kind === "current-line") {
+            const line = await prisma.purchaseLine.findUnique({
+              where: { id: ref.ref },
+              select: { purchaseBatchId: true },
+            });
+            if (line) batchIds.add(line.purchaseBatchId);
+          }
+        }
+        const validityResults = await Promise.all(
+          [...batchIds].map((batchId) =>
+            checkBatchVerificationValidity(restaurantId, batchId).then((v) => ({
+              batchId,
+              valid: v.valid,
+              reason: v.reason,
+            })),
+          ),
+        );
+        const allValid = validityResults.every((v) => v.valid);
+        return {
+          id: a.id,
+          status: a.observedOutcome,
+          attributableBenefitAud: a.attributableBenefitAud?.toString() ?? null,
+          methodologyVersion: a.methodologyVersion,
+          limitations: a.limitations,
+          evaluatedWeekStart: a.evaluatedWeekStart?.toISOString().slice(0, 10) ?? null,
+          evaluatedWeekEnd: a.evaluatedWeekEnd?.toISOString().slice(0, 10) ?? null,
+          evidenceValid: allValid,
+          evidenceValidity: validityResults,
+        };
+      }),
+    );
 
     log.done({ id, lines: lines.length, assessments: assessments.length });
     return NextResponse.json({
@@ -118,15 +158,7 @@ export async function GET(
         weekEnd: r.weekEnd.toISOString().slice(0, 10),
         status: r.status,
       })),
-      assessments: assessments.map((a) => ({
-        id: a.id,
-        status: a.observedOutcome,
-        attributableBenefitAud: a.attributableBenefitAud?.toString() ?? null,
-        methodologyVersion: a.methodologyVersion,
-        limitations: a.limitations,
-        evaluatedWeekStart: a.evaluatedWeekStart?.toISOString().slice(0, 10) ?? null,
-        evaluatedWeekEnd: a.evaluatedWeekEnd?.toISOString().slice(0, 10) ?? null,
-      })),
+      assessments: assessmentsWithValidity,
     });
   } catch (error) {
     log.error("failed", error);
