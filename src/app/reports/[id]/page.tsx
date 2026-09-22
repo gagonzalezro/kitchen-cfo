@@ -170,7 +170,7 @@ export default async function ReportDetailPage({ params }: PageProps) {
       }
       meta={<ConfidenceBadge level={metrics.dci} />}
       notice={degradedBanner}
-      summary={<ReportSummary brief={decisionBrief} />}
+      summary={<ReportSummary brief={decisionBrief} addDataHref="/admin/intake" />}
     >
       <FirstInsightDisplay insight={firstInsight} reportId={id} />
       {coverageHealthchecks.length > 0 ? (
