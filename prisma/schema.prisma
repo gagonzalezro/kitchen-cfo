@@ -517,8 +517,9 @@ model PurchaseLine {
   baseQuantity    Decimal  @default(0) @db.Decimal(10, 4)  // normalized to base unit
   baseUnitCost    Decimal  @default(0) @db.Decimal(10, 4)  // AUD per base unit
 
-  purchaseBatch PurchaseBatch @relation(fields: [purchaseBatchId], references: [id], onDelete: Cascade)
-  ingredient    Ingredient    @relation(fields: [ingredientId], references: [id])
+  purchaseBatch      PurchaseBatch             @relation(fields: [purchaseBatchId], references: [id], onDelete: Cascade)
+  ingredient         Ingredient                @relation(fields: [ingredientId], references: [id])
+  attributionClaim   PriceAttributionClaim?
 
   @@index([purchaseBatchId])
   @@index([ingredientId])
@@ -790,17 +791,18 @@ model ActionOutcomeAssessment {
 // database, including under concurrent transactions. Append-only: corrections
 // reference the superseded assessment in evidenceRefs but never release lines.
 model PriceAttributionClaim {
-  id               String   @id @default(cuid())
+  id               String        @id @default(cuid())
   restaurantId     String
   assessmentId     String
-  purchaseLineId   String   @unique
-  claimedQty       Decimal  @db.Decimal(10, 4)
-  claimedUnitPrice Decimal  @db.Decimal(10, 4)
+  purchaseLineId   String        @unique
+  claimedQty       Decimal       @db.Decimal(10, 4)
+  claimedUnitPrice Decimal       @db.Decimal(10, 4)
   snapshotJson     Json?
-  createdAt        DateTime @default(now())
+  createdAt        DateTime      @default(now())
 
-  restaurant Restaurant            @relation(fields: [restaurantId], references: [id])
-  assessment ActionOutcomeAssessment @relation(fields: [assessmentId], references: [id], onDelete: Cascade)
+  restaurant     Restaurant            @relation(fields: [restaurantId], references: [id])
+  assessment     ActionOutcomeAssessment @relation(fields: [assessmentId], references: [id], onDelete: Cascade)
+  purchaseLine   PurchaseLine          @relation(fields: [purchaseLineId], references: [id], onDelete: Restrict)
 
   @@index([restaurantId])
   @@index([assessmentId])

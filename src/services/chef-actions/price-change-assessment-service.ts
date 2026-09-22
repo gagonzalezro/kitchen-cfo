@@ -346,9 +346,109 @@ export async function assessActionPriceChange(params: {
   // 6. One transaction: assessment + exclusive claims. A unique violation on
   //    purchaseLineId (same spend claimed elsewhere, incl. races) → 409 with
   //    no partial benefit. A violation on idempotencyKey → re-read the winner.
+  //    Re-verifies batch verification validity inside the transaction to prevent
+  //    races between check and persistence.
   const baselineSorted = [...baselineDays].sort();
   try {
     const created = await prisma.$transaction(async (tx) => {
+      // Re-verify batch verification validity inside the transaction.
+      // This prevents races where verification is revoked/invalidated between
+      // the initial check and the assessment creation.
+      const batchIds = new Set(
+        [...baseline, ...current].map((l) => l.purchaseBatch.id),
+      );
+      for (const batchId of batchIds) {
+        const batch = await tx.purchaseBatch.findUnique({
+          where: { id: batchId },
+          include: {
+            lines: {
+              select: {
+                id: true,
+                ingredientId: true,
+                quantityAP: true,
+                unit: true,
+                totalCost: true,
+                invoiceUnit: true,
+                invoiceUnitCost: true,
+                baseQuantity: true,
+                baseUnitCost: true,
+              },
+            },
+            verificationEvents: {
+              orderBy: { createdAt: "desc" },
+              select: {
+                kind: true,
+                createdAt: true,
+                evidenceSnapshot: true,
+              },
+            },
+          },
+        });
+        if (!batch || !batch.verifiedAt || !batch.verifiedBy) {
+          throw new PriceAssessmentError(
+            `Batch ${batchId} verification was revoked or invalidated during processing`,
+            409,
+          );
+        }
+        const invalidatedEvent = batch.verificationEvents.find(
+          (e) => e.kind === "INVALIDATED_AUTO",
+        );
+        if (invalidatedEvent) {
+          throw new PriceAssessmentError(
+            `Batch ${batchId} verification was auto-invalidated during processing`,
+            409,
+          );
+        }
+        const verifiedEvent = batch.verificationEvents.find((e) => e.kind === "VERIFIED");
+        if (verifiedEvent && verifiedEvent.evidenceSnapshot) {
+          const snapshot = verifiedEvent.evidenceSnapshot as {
+            fileHash?: string | null;
+            lines?: Array<{
+              ingredientId: string;
+              baseQuantity: string;
+              baseUnitCost: string;
+            }>;
+          };
+          if (snapshot.fileHash !== null && snapshot.fileHash !== batch.fileHash) {
+            throw new PriceAssessmentError(
+              `Batch ${batchId} file changed since verification during processing`,
+              409,
+            );
+          }
+          if (snapshot.lines) {
+            const currentLines = batch.lines.map((l) => ({
+              ingredientId: l.ingredientId,
+              baseQuantity: l.baseQuantity.toString(),
+              baseUnitCost: l.baseUnitCost.toString(),
+            }));
+            const snapLines = [...snapshot.lines].sort((a, b) =>
+              a.ingredientId.localeCompare(b.ingredientId),
+            );
+            const currLines = [...currentLines].sort((a, b) =>
+              a.ingredientId.localeCompare(b.ingredientId),
+            );
+            if (snapLines.length !== currLines.length) {
+              throw new PriceAssessmentError(
+                `Batch ${batchId} lines added/removed since verification during processing`,
+                409,
+              );
+            }
+            for (let i = 0; i < snapLines.length; i++) {
+              if (
+                snapLines[i].ingredientId !== currLines[i].ingredientId ||
+                snapLines[i].baseQuantity !== currLines[i].baseQuantity ||
+                snapLines[i].baseUnitCost !== currLines[i].baseUnitCost
+              ) {
+                throw new PriceAssessmentError(
+                  `Batch ${batchId} line data changed since verification during processing`,
+                  409,
+                );
+              }
+            }
+          }
+        }
+      }
+
       const assessment = await tx.actionOutcomeAssessment.create({
         data: {
           restaurantId,
