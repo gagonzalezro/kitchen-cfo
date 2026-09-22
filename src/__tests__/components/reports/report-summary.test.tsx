@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { render, screen } from "@testing-library/react";
 import { ReportSummary } from "@/components/reports/report-summary";
-import { TestProviders } from "../test-providers";
+import { TestProviders } from "../../test-providers";
 import type { DecisionAction, DecisionTone, DecisionDriver, DecisionNumber, DecisionContextItem } from "@/services/reports/report-decision-brief";
 
 const MOCK_BRIEF = {
@@ -57,7 +57,12 @@ describe("ReportSummary", () => {
 
   it("renders confidence badge", () => {
     renderWithProviders(<ReportSummary brief={MOCK_BRIEF} />);
-    expectInDocument(screen.getByText("Medium confidence"));
+    // "Medium confidence" renders three times by design: the ConfidenceBadge
+    // label, the confidence-note panel (brief.confidenceLabel), and the
+    // "Confidence" row of the View context section.
+    const badges = screen.getAllByText("Medium confidence");
+    expect(badges.length).toBe(3);
+    badges.forEach(expectInDocument);
   });
 
   it("renders metric tiles", () => {
@@ -112,7 +117,9 @@ describe("ReportSummary", () => {
 
   it("renders restaurant name and week range", () => {
     renderWithProviders(<ReportSummary brief={MOCK_BRIEF} />);
-    expectInDocument(screen.getByText("Demo Restaurant"));
-    expectInDocument(screen.getByText("AUD"));
+    // Meta line renders "Restaurant · <week range> · AUD" in one <p>,
+    // so exact-match queries cannot match; use substring matchers.
+    expectInDocument(screen.getByText(/Demo Restaurant/));
+    expectInDocument(screen.getByText(/AUD/));
   });
 });
