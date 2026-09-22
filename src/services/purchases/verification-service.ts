@@ -269,3 +269,114 @@ export async function autoInvalidateVerification(
 
   return true;
 }
+
+export interface AssessmentBatchValidity {
+  batchId: string;
+  valid: boolean;
+  reason?: string;
+  pinnedVerificationEventId: string | null;
+  invalidatedByEventId: string | null;
+}
+
+/**
+ * G2 — version-pinned validity of one past evaluation.
+ *
+ * An evaluation is bound to the evidence version it was computed against:
+ * - benefit evaluations store `verification-pin` entries (batch → VERIFIED
+ *   audit event id) in evidenceRefs, captured under row locks;
+ * - older evaluations without pins fall back to their own creation time.
+ *
+ * A batch is valid for the evaluation iff it is CURRENTLY valid (same rules
+ * as checkBatchVerificationValidity) AND no audit event for the batch is
+ * newer than the pinned version. Any later REVOKED / INVALIDATED_AUTO /
+ * VERIFIED event permanently invalidates the evaluation: withdrawing
+ * validity never releases claims, and re-verification never retroactively
+ * revalidates an evaluation computed against an older version.
+ * Fail-closed on timestamp ties (same-millisecond events count as newer
+ * unless they ARE the pinned event).
+ */
+export async function checkAssessmentEvidenceValidity(params: {
+  restaurantId: string;
+  evidenceRefs: unknown;
+  assessedAt: Date;
+}): Promise<{ evidenceValid: boolean; batches: AssessmentBatchValidity[] }> {
+  const refs = (Array.isArray(params.evidenceRefs) ? params.evidenceRefs : []) as Array<{
+    kind: string;
+    ref: string;
+    detail?: unknown;
+  }>;
+  const pins = new Map<string, string | null>();
+  for (const ref of refs) {
+    if (ref.kind === "verification-pin" && typeof ref.ref === "string") {
+      const detail = ref.detail as { verificationEventId?: string | null } | undefined;
+      pins.set(ref.ref, detail?.verificationEventId ?? null);
+    }
+  }
+  const batchIds = new Set<string>();
+  for (const ref of refs) {
+    if (ref.kind === "baseline-line" || ref.kind === "current-line") {
+      const line = await prisma.purchaseLine.findUnique({
+        where: { id: ref.ref },
+        select: { purchaseBatchId: true },
+      });
+      if (line) batchIds.add(line.purchaseBatchId);
+    }
+  }
+  // Evaluations whose lines vanished entirely: nothing to stand on.
+  if (batchIds.size === 0 && refs.some((r) => r.kind === "baseline-line" || r.kind === "current-line")) {
+    return { evidenceValid: false, batches: [] };
+  }
+
+  const batches: AssessmentBatchValidity[] = [];
+  for (const batchId of batchIds) {
+    const current = await checkBatchVerificationValidity(params.restaurantId, batchId);
+    const events = await prisma.purchaseBatchVerificationAudit.findMany({
+      where: { purchaseBatchId: batchId },
+      select: { id: true, kind: true, createdAt: true },
+      orderBy: { createdAt: "asc" },
+    });
+    const pinnedId = pins.get(batchId) ?? null;
+    const pinnedEvent = pinnedId ? events.find((e) => e.id === pinnedId) : undefined;
+    // Audit rows are append-only, so a missing pinned event means history
+    // was tampered with: fail closed.
+    if (pinnedId && !pinnedEvent) {
+      batches.push({
+        batchId,
+        valid: false,
+        reason: "Pinned verification record is missing from the audit trail",
+        pinnedVerificationEventId: pinnedId,
+        invalidatedByEventId: null,
+      });
+      continue;
+    }
+    const cutoff = pinnedEvent ? pinnedEvent.createdAt.getTime() : params.assessedAt.getTime();
+    const newer = events.filter(
+      (e) => e.createdAt.getTime() > cutoff || (e.createdAt.getTime() === cutoff && e.id !== pinnedId),
+    );
+    if (!current.valid) {
+      batches.push({
+        batchId,
+        valid: false,
+        reason: current.reason,
+        pinnedVerificationEventId: pinnedId,
+        invalidatedByEventId: newer[0]?.id ?? null,
+      });
+    } else if (newer.length > 0) {
+      batches.push({
+        batchId,
+        valid: false,
+        reason: `Evidence changed after evaluation (event ${newer[0].kind}); re-verification does not revalidate past evaluations`,
+        pinnedVerificationEventId: pinnedId,
+        invalidatedByEventId: newer[0].id,
+      });
+    } else {
+      batches.push({
+        batchId,
+        valid: true,
+        pinnedVerificationEventId: pinnedId,
+        invalidatedByEventId: null,
+      });
+    }
+  }
+  return { evidenceValid: batches.every((b) => b.valid), batches };
+}

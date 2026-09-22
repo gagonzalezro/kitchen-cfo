@@ -5,7 +5,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { Prisma } from "@prisma/client";
-import { handleTenantError } from "@/lib/tenant";
+import { handleTenantError, TenantError } from "@/lib/tenant";
 import { requirePermission } from "@/lib/route-guards";
 import { mapMeasureUnit } from "@/validators/purchaseInvoiceJson";
 import {
@@ -253,12 +253,32 @@ export async function POST(
 
     // Persist new lines + update unmatched + update ingredient prices
     // If the batch was verified, auto-invalidate since lines are being added
+    //
+    // G2 race closure: lock the batch row first (ordered single row, no
+    // deadlock risk) so a concurrent price-attribution assessment holding
+    // FOR UPDATE serializes against us: either it committed first (we then
+    // see its claimed state and auto-invalidate — claims stay reserved) or
+    // it runs after us (it re-verifies post-invalidation → no benefit).
+    // A second concurrent reprocess is detected via optimistic version
+    // check on unmatchedLines: if the batch changed since the matcher ran
+    // outside, abort instead of double-adding lines.
+    const unmatchedSnapshot = JSON.stringify(storedUnmatched);
     await prisma.$transaction(async (tx) => {
-      // Check if batch is verified before modifying
-      const batchForInvalidation = await tx.purchaseBatch.findUnique({
+      await tx.$queryRaw`SELECT "id" FROM "PurchaseBatch" WHERE "id" = ${id} FOR UPDATE`;
+      const locked = await tx.purchaseBatch.findUnique({
         where: { id },
-        select: { verifiedAt: true, verifiedBy: true },
+        select: { unmatchedLines: true, verifiedAt: true, verifiedBy: true },
       });
+      if (!locked) throw new TenantError("Not found", 404);
+      const lockedSnapshot = JSON.stringify(locked.unmatchedLines ?? []);
+      if (lockedSnapshot !== unmatchedSnapshot) {
+        throw new TenantError(
+          "Batch changed during processing — retry reprocess",
+          409,
+        );
+      }
+      // Check if batch is verified before modifying
+      const batchForInvalidation = { verifiedAt: locked.verifiedAt, verifiedBy: locked.verifiedBy };
 
       for (const nl of newLines) {
         await tx.purchaseLine.create({

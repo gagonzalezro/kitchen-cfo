@@ -312,3 +312,300 @@ describe.skipIf(!enabled)("E03 price attribution on real PostgreSQL", () => {
     expect(result).toMatchObject({ status: "INSUFFICIENT_EVIDENCE", attributableBenefitAud: null, claimCount: 0 });
   });
 });
+
+describe.skipIf(process.env.VALIDATION_PG_RUN !== "1")("G2 evidence lifecycle on real PostgreSQL", () => {
+  let prisma: typeof import("@/lib/db").prisma;
+  let assessActionPriceChange: typeof import("@/services/chef-actions/price-change-assessment-service").assessActionPriceChange;
+  let checkAssessmentEvidenceValidity: typeof import("@/services/purchases/verification-service").checkAssessmentEvidenceValidity;
+  let g: Record<string, string>;
+
+  async function makeBatch(suffix: string, invoiceDate: string, invoiceRef: string, restaurantId: string, supplierId: string, withEvent: boolean) {
+    const batch = await prisma.purchaseBatch.create({
+      data: {
+        restaurantId,
+        supplierId,
+        invoiceDate: new Date(invoiceDate),
+        invoiceRef,
+        fileHash: `pg-g2-hash-${suffix}`,
+        verifiedAt: new Date("2026-09-21T10:00:00Z"),
+        verifiedBy: "owner-pg",
+      },
+    });
+    let eventId: string | null = null;
+    if (withEvent) {
+      const ev = await prisma.purchaseBatchVerificationAudit.create({
+        data: {
+          restaurantId,
+          purchaseBatchId: batch.id,
+          kind: "VERIFIED",
+          actor: "owner-pg",
+          reason: "seed verification",
+          evidenceSnapshot: { fileHash: `pg-g2-hash-${suffix}` },
+        },
+      });
+      eventId = ev.id;
+    }
+    return { batch, eventId };
+  }
+
+  beforeAll(async () => {
+    ({ prisma } = await import("@/lib/db"));
+    ({ assessActionPriceChange } = await import(
+      "@/services/chef-actions/price-change-assessment-service"
+    ));
+    ({ checkAssessmentEvidenceValidity } = await import(
+      "@/services/purchases/verification-service"
+    ));
+    const restaurant = await prisma.restaurant.create({ data: { name: "Price PG G2 Venue" } });
+    const ingredient = await prisma.ingredient.create({
+      data: { restaurantId: restaurant.id, name: "Chicken", baseUnit: "KG" },
+    });
+    const supplier = await prisma.supplier.create({
+      data: { restaurantId: restaurant.id, name: "Bidfood" },
+    });
+    const base = await makeBatch("g2base", "2026-09-08", "INV-G2-BASE", restaurant.id, supplier.id, true);
+    const cur = await makeBatch("g2cur", "2026-09-20", "INV-G2-CUR", restaurant.id, supplier.id, true);
+    // Separate current batch/line for the lifecycle test: the idempotency
+    // race above consumes curLine's exclusivity (append-only, by design).
+    const cur2 = await makeBatch("g2cur2", "2026-09-21", "INV-G2-CUR2", restaurant.id, supplier.id, true);
+    const mkLine = (batchId: string, total: number, unitPrice: number) =>
+      prisma.purchaseLine.create({
+        data: {
+          purchaseBatchId: batchId,
+          ingredientId: ingredient.id,
+          quantityAP: 15,
+          unit: "KG",
+          totalCost: total,
+          invoiceUnit: "kg",
+          invoiceUnitCost: unitPrice,
+          baseQuantity: 15,
+          baseUnitCost: unitPrice,
+        },
+      });
+    const baseLine = await mkLine(base.batch.id, 330, 22);
+    const curLine = await mkLine(cur.batch.id, 300, 20);
+    const curLine2 = await mkLine(cur2.batch.id, 300, 20);
+    const priorReport = await prisma.weeklyReport.create({
+      data: { restaurantId: restaurant.id, weekStart: new Date("2026-09-07"), weekEnd: new Date("2026-09-13"), metricsJson: {} },
+    });
+    const evaluatedReport = await prisma.weeklyReport.create({
+      data: { restaurantId: restaurant.id, weekStart: new Date("2026-09-15"), weekEnd: new Date("2026-09-21"), metricsJson: {} },
+    });
+    const action = await prisma.chefAction.create({
+      data: {
+        restaurantId: restaurant.id,
+        weeklyReportId: priorReport.id,
+        actionKey: "pg-g2-price-action",
+        title: "Renegotiate chicken price",
+        status: "DONE",
+        completedAt: new Date("2026-09-14T10:00:00Z"),
+        ingredientId: ingredient.id,
+      },
+    });
+    g = {
+      restaurant: restaurant.id,
+      action: action.id,
+      evaluatedReport: evaluatedReport.id,
+      baseLine: baseLine.id,
+      curLine: curLine.id,
+      curBatch: cur.batch.id,
+      baseBatch: base.batch.id,
+      curLine2: curLine2.id,
+      curBatch2: cur2.batch.id,
+    };
+  });
+
+  afterAll(async () => {
+    await prisma.priceAttributionClaim.deleteMany({ where: { restaurantId: g.restaurant } });
+    await prisma.purchaseBatchVerificationAudit.deleteMany({ where: { restaurantId: g.restaurant } });
+    await prisma.actionOutcomeAssessment.deleteMany({ where: { restaurantId: g.restaurant } });
+    await prisma.chefAction.deleteMany({ where: { restaurantId: g.restaurant } });
+    await prisma.weeklyReport.deleteMany({ where: { restaurantId: g.restaurant } });
+    await prisma.purchaseLine.deleteMany({ where: { purchaseBatch: { restaurantId: g.restaurant } } });
+    await prisma.purchaseBatch.deleteMany({ where: { restaurantId: g.restaurant } });
+    await prisma.supplier.deleteMany({ where: { restaurantId: g.restaurant } });
+    await prisma.ingredient.deleteMany({ where: { restaurantId: g.restaurant } });
+    await prisma.restaurant.deleteMany({ where: { id: g.restaurant } });
+    await prisma.$disconnect();
+  });
+
+  const g2input = (key: string, extra = {}) => ({
+    evaluatedReportId: g.evaluatedReport,
+    baselinePurchaseLineIds: [g.baseLine],
+    currentPurchaseLineIds: [g.curLine],
+    comparisonEvidenceId: "pg-g2-review-1",
+    idempotencyKey: key,
+    ...extra,
+  });
+
+  it("concurrent identical replays attribute once (idempotency race)", async () => {
+    const results = await Promise.all(
+      [1, 2, 3, 4, 5].map(() =>
+        assessActionPriceChange({
+          restaurantId: g.restaurant,
+          chefActionId: g.action,
+          actor: "owner-pg",
+          input: g2input("pg-g2-key-idem"),
+        }),
+      ),
+    );
+    const fresh = results.filter((r) => !r.deduped);
+    expect(fresh).toHaveLength(1);
+    expect(fresh[0]).toMatchObject({ status: "ATTRIBUTABLE_BENEFIT", attributableBenefitAud: 30 });
+    const rows = await prisma.actionOutcomeAssessment.findMany({
+      where: { restaurantId: g.restaurant, idempotencyKey: "pg-g2-key-idem" },
+    });
+    expect(rows).toHaveLength(1);
+    expect(await prisma.priceAttributionClaim.count({ where: { assessmentId: rows[0].id } })).toBe(1);
+  });
+
+  it("concurrent insufficient evaluations with one key persist a single row", async () => {
+    await prisma.purchaseBatch.update({
+      where: { id: g.curBatch },
+      data: { verifiedAt: null, verifiedBy: null },
+    });
+    const results = await Promise.all([
+      assessActionPriceChange({
+        restaurantId: g.restaurant,
+        chefActionId: g.action,
+        actor: "owner-pg",
+        input: g2input("pg-g2-key-insuf"),
+      }),
+      assessActionPriceChange({
+        restaurantId: g.restaurant,
+        chefActionId: g.action,
+        actor: "owner-pg",
+        input: g2input("pg-g2-key-insuf"),
+      }),
+    ]);
+    for (const r of results) {
+      expect(r).toMatchObject({ status: "INSUFFICIENT_EVIDENCE", attributableBenefitAud: null });
+    }
+    const rows = await prisma.actionOutcomeAssessment.findMany({
+      where: { restaurantId: g.restaurant, idempotencyKey: "pg-g2-key-insuf" },
+    });
+    expect(rows).toHaveLength(1);
+    // Restore verification for the lifecycle test below.
+    await prisma.purchaseBatch.update({
+      where: { id: g.curBatch },
+      data: { verifiedAt: new Date("2026-09-21T10:00:00Z"), verifiedBy: "owner-pg" },
+    });
+  });
+
+  it("SELECT FOR UPDATE serializes a concurrent batch writer until commit", async () => {
+    // G2 lock proof with the same statement the assessment transaction
+    // executes: a concurrent writer on the locked row cannot interleave
+    // between check and commit — it waits out (nearly) the whole hold.
+    // Control first: uncontended write latency on the same row.
+    const c0 = Date.now();
+    await prisma.purchaseBatch.update({
+      where: { id: g.baseBatch },
+      data: { invoiceRef: "INV-G2-BASE" },
+    });
+    const controlMs = Date.now() - c0;
+    const HOLD_MS = 1500;
+    const holder = prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT "id" FROM "PurchaseBatch" WHERE "id" = ${g.baseBatch} FOR UPDATE`;
+      await new Promise((r) => setTimeout(r, HOLD_MS));
+    });
+    // Let the holder acquire the lock before the writer fires.
+    await new Promise((r) => setTimeout(r, 400));
+    const t0 = Date.now();
+    await prisma.purchaseBatch.update({
+      where: { id: g.baseBatch },
+      data: { invoiceRef: "INV-G2-BASE" },
+    });
+    const elapsed = Date.now() - t0;
+    await holder;
+    expect(controlMs).toBeLessThan(500);
+    // Dispatched ~400ms into a 1500ms hold: a serializing lock forces
+    // ~1100ms of waiting. Bounds are generous against scheduling skew.
+    expect(elapsed).toBeGreaterThan(700);
+    expect(elapsed).toBeLessThan(HOLD_MS + 1500);
+  });
+
+  it("revoke withdraws validity with claims kept; re-verify never revalidates; no double attribution", async () => {
+    const lifeInput = (key: string) => g2input(key, { currentPurchaseLineIds: [g.curLine2] });
+    const benefit = await assessActionPriceChange({
+      restaurantId: g.restaurant,
+      chefActionId: g.action,
+      actor: "owner-pg",
+      input: lifeInput("pg-g2-key-life"),
+    });
+    expect(benefit).toMatchObject({ status: "ATTRIBUTABLE_BENEFIT", attributableBenefitAud: 30 });
+    const assessment = await prisma.actionOutcomeAssessment.findUniqueOrThrow({
+      where: { id: benefit.assessmentId },
+    });
+    const refs = assessment.evidenceRefs as Array<{ kind: string; ref: string }>;
+    expect(refs.some((r) => r.kind === "verification-pin")).toBe(true);
+
+    const validityOf = () =>
+      checkAssessmentEvidenceValidity({
+        restaurantId: g.restaurant,
+        evidenceRefs: assessment.evidenceRefs,
+        assessedAt: assessment.createdAt,
+      });
+    // NOTE: the assessment row was read before any withdrawal; re-read the
+    // stored refs for each check (refs are immutable, but this mirrors a
+    // fresh consumer read).
+    expect((await validityOf()).evidenceValid).toBe(true);
+
+    // 1. Revoke WITH dependent claims (route-equivalent statements: the
+    // route performs this conditional clear + REVOKED event in one tx).
+    const cleared = await prisma.$transaction(async (tx) => {
+      const c = await tx.purchaseBatch.updateMany({
+        where: { id: g.curBatch2, verifiedAt: { not: null } },
+        data: { verifiedAt: null, verifiedBy: null },
+      });
+      await tx.purchaseBatchVerificationAudit.create({
+        data: {
+          restaurantId: g.restaurant,
+          purchaseBatchId: g.curBatch2,
+          kind: "REVOKED",
+          actor: "owner-pg",
+          reason: "pg lifecycle: evidence found incorrect",
+          evidenceSnapshot: {},
+        },
+      });
+      return c;
+    });
+    expect(cleared.count).toBe(1);
+    // Claims are NOT released.
+    expect(await prisma.priceAttributionClaim.count({ where: { assessmentId: benefit.assessmentId } })).toBe(1);
+    const afterRevoke = await validityOf();
+    expect(afterRevoke.evidenceValid).toBe(false);
+    expect(afterRevoke.batches.find((b) => b.batchId === g.curBatch2)?.invalidatedByEventId).not.toBeNull();
+
+    // 2. Re-verify (new version): the past evaluation stays invalid.
+    await prisma.$transaction(async (tx) => {
+      await tx.purchaseBatch.updateMany({
+        where: { id: g.curBatch2, verifiedAt: null },
+        data: { verifiedAt: new Date("2026-09-24T10:00:00Z"), verifiedBy: "owner-pg" },
+      });
+      await tx.purchaseBatchVerificationAudit.create({
+        data: {
+          restaurantId: g.restaurant,
+          purchaseBatchId: g.curBatch2,
+          kind: "VERIFIED",
+          actor: "owner-pg",
+          reason: "pg lifecycle: re-verified after correction",
+          // Snapshot must match current content, like the route builds it;
+          // otherwise the batch would (correctly) read as changed.
+          evidenceSnapshot: { fileHash: "pg-g2-hash-g2cur2" },
+        },
+      });
+    });
+    expect((await validityOf()).evidenceValid).toBe(false);
+
+    // 3. Fresh evaluation on the same lines cannot double-attribute.
+    await expect(
+      assessActionPriceChange({
+        restaurantId: g.restaurant,
+        chefActionId: g.action,
+        actor: "owner-pg",
+        input: lifeInput("pg-g2-key-life2"),
+      }),
+    ).rejects.toMatchObject({ status: 409 });
+    expect(await prisma.priceAttributionClaim.count({ where: { purchaseLineId: g.curLine2 } })).toBe(1);
+  });
+});

@@ -1,8 +1,23 @@
--- CreateEnum
-CREATE TYPE "VerificationEventKind" AS ENUM ('VERIFIED', 'REVOKED', 'INVALIDATED_AUTO');
+-- CreateEnum (G2 consolidation: guarded for db-push-built databases that
+-- already carry these objects without migration history).
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_type WHERE typname = 'VerificationEventKind') THEN
+    CREATE TYPE "VerificationEventKind" AS ENUM ('VERIFIED', 'REVOKED', 'INVALIDATED_AUTO');
+  END IF;
+END $$;
 
--- AlterEnum
-ALTER TYPE "ReportStatus" ADD VALUE 'QUEUED';
+-- AlterEnum (guarded: db-push-built databases already have QUEUED from the
+-- schema; history-built E03 databases do not and get it here).
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_enum e JOIN pg_type t ON t.oid = e.enumtypid
+    WHERE t.typname = 'ReportStatus' AND e.enumlabel = 'QUEUED'
+  ) THEN
+    ALTER TYPE "ReportStatus" ADD VALUE 'QUEUED';
+  END IF;
+END $$;
 
 -- CreateTable
 CREATE TABLE "PurchaseBatchVerificationAudit" (

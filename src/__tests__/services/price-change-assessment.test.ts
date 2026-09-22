@@ -90,14 +90,17 @@ function mockHappy() {
   };
   mocks.transaction.mockImplementation(async (cb: (tx: unknown) => unknown) =>
     cb({
+      // G2: the service locks evidence rows (SELECT … FOR UPDATE) before
+      // re-verifying; the mock accepts the lock call as a no-op.
+      $queryRaw: vi.fn(async () => []),
       purchaseBatch: {
-        findUnique: vi.fn(async ({ where }: never) => {
+        findUnique: vi.fn(async ({ where }: { where?: { id?: string; purchaseBatchId?: string } }) => {
           if (where?.id === "b-base" || where?.id === "b-cur") return mockBatch;
           return null;
         }),
       },
       actionOutcomeAssessment: {
-        create: vi.fn(async ({ data }: never) => ({ id: "a-1", ...((data as object) ?? {}) })),
+        create: vi.fn(async ({ data }: { data?: object }) => ({ id: "a-1", ...((data as object) ?? {}) })),
       },
       priceAttributionClaim: { create: mocks.claim.create },
     }),
@@ -252,14 +255,15 @@ describe("E03: price-change assessment service", () => {
     };
     mocks.transaction.mockImplementation(async (cb: (tx: unknown) => unknown) =>
       cb({
+        $queryRaw: vi.fn(async () => []),
         purchaseBatch: {
-          findUnique: vi.fn(async ({ where, include }: never) => {
+          findUnique: vi.fn(async ({ where }: { where?: { id?: string; purchaseBatchId?: string } }) => {
             if (where?.id === "b-base" || where?.id === "b-cur") return mockBatch;
             return null;
           }),
         },
         actionOutcomeAssessment: {
-          create: vi.fn(async ({ data }: never) => ({ id: "a-6", ...((data as object) ?? {}) })),
+          create: vi.fn(async ({ data }: { data?: object }) => ({ id: "a-6", ...((data as object) ?? {}) })),
         },
         priceAttributionClaim: {
           create: vi.fn(async () => {
