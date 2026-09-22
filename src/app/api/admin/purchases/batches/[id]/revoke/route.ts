@@ -6,7 +6,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { Prisma } from "@prisma/client";
-import { requireTenantRestaurantId, handleTenantError } from "@/lib/tenant";
+import { requireTenantRestaurantId, handleTenantError, TenantError } from "@/lib/tenant";
 import { requirePermission } from "@/lib/route-guards";
 import { requireModuleWrite } from "@/services/modules/module-access-service";
 import { createRouteLogger } from "@/lib/logger";
@@ -52,7 +52,15 @@ export async function PATCH(
       );
     }
 
-    // Check if any price attribution claims depend on this batch
+    // G2 semantics: withdrawing validity of incorrect evidence is always
+    // allowed, even when price attribution claims depend on this batch.
+    // Claims are NEVER released or deleted here: the global unique key on
+    // PriceAttributionClaim.purchaseLineId keeps preventing double
+    // attribution, and past evaluations stay pinned to their historical
+    // evidence version (see price-evidence validity: any audit event newer
+    // than the evaluation permanently invalidates it, so re-verification
+    // never retroactively revalidates). Count dependent claims for the
+    // audit trail and the response, but do not block on them.
     const batchLines = await prisma.purchaseLine.findMany({
       where: { purchaseBatchId: id },
       select: { id: true },
@@ -64,16 +72,6 @@ export async function PATCH(
       },
     });
 
-    if (dependentClaims > 0) {
-      return NextResponse.json(
-        {
-          error: "Cannot revoke verification — batch has active price attribution claims",
-          claimCount: dependentClaims,
-        },
-        { status: 409 },
-      );
-    }
-
     // Build evidence snapshot for audit trail
     const evidenceSnapshot = {
       fileHash: batch.fileHash,
@@ -83,16 +81,21 @@ export async function PATCH(
       previouslyVerifiedBy: batch.verifiedBy ?? null,
     };
 
-    // Transaction: clear verification + create audit record
+    // Transaction: clear verification + create audit record. The update is
+    // conditional (only clears a currently-verified row) so two concurrent
+    // revokes cannot record duplicate withdrawals: the loser sees count 0.
     const revokedAt = new Date();
     const updated = await prisma.$transaction(async (tx) => {
-      const updatedBatch = await tx.purchaseBatch.update({
-        where: { id },
+      const cleared = await tx.purchaseBatch.updateMany({
+        where: { id, verifiedAt: { not: null } },
         data: {
           verifiedAt: null,
           verifiedBy: null,
         },
       });
+      if (cleared.count === 0) {
+        throw new TenantError("Batch verification was already withdrawn", 409);
+      }
 
       await tx.purchaseBatchVerificationAudit.create({
         data: {
@@ -105,14 +108,15 @@ export async function PATCH(
         },
       });
 
-      return updatedBatch;
+      return tx.purchaseBatch.findUniqueOrThrow({ where: { id } });
     });
 
-    log.done({ id, revokedAt: revokedAt.toISOString(), revokedBy: userId, reason: parsed.data.reason });
+    log.done({ id, revokedAt: revokedAt.toISOString(), revokedBy: userId, reason: parsed.data.reason, claimsKept: dependentClaims });
     return NextResponse.json({
       id: updated.id,
       verifiedAt: updated.verifiedAt,
       verifiedBy: updated.verifiedBy,
+      claimsKept: dependentClaims,
     });
   } catch (error) {
     log.error("failed", error);

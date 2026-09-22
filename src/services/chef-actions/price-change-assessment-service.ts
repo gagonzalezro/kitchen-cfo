@@ -128,26 +128,44 @@ async function persistInsufficient(params: {
     ...(params.evidenceRefs as unknown[]),
     ...(params.supersedes ? [{ kind: "supersedes", ref: params.supersedes }] : []),
   ];
-  const row = await prisma.actionOutcomeAssessment.create({
-    data: {
-      restaurantId: params.restaurantId,
-      chefActionId: params.chefActionId,
-      baselineWeekStart: params.baselineWeekStart,
-      baselineWeekEnd: params.baselineWeekEnd,
-      evaluatedWeekStart: params.evaluatedWeekStart,
-      evaluatedWeekEnd: params.evaluatedWeekEnd,
-      methodologyType: "price_change_v1",
-      methodologyVersion: OUTCOME_METHODOLOGY_VERSION,
-      evidenceRefs: refs as never,
-      observedOutcome: "INSUFFICIENT_EVIDENCE",
-      attributableBenefitAud: null,
-      attributedSpendRefs: [],
-      idempotencyKey: params.idempotencyKey,
-      requestHash: params.hash,
-      limitations: params.limitations.join("; "),
-    },
-  });
-  return serializeAssessment(row, 0, false);
+  // G2: the INSUFFICIENT path also races on the idempotency key (two
+  // concurrent evaluations with the same key). A unique violation means the
+  // other transaction won: re-read the winner instead of surfacing 500.
+  try {
+    const row = await prisma.actionOutcomeAssessment.create({
+      data: {
+        restaurantId: params.restaurantId,
+        chefActionId: params.chefActionId,
+        baselineWeekStart: params.baselineWeekStart,
+        baselineWeekEnd: params.baselineWeekEnd,
+        evaluatedWeekStart: params.evaluatedWeekStart,
+        evaluatedWeekEnd: params.evaluatedWeekEnd,
+        methodologyType: "price_change_v1",
+        methodologyVersion: OUTCOME_METHODOLOGY_VERSION,
+        evidenceRefs: refs as never,
+        observedOutcome: "INSUFFICIENT_EVIDENCE",
+        attributableBenefitAud: null,
+        attributedSpendRefs: [],
+        idempotencyKey: params.idempotencyKey,
+        requestHash: params.hash,
+        limitations: params.limitations.join("; "),
+      },
+    });
+    return serializeAssessment(row, 0, false);
+  } catch (error) {
+    const code = (error as { code?: string })?.code;
+    if (code === "P2002") {
+      const winner = await prisma.actionOutcomeAssessment.findUnique({
+        where: { idempotencyKey: params.idempotencyKey },
+      });
+      if (winner && winner.requestHash === params.hash) {
+        const claims = await prisma.priceAttributionClaim.count({ where: { assessmentId: winner.id } });
+        return serializeAssessment(winner, claims, true);
+      }
+      throw new PriceAssessmentError("Idempotency key reused with different evidence", 409);
+    }
+    throw error;
+  }
 }
 
 export async function assessActionPriceChange(params: {
@@ -348,12 +366,36 @@ export async function assessActionPriceChange(params: {
   //    no partial benefit. A violation on idempotencyKey → re-read the winner.
   //    Re-verifies batch verification validity inside the transaction to prevent
   //    races between check and persistence.
+  //
+  //    G2 race closure: the re-read alone does NOT protect the check→commit
+  //    interval (READ COMMITTED re-reads see only committed state at read
+  //    time; a concurrent revoke/reprocess could commit right after the
+  //    re-read and before our commit). The batch rows are therefore locked
+  //    with SELECT … FOR UPDATE — in deterministic id order to avoid
+  //    deadlocks between concurrent assessments — before re-verifying.
+  //    Concurrent revoke/reprocess transactions UPDATE the same rows, so
+  //    they block on the lock until this transaction commits or rolls back:
+  //    either they applied first (we see revoked state → 409, no benefit)
+  //    or they wait and apply after (claims already reserved → their
+  //    auto-invalidation/revoke withdraws validity without releasing lines).
   const baselineSorted = [...baselineDays].sort();
   try {
     const created = await prisma.$transaction(async (tx) => {
+      // Lock evidence batches first (ordered): serializes concurrent
+      // revoke/reprocess writers against this assessment's commit.
+      const lockIds = [...new Set([...baseline, ...current].map((l) => l.purchaseBatch.id))].sort();
+      for (const batchId of lockIds) {
+        await tx.$queryRaw`SELECT "id" FROM "PurchaseBatch" WHERE "id" = ${batchId} FOR UPDATE`;
+      }
       // Re-verify batch verification validity inside the transaction.
       // This prevents races where verification is revoked/invalidated between
       // the initial check and the assessment creation.
+      // G2: capture the verification version each batch was evaluated
+      // against (latest VERIFIED audit event id, if any). Stored in
+      // evidenceRefs so later validity checks can pin the evaluation to its
+      // historical version: any newer audit event permanently invalidates
+      // the evaluation, and re-verification never revalidates it.
+      const verificationPins: { kind: "verification-pin"; ref: string; detail: { verificationEventId: string | null; verifiedAt: string | null } }[] = [];
       const batchIds = new Set(
         [...baseline, ...current].map((l) => l.purchaseBatch.id),
       );
@@ -377,6 +419,7 @@ export async function assessActionPriceChange(params: {
             verificationEvents: {
               orderBy: { createdAt: "desc" },
               select: {
+                id: true,
                 kind: true,
                 createdAt: true,
                 evidenceSnapshot: true,
@@ -400,6 +443,14 @@ export async function assessActionPriceChange(params: {
           );
         }
         const verifiedEvent = batch.verificationEvents.find((e) => e.kind === "VERIFIED");
+        verificationPins.push({
+          kind: "verification-pin",
+          ref: batchId,
+          detail: {
+            verificationEventId: verifiedEvent?.id ?? null,
+            verifiedAt: batch.verifiedAt?.toISOString() ?? null,
+          },
+        });
         if (verifiedEvent && verifiedEvent.evidenceSnapshot) {
           const snapshot = verifiedEvent.evidenceSnapshot as {
             fileHash?: string | null;
@@ -461,6 +512,7 @@ export async function assessActionPriceChange(params: {
           methodologyVersion: OUTCOME_METHODOLOGY_VERSION,
           evidenceRefs: [
             ...evidenceRefs,
+            ...verificationPins,
             ...(input.supersedesAssessmentId
               ? [{ kind: "supersedes", ref: input.supersedesAssessmentId }]
               : []),
@@ -473,6 +525,7 @@ export async function assessActionPriceChange(params: {
           limitations: computed.limitations.join("; "),
         },
       });
+      const pinByBatch = new Map(verificationPins.map((p) => [p.ref, p.detail]));
       for (const line of current) {
         const batch = line.purchaseBatch;
         await tx.priceAttributionClaim.create({
@@ -491,6 +544,11 @@ export async function assessActionPriceChange(params: {
               fileHash: batch.fileHash,
               verifiedAt: batch.verifiedAt?.toISOString() ?? null,
               verifiedBy: batch.verifiedBy,
+              // G2: pins the claim to the exact VERIFIED audit event the
+              // evaluation relied on (null when verified without an event,
+              // e.g. legacy rows). Lets auditors tie the claim to its
+              // historical evidence version.
+              verificationEventId: pinByBatch.get(batch.id)?.verificationEventId ?? null,
             },
           },
         });

@@ -6,7 +6,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { Prisma } from "@prisma/client";
-import { requireTenantRestaurantId, handleTenantError } from "@/lib/tenant";
+import { requireTenantRestaurantId, handleTenantError, TenantError } from "@/lib/tenant";
 import { requirePermission } from "@/lib/route-guards";
 import { requireModuleWrite } from "@/services/modules/module-access-service";
 import { createRouteLogger } from "@/lib/logger";
@@ -72,16 +72,24 @@ export async function PATCH(
       })),
     };
 
-    // Transaction: update batch + create audit record
+    // Transaction: update batch + create audit record. The update is
+    // conditional (only marks a currently-unverified row) so two concurrent
+    // verifies cannot both record: the loser sees count 0 → 409.
     const verifiedAt = new Date();
     const updated = await prisma.$transaction(async (tx) => {
-      const updatedBatch = await tx.purchaseBatch.update({
-        where: { id },
+      const marked = await tx.purchaseBatch.updateMany({
+        where: { id, verifiedAt: null },
         data: {
           verifiedAt,
           verifiedBy: userId,
         },
       });
+      if (marked.count === 0) {
+        // Re-read to distinguish "already verified" from "vanished".
+        const current = await tx.purchaseBatch.findFirst({ where: { id, restaurantId } });
+        if (!current) throw new TenantError("Purchase batch not found", 404);
+        throw new TenantError("Batch already verified", 409);
+      }
 
       await tx.purchaseBatchVerificationAudit.create({
         data: {
@@ -94,7 +102,7 @@ export async function PATCH(
         },
       });
 
-      return updatedBatch;
+      return tx.purchaseBatch.findUniqueOrThrow({ where: { id } });
     });
 
     log.done({ id, verifiedAt: verifiedAt.toISOString(), verifiedBy: userId });

@@ -11,7 +11,7 @@ import { requirePermission } from "@/lib/route-guards";
 import { requireModuleRead } from "@/services/modules/module-access-service";
 import { createRouteLogger } from "@/lib/logger";
 import { prisma } from "@/lib/db";
-import { checkBatchVerificationValidity } from "@/services/purchases/verification-service";
+import { checkAssessmentEvidenceValidity } from "@/services/purchases/verification-service";
 
 export async function GET(
   _request: NextRequest,
@@ -92,40 +92,41 @@ export async function GET(
       orderBy: { createdAt: "desc" },
     });
 
-    // For each assessment, check validity of evidence batches used
+    // G2: version-pinned validity per assessment. evidenceValid is true only
+    // when the batches are currently valid AND unchanged since the
+    // evaluation — any later audit event permanently invalidates it, so
+    // re-verification never retroactively revalidates. benefitCurrent tells
+    // consumers whether the stored benefit may still be presented as current:
+    // withdrawn evidence keeps its audit rows but must not be shown as an
+    // active saving (benefits are never auto-added to savings anywhere).
     const assessmentsWithValidity = await Promise.all(
       assessments.map(async (a) => {
-        const evidenceRefs = (a.evidenceRefs as Array<{ kind: string; ref: string }>) ?? [];
-        const batchIds = new Set<string>();
-        for (const ref of evidenceRefs) {
-          if (ref.kind === "baseline-line" || ref.kind === "current-line") {
-            const line = await prisma.purchaseLine.findUnique({
-              where: { id: ref.ref },
-              select: { purchaseBatchId: true },
-            });
-            if (line) batchIds.add(line.purchaseBatchId);
-          }
-        }
-        const validityResults = await Promise.all(
-          [...batchIds].map((batchId) =>
-            checkBatchVerificationValidity(restaurantId, batchId).then((v) => ({
-              batchId,
-              valid: v.valid,
-              reason: v.reason,
-            })),
-          ),
-        );
-        const allValid = validityResults.every((v) => v.valid);
+        const { evidenceValid, batches } = await checkAssessmentEvidenceValidity({
+          restaurantId,
+          evidenceRefs: a.evidenceRefs,
+          assessedAt: a.createdAt,
+        });
+        const benefitCurrent =
+          a.observedOutcome === "ATTRIBUTABLE_BENEFIT" &&
+          a.attributableBenefitAud != null &&
+          evidenceValid;
         return {
           id: a.id,
           status: a.observedOutcome,
           attributableBenefitAud: a.attributableBenefitAud?.toString() ?? null,
+          benefitCurrent,
           methodologyVersion: a.methodologyVersion,
           limitations: a.limitations,
           evaluatedWeekStart: a.evaluatedWeekStart?.toISOString().slice(0, 10) ?? null,
           evaluatedWeekEnd: a.evaluatedWeekEnd?.toISOString().slice(0, 10) ?? null,
-          evidenceValid: allValid,
-          evidenceValidity: validityResults,
+          evidenceValid,
+          evidenceValidity: batches.map((b) => ({
+            batchId: b.batchId,
+            valid: b.valid,
+            reason: b.reason ?? null,
+            pinnedVerificationEventId: b.pinnedVerificationEventId,
+            invalidatedByEventId: b.invalidatedByEventId,
+          })),
         };
       }),
     );

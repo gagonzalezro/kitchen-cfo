@@ -34,6 +34,12 @@ type AssessmentView = {
   limitations: string | null;
   evaluatedWeekStart: string | null;
   evaluatedWeekEnd: string | null;
+  // G2: version-pinned validity. The stored benefit is audit history; it may
+  // be presented as a current estimate only when benefitCurrent is true.
+  // Withdrawn evidence (revoked/auto-invalidated, or changed since the
+  // evaluation) must never render as an active saving.
+  evidenceValid?: boolean;
+  benefitCurrent?: boolean;
 };
 
 type EvidenceBundle = {
@@ -171,9 +177,11 @@ export function PriceAttributionReview({ actionId }: { actionId: string }) {
           {bundle.assessments.map((a) => (
             <li key={a.id} className="flex flex-wrap items-center gap-2 text-xs">
               <Badge variant="outline" className="rounded-full">
-                {a.status === "ATTRIBUTABLE_BENEFIT" && a.attributableBenefitAud
+                {a.status === "ATTRIBUTABLE_BENEFIT" && a.attributableBenefitAud && a.benefitCurrent
                   ? `Estimated ${formatAud(Number(a.attributableBenefitAud))}`
-                  : a.status.replaceAll("_", " ").toLowerCase()}
+                  : a.status === "ATTRIBUTABLE_BENEFIT" && a.evidenceValid === false
+                    ? "Benefit not current — evidence withdrawn"
+                    : a.status.replaceAll("_", " ").toLowerCase()}
               </Badge>
               <span className="text-muted-foreground">
                 {a.methodologyVersion}

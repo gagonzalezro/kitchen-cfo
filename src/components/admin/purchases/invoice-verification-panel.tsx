@@ -11,6 +11,7 @@ import { formatAud, formatDateLabel } from "@/lib/format";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 
@@ -409,32 +410,32 @@ export function InvoiceVerificationPanel({ batch, onVerify, onRevoke }: Props) {
               <div className="border-t pt-4">
                 <h4 className="font-medium mb-2">Line Items</h4>
                 <div className="overflow-x-auto">
-                  <table className="min-w-full text-sm">
-                    <thead>
-                      <tr className="text-left text-muted-foreground border-b">
-                        <th className="pb-2">Ingredient</th>
-                        <th className="pb-2 text-right">Qty AP</th>
-                        <th className="pb-2 text-right">Unit</th>
-                        <th className="pb-2 text-right">Base Qty</th>
-                        <th className="pb-2 text-right">Base Unit</th>
-                        <th className="pb-2 text-right">Cost/Base</th>
-                        <th className="pb-2 text-right">Total</th>
-                      </tr>
-                    </thead>
-                    <tbody>
+                  <Table className="min-w-full text-sm">
+                    <TableHeader>
+                      <TableRow className="text-left text-muted-foreground border-b">
+                        <TableHead className="pb-2">Ingredient</TableHead>
+                        <TableHead className="pb-2 text-right">Qty AP</TableHead>
+                        <TableHead className="pb-2 text-right">Unit</TableHead>
+                        <TableHead className="pb-2 text-right">Base Qty</TableHead>
+                        <TableHead className="pb-2 text-right">Base Unit</TableHead>
+                        <TableHead className="pb-2 text-right">Cost/Base</TableHead>
+                        <TableHead className="pb-2 text-right">Total</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
                       {showSnapshot.evidenceSnapshot.lines?.map((line, i: number) => (
-                        <tr key={i} className="border-b">
-                          <td className="py-2">{line.ingredientName}</td>
-                          <td className="py-2 text-right">{Number(line.quantityAP).toLocaleString("en-AU", {maximumFractionDigits: 3})}</td>
-                          <td className="py-2 text-right">{line.unit}</td>
-                          <td className="py-2 text-right">{Number(line.baseQuantity).toLocaleString("en-AU", {maximumFractionDigits: 3})}</td>
-                          <td className="py-2 text-right">{line.baseUnit}</td>
-                          <td className="py-2 text-right">{formatAud(Number(line.baseUnitCost))}</td>
-                          <td className="py-2 text-right font-medium">{formatAud(Number(line.totalCost))}</td>
-                        </tr>
+                        <TableRow key={i} className="border-b">
+                          <TableCell className="py-2">{line.ingredientName}</TableCell>
+                          <TableCell className="py-2 text-right">{Number(line.quantityAP).toLocaleString("en-AU", {maximumFractionDigits: 3})}</TableCell>
+                          <TableCell className="py-2 text-right">{line.unit}</TableCell>
+                          <TableCell className="py-2 text-right">{Number(line.baseQuantity).toLocaleString("en-AU", {maximumFractionDigits: 3})}</TableCell>
+                          <TableCell className="py-2 text-right">{line.baseUnit}</TableCell>
+                          <TableCell className="py-2 text-right">{formatAud(Number(line.baseUnitCost))}</TableCell>
+                          <TableCell className="py-2 text-right font-medium">{formatAud(Number(line.totalCost))}</TableCell>
+                        </TableRow>
                       ))}
-                    </tbody>
-                  </table>
+                    </TableBody>
+                  </Table>
                 </div>
               </div>
             </div>

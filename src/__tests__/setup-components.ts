@@ -1,5 +1,13 @@
-import { vi } from "vitest";
+import { vi, afterEach } from "vitest";
 import React from "react";
+import { cleanup } from "@testing-library/react";
+import "@testing-library/jest-dom/vitest";
+
+// Ensure Testing Library unmounts between tests even when vitest globals
+// are not injected into project workspaces (prevents cross-test DOM leaks).
+afterEach(() => {
+  cleanup();
+});
 
 // Mock Next.js router
 vi.mock("next/navigation", () => ({
@@ -44,17 +52,18 @@ vi.mock("lucide-react", () => {
     "Leaf", "Package", "BarChart2", "ShoppingBag", "Truck",
     "UtensilsCrossed", "AlertCircle", "Eye", "PenLine",
     "Sparkles", "Trash2", "Upload", "UploadCloud", "ChevronsUpDown",
+    "Plus", "ChevronDown", "Info",
   ];
-  const exports: Record<string, any> = {};
+  const exports: Record<string, React.FC<React.SVGProps<SVGSVGElement>>> = {};
   icons.forEach(name => {
-    exports[name] = (props: any) => React.createElement("svg", { "data-testid": name.toLowerCase(), ...props });
+    exports[name] = (props: React.SVGProps<SVGSVGElement>) => React.createElement("svg", { "data-testid": name.toLowerCase(), ...props });
   });
   return exports;
 });
 
 // Suppress console.error for expected errors in tests
 const originalError = console.error;
-console.error = (...args: any[]) => {
+console.error = (...args: Parameters<typeof console.error>) => {
   if (
     args[0]?.includes?.("invariant expected app router to be mounted") ||
     args[0]?.includes?.("useRouter") ||
