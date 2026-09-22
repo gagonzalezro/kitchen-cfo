@@ -23,6 +23,7 @@ import {
   OUTCOME_METHODOLOGY_VERSION,
 } from "@/domain/chef-actions/outcomeAssessment";
 import type { PriceAssessmentRequest } from "@/validators/price-change-assessment";
+import { checkBatchVerificationValidity } from "@/services/purchases/verification-service";
 
 export class PriceAssessmentError extends Error {
   readonly status: 400 | 403 | 404 | 409;
@@ -238,6 +239,7 @@ export async function assessActionPriceChange(params: {
   };
 
   // 1. Verified batches only. Unverified (including all legacy rows) → insufficient.
+  // Also checks if verification was auto-invalidated due to data changes.
   const unverified = [...baseline, ...current].filter(
     (l) => !l.purchaseBatch.verifiedAt || !l.purchaseBatch.verifiedBy,
   );
@@ -245,6 +247,19 @@ export async function assessActionPriceChange(params: {
     return insufficient([
       `${unverified.length} evidence line(s) come from unverified invoice batches — verify against the original first.`,
     ]);
+  }
+
+  // 1b. Check verification validity (not revoked, not auto-invalidated by data changes).
+  const batchIds = new Set(
+    [...baseline, ...current].map((l) => l.purchaseBatch.id),
+  );
+  for (const batchId of batchIds) {
+    const validity = await checkBatchVerificationValidity(restaurantId, batchId);
+    if (!validity.valid) {
+      return insufficient([
+        `Batch ${batchId} verification is no longer valid: ${validity.reason}. Re-verify before attributing.`,
+      ]);
+    }
   }
 
   // 2. Canonical business identity: a re-exported PDF with a new hash/line id

@@ -104,7 +104,13 @@ describe("module enforcement across entries", () => {
         if (entry.isDirectory()) walk(full);
         else if (entry.name === "route.ts") {
           const src = fs.readFileSync(full, "utf8");
-          if (/purchases|sales/.test(full) && /module-access-service|module-guard/.test(src)) {
+          // Admin invoice verification routes correctly require FINANCIAL_CORE write;
+          // they are not shared purchase/sales import routes.
+          if (
+            /purchases|sales/.test(full) &&
+            /module-access-service|module-guard/.test(src) &&
+            !/purchases\/batches.*\/(verify|revoke)/.test(full)
+          ) {
             gated.push(full);
           }
         }

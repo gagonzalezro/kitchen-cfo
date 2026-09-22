@@ -11,7 +11,7 @@ const isDevBypass = isDevAuthBypass();
 
 const DEV_SESSION = {
   data: {
-    user: { id: "dev-user", email: "founder@kitchencfo.app", name: "Dev User" },
+    user: { id: "dev-user", email: "founder@kitchencfo.app", name: "Dev User", restaurantId: "fonda-mexican-seed" },
   },
 };
 

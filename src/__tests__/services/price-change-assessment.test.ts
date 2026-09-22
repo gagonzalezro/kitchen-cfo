@@ -8,6 +8,7 @@ const mocks = vi.hoisted(() => ({
   ingredient: { findFirst: vi.fn() },
   claim: { create: vi.fn(), count: vi.fn() },
   transaction: vi.fn(),
+  purchaseBatch: { findFirst: vi.fn() },
 }));
 
 vi.mock("@/lib/db", () => ({
@@ -19,6 +20,7 @@ vi.mock("@/lib/db", () => ({
     ingredient: mocks.ingredient,
     priceAttributionClaim: mocks.claim,
     $transaction: mocks.transaction,
+    purchaseBatch: mocks.purchaseBatch,
   },
 }));
 
@@ -74,6 +76,11 @@ function mockHappy() {
   ]);
   mocks.ingredient.findFirst.mockResolvedValue(INGREDIENT);
   mocks.assessment.findUnique.mockResolvedValue(null);
+  mocks.purchaseBatch.findFirst.mockResolvedValue({
+    verifiedAt: new Date("2026-09-20"),
+    verifiedBy: "owner-1",
+    verificationEvents: [{ kind: "VERIFIED", createdAt: new Date(), evidenceSnapshot: null }],
+  });
   mocks.transaction.mockImplementation(async (cb: (tx: unknown) => unknown) =>
     cb({
       actionOutcomeAssessment: {

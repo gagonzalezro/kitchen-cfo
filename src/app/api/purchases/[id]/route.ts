@@ -1,5 +1,5 @@
 // src/app/api/purchases/[id]/route.ts
-// GET    /api/purchases/[id] — full batch detail with lines + ingredient names
+// GET    /api/purchases/[id] — full batch detail with lines + ingredient names + verification audit
 // DELETE /api/purchases/[id] — delete a purchase batch with SENT report protection
 
 import { NextRequest, NextResponse } from "next/server";
@@ -23,6 +23,9 @@ export async function GET(
         invoiceRef: true,
         importedAt: true,
         unmatchedLines: true,
+        verifiedAt: true,
+        verifiedBy: true,
+        fileHash: true,
         supplier: { select: { name: true, leadTimeDays: true } },
         lines: {
           include: {
@@ -36,6 +39,17 @@ export async function GET(
             },
           },
           orderBy: { ingredient: { name: "asc" } },
+        },
+        verificationEvents: {
+          orderBy: { createdAt: "desc" },
+          select: {
+            id: true,
+            kind: true,
+            actor: true,
+            reason: true,
+            evidenceSnapshot: true,
+            createdAt: true,
+          },
         },
       },
     });

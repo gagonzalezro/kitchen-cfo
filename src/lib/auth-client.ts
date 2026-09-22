@@ -13,7 +13,7 @@ const isDevBypass = isDevAuthBypassClient();
 // If this were inline `() => ({ data: {...} })`, every call would produce a new object,
 // causing useEffect([session.data]) dependencies to fire on every render → infinite loop.
 const DEV_SESSION = {
-  data: { user: { id: "dev-user", email: "founder@kitchencfo.app", name: "Dev User" } },
+  data: { user: { id: "dev-user", email: "founder@kitchencfo.app", name: "Dev User", restaurantId: "fonda-mexican-seed" } },
   isPending: false,
   error: null,
 } as const;

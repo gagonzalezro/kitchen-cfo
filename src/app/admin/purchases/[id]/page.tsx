@@ -34,6 +34,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { sortItems } from "@/lib/table-sort";
+import { InvoiceVerificationPanel, type BatchVerificationData } from "@/components/admin/purchases/invoice-verification-panel";
 
 interface BatchDetailLine {
   id: string;
@@ -71,11 +72,42 @@ interface UnmatchedLine {
   };
 }
 
+interface VerificationEvent {
+  id: string;
+  kind: "VERIFIED" | "REVOKED" | "INVALIDATED_AUTO";
+  actor: string;
+  reason: string | null;
+  evidenceSnapshot: {
+    fileHash?: string | null;
+    invoiceRef?: string | null;
+    invoiceDate?: string;
+    supplierName?: string | null;
+    lineCount?: number;
+    totalCostAud?: number;
+    lines?: Array<{
+      ingredientId: string;
+      ingredientName: string;
+      baseUnit: string;
+      quantityAP: string;
+      unit: string;
+      totalCost: string;
+      invoiceUnit: string | null;
+      invoiceUnitCost: string | null;
+      baseQuantity: string;
+      baseUnitCost: string;
+    }>;
+  } | null;
+  createdAt: string;
+}
+
 interface BatchDetail {
   id: string;
   invoiceDate: string;
   invoiceRef: string | null;
   importedAt: string;
+  verifiedAt: string | null;
+  verifiedBy: string | null;
+  fileHash: string | null;
   supplier: { name: string; leadTimeDays: number };
   lines: BatchDetailLine[];
   unmatchedLines: UnmatchedLine[] | null;
@@ -85,6 +117,7 @@ interface BatchDetail {
     weekEnd: string;
     status: string;
   } | null;
+  verificationEvents: VerificationEvent[];
 }
 
 // rerender-memo-with-default-value: hoist non-primitive defaults
@@ -263,6 +296,62 @@ export default function PurchaseDetailPage() {
     [rows],
   );
 
+  // Transform batch data for InvoiceVerificationPanel (E03+B1)
+  const verificationBatch = useMemo((): BatchVerificationData | null => {
+    if (!batch) return null;
+    return {
+      id: batch.id,
+      verifiedAt: batch.verifiedAt,
+      verifiedBy: batch.verifiedBy,
+      fileHash: batch.fileHash,
+      invoiceRef: batch.invoiceRef,
+      invoiceDate: batch.invoiceDate,
+      supplier: batch.supplier,
+      lines: batch.lines.map((line) => ({
+        id: line.id,
+        ingredientId: line.ingredient.name, // Using name as ID since ingredientId not in BatchDetailLine
+        quantityAP: line.quantityAP,
+        unit: line.unit,
+        totalCost: line.totalCost,
+        invoiceUnit: line.invoiceUnit,
+        invoiceUnitCost: line.invoiceUnitCost,
+        baseQuantity: line.baseQuantity,
+        baseUnitCost: line.baseUnitCost,
+        ingredient: {
+          name: line.ingredient.name,
+          baseUnit: line.ingredient.baseUnit,
+          currentPriceAP: line.ingredient.currentPriceAP,
+          isActive: line.ingredient.isActive,
+        },
+      })),
+      verificationEvents: batch.verificationEvents.map((event) => ({
+        ...event,
+        evidenceSnapshot: event.evidenceSnapshot
+          ? {
+              fileHash: event.evidenceSnapshot.fileHash,
+              invoiceRef: event.evidenceSnapshot.invoiceRef,
+              invoiceDate: event.evidenceSnapshot.invoiceDate,
+              supplierName: event.evidenceSnapshot.supplierName,
+              lineCount: event.evidenceSnapshot.lineCount,
+              totalCostAud: event.evidenceSnapshot.totalCostAud,
+              lines: event.evidenceSnapshot.lines?.map((l) => ({
+                ingredientId: l.ingredientId,
+                ingredientName: l.ingredientName,
+                baseUnit: l.baseUnit,
+                quantityAP: l.quantityAP,
+                unit: l.unit,
+                totalCost: l.totalCost,
+                invoiceUnit: l.invoiceUnit,
+                invoiceUnitCost: l.invoiceUnitCost,
+                baseQuantity: l.baseQuantity,
+                baseUnitCost: l.baseUnitCost,
+              })),
+            }
+          : null,
+      })),
+    };
+  }, [batch]);
+
   if (loading) {
     return <PageSkeleton />;
   }
@@ -364,11 +453,18 @@ export default function PurchaseDetailPage() {
                     },
                   ]
                 : []),
-            ]}
+]}
             footer={{ label: "Total (tracked)", value: formatAud(total) }}
             className="max-w-full sm:max-w-xs"
           />
         }
+      />
+
+      {/* Invoice Verification Panel (E03+B1) */}
+      <InvoiceVerificationPanel
+        batch={verificationBatch!}
+        onVerify={fetchBatch}
+        onRevoke={fetchBatch}
       />
 
       <div className="metric-strip lg:grid-cols-4">

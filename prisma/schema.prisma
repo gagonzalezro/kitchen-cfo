@@ -229,6 +229,7 @@ model Restaurant {
   deliveries          ReportDelivery[]
   inboundEvents       InboundEvent[]
   attributionClaims   PriceAttributionClaim[]
+  verificationEvents  PurchaseBatchVerificationAudit[]
 
   @@index([parentId])
   @@index([chainId])
@@ -470,9 +471,38 @@ model PurchaseBatch {
   restaurant Restaurant     @relation(fields: [restaurantId], references: [id])
   supplier   Supplier       @relation(fields: [supplierId], references: [id])
   lines      PurchaseLine[]
+  verificationEvents PurchaseBatchVerificationAudit[]
 
   @@unique([restaurantId, fileHash])
   @@index([restaurantId])
+}
+
+// Audit trail for invoice verification (E03+B1). Append-only record of every
+// verification, revocation, and invalidation event. Actor and timestamp from
+// server. Invalidated events preserve the original evidence snapshot so
+// historical assessments remain explainable.
+model PurchaseBatchVerificationAudit {
+  id               String   @id @default(cuid())
+  restaurantId     String
+  purchaseBatchId  String
+  kind             VerificationEventKind
+  actor            String   // user id who performed the action
+  reason           String?  // human-readable reason for revocation/invalidation
+  // Snapshot of batch data at time of verification (for audit/reconstruction)
+  evidenceSnapshot Json?    // { fileHash, invoiceRef, invoiceDate, lineCount, totalCost }
+  createdAt        DateTime @default(now())
+
+  restaurant   Restaurant   @relation(fields: [restaurantId], references: [id])
+  purchaseBatch PurchaseBatch @relation(fields: [purchaseBatchId], references: [id], onDelete: Cascade)
+
+  @@index([restaurantId])
+  @@index([purchaseBatchId])
+}
+
+enum VerificationEventKind {
+  VERIFIED
+  REVOKED
+  INVALIDATED_AUTO  // auto-invalidated due to batch/line data change
 }
 
 model PurchaseLine {

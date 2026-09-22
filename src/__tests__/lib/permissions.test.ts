@@ -30,6 +30,10 @@ describe("hasPermission", () => {
       expect(hasPermission(role, "purchases:write")).toBe(true);
     });
 
+    it("can write sales (Add data / intake)", () => {
+      expect(hasPermission(role, "sales:write")).toBe(true);
+    });
+
     it("can delete purchases", () => {
       expect(hasPermission(role, "purchases:delete")).toBe(true);
     });
@@ -63,6 +67,10 @@ describe("hasPermission", () => {
       expect(hasPermission(role, "purchases:write")).toBe(true);
     });
 
+    it("can write sales (Add data / intake)", () => {
+      expect(hasPermission(role, "sales:write")).toBe(true);
+    });
+
     it("can delete purchases", () => {
       expect(hasPermission(role, "purchases:delete")).toBe(true);
     });
@@ -94,6 +102,10 @@ describe("hasPermission", () => {
 
     it("can write purchases", () => {
       expect(hasPermission(role, "purchases:write")).toBe(true);
+    });
+
+    it("can write sales (Add data / intake)", () => {
+      expect(hasPermission(role, "sales:write")).toBe(true);
     });
 
     it("does NOT delete purchases", () => {

@@ -34,7 +34,7 @@ import {
   VarianceBreakdownPanel,
 } from "@/components/reports/report-detector-panels";
 import { formatAud } from "@/lib/format";
-import { requireTenantRestaurantId } from "@/lib/tenant";
+import { requireTenantRestaurantId, TenantError } from "@/lib/tenant";
 import { resolveFlags } from "@/services/feature-flags/feature-flag-service";
 import { getLocalModelAvailability } from "@/services/llm/local-model";
 import { getWeeklyReportContext } from "@/services/reports/report-context";
@@ -51,13 +51,21 @@ export default async function ReportDetailPage({ params }: PageProps) {
   let restaurantId: string;
   try {
     ({ restaurantId } = await requireTenantRestaurantId());
-  } catch {
+  } catch (error) {
+    // Infrastructure failure (TenantError 5xx, e.g. DB unreachable) must
+    // surface as 500 via error.tsx — never mask it as 404. Auth failures
+    // (401/403) stay 404 here: middleware already redirects browsers to
+    // sign-in, and we must not leak tenant existence to callers.
+    if (error instanceof TenantError && error.status >= 500) throw error;
     notFound();
     return;
   }
 
   const reportContext = await getWeeklyReportContext(id, restaurantId);
-  if (!reportContext) notFound();
+  if (!reportContext) {
+    notFound();
+    return;
+  }
   const { flags } = await resolveFlags(restaurantId);
 
   const {

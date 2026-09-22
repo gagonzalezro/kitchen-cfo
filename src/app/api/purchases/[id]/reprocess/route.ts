@@ -4,6 +4,7 @@
 
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
+import { Prisma } from "@prisma/client";
 import { handleTenantError } from "@/lib/tenant";
 import { requirePermission } from "@/lib/route-guards";
 import { mapMeasureUnit } from "@/validators/purchaseInvoiceJson";
@@ -20,7 +21,7 @@ import {
   type IngredientLite,
 } from "@/domain/purchases/matcher";
 import { Decimal } from "decimal.js";
-import { Prisma } from "@prisma/client";
+import { autoInvalidateVerification } from "@/services/purchases/verification-service";
 
 interface RawItem {
   Quantity: number;
@@ -48,7 +49,7 @@ export async function POST(
   { params }: { params: Promise<{ id: string }> },
 ) {
   try {
-    const { restaurantId, brandId } = await requirePermission("purchases:write");
+    const { restaurantId, brandId, userId } = await requirePermission("purchases:write");
     const { id } = await params;
 
     const batch = await prisma.purchaseBatch.findFirst({
@@ -251,7 +252,14 @@ export async function POST(
     }
 
     // Persist new lines + update unmatched + update ingredient prices
+    // If the batch was verified, auto-invalidate since lines are being added
     await prisma.$transaction(async (tx) => {
+      // Check if batch is verified before modifying
+      const batchForInvalidation = await tx.purchaseBatch.findUnique({
+        where: { id },
+        select: { verifiedAt: true, verifiedBy: true },
+      });
+
       for (const nl of newLines) {
         await tx.purchaseLine.create({
           data: {
@@ -277,6 +285,24 @@ export async function POST(
               : Prisma.JsonNull,
         },
       });
+
+      // Auto-invalidate verification if batch was verified
+      if (batchForInvalidation?.verifiedAt && batchForInvalidation?.verifiedBy) {
+        await tx.purchaseBatch.update({
+          where: { id },
+          data: { verifiedAt: null, verifiedBy: null },
+        });
+await tx.purchaseBatchVerificationAudit.create({
+          data: {
+            restaurantId,
+            purchaseBatchId: id,
+            kind: "INVALIDATED_AUTO",
+            actor: userId,
+            reason: "Purchase lines added via reprocess — verification invalidated",
+            evidenceSnapshot: Prisma.JsonNull,
+          },
+        });
+      }
 
       for (const nl of newLines) {
         await tx.ingredient.update({

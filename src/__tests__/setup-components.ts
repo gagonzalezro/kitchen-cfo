@@ -1,0 +1,67 @@
+import { vi } from "vitest";
+import React from "react";
+
+// Mock Next.js router
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({
+    push: vi.fn(),
+    replace: vi.fn(),
+    prefetch: vi.fn(),
+    back: vi.fn(),
+  }),
+  usePathname: () => "/admin/intake",
+  useSearchParams: () => new URLSearchParams(),
+}));
+
+// Mock auth client
+vi.mock("@/lib/auth-client", () => ({
+  useSession: () => ({
+    data: { user: { id: "dev-user", email: "test@test.com", name: "Test User" } },
+    isPending: false,
+    error: null,
+  }),
+  signIn: { social: vi.fn() },
+  signOut: vi.fn(),
+}));
+
+// Mock sonner toast
+vi.mock("sonner", () => ({
+  toast: {
+    success: vi.fn(),
+    error: vi.fn(),
+    warning: vi.fn(),
+    info: vi.fn(),
+    promise: vi.fn(),
+  },
+}));
+
+// Mock lucide-react icons as simple SVG components
+vi.mock("lucide-react", () => {
+  const icons = [
+    "CalendarDays", "ChevronLeft", "ChevronRight", "Loader2",
+    "ArrowRight", "FileSpreadsheet", "Check", "Copy", "Mail",
+    "ScanLine", "ArrowUpRight", "ClipboardPaste", "Database",
+    "Leaf", "Package", "BarChart2", "ShoppingBag", "Truck",
+    "UtensilsCrossed", "AlertCircle", "Eye", "PenLine",
+    "Sparkles", "Trash2", "Upload", "UploadCloud", "ChevronsUpDown",
+  ];
+  const exports: Record<string, any> = {};
+  icons.forEach(name => {
+    exports[name] = (props: any) => React.createElement("svg", { "data-testid": name.toLowerCase(), ...props });
+  });
+  return exports;
+});
+
+// Suppress console.error for expected errors in tests
+const originalError = console.error;
+console.error = (...args: any[]) => {
+  if (
+    args[0]?.includes?.("invariant expected app router to be mounted") ||
+    args[0]?.includes?.("useRouter") ||
+    args[0]?.includes?.("An update to") ||
+    args[0]?.includes?.("act(...)")
+  ) {
+    return;
+  }
+  originalError.apply(console, args);
+};
