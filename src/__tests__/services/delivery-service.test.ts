@@ -151,7 +151,7 @@ describe("E04/P01: deliverReport ledger", () => {
     const result = await deliverReport({ restaurantId: "rest-1", reportId: "rep-1", sender, sleep: noopSleep });
     expect(result.allAccepted).toBe(true);
     expect(sender).toHaveBeenCalledTimes(2);
-    const keys = sender.mock.calls.map((c) => (c[0] as { idempotencyKey: string }).idempotencyKey);
+    const keys = (sender.mock.calls as unknown[][]).map((c) => (c[0] as { idempotencyKey: string }).idempotencyKey);
     expect(keys[0]).toBe(keys[1]);
     expect(mocks.reportDelivery.upsert).toHaveBeenCalledOnce();
   });

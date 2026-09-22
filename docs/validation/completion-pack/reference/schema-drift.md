@@ -28,7 +28,7 @@ e idempotente, nunca edición del historial.
 | 9 | `PosItem.category/foodCostAud/foodCostPct/isActive` | `gui system polished` + `new rules` | import, pos-items, parse-file | idem |
 | 10 | Índices en `DisputeLog`, `PosItemRecipe`, `PurchaseLine`, `RecipeIngredient`, `ReportFeedback`, `SalesLineRecipe` | varios | joins del motor/reportes | `CREATE INDEX IF NOT EXISTS` |
 | 11 | 7 FKs `restaurantId` con `ON DELETE CASCADE` en historial vs `RESTRICT` en schema (`BookingSettings`, `CapacitySlot`, `ChefAction`, `Guest`, `ModuleEntitlement`, `Reservation`, `ReservationEvent`) | migraciones 20260910/20260912 | todas las rutas por restaurante | swap guardado a RESTRICT (D14). Comportamiento: borrar un restaurante con ledger falla en vez de borrar en cascada (ADR-0003) |
-| 12 | `ReportStatus.QUEUED` | declarado en schema, **cero consumidores** (grep: solo la declaración) | ninguno | EXCLUIDO a propósito: lo añade su feature-migration cuando llegue el primer escritor |
+| 12 | `ReportStatus.QUEUED` | declarado en schema (`8330c7c new rules`), **cero consumidores** (grep: solo la declaración) | ninguno | EXCLUIDO a propósito: lo añade su feature-migration cuando llegue el primer escritor (ver § QUEUED) |
 
 ## Verificaciones ejecutadas (PG desechable, sin tocar la BD de la app)
 
@@ -48,3 +48,26 @@ e idempotente, nunca edición del historial.
 NO APROBADO: la reconciliación está probada en clusters desechables, pero staging real
 (bd independiente, Auth, restore, membresías) sigue pendiente según 02-staging. Este
 documento no aprueba G2; lo desbloquea técnicamente.
+
+## Apéndice — residuo `ReportStatus.QUEUED` (decisión conservar, no reconciliar)
+
+- Origen: el valor `QUEUED` del enum `ReportStatus` se declaró en el schema en el commit
+  `8330c7c new rules`, pero ninguna migración lo creó (`ALTER TYPE ... ADD VALUE` nunca
+  se escribió) y ningún código lo produce ni lo lee — `grep QUEUED` en `src` y `prisma`
+  solo devuelve la declaración del schema (verificado 2026-09-21).
+- Diferencia respecto al schema canónico: una BD construida SOLO con el historial
+  (`migrate deploy` desde cero) carece de este valor del enum; una BD construida con
+  `db push` (staging/producción) lo tiene. Por eso el informe honesto es:
+  - historial puro + reconciliación → diff residual de UNA línea (`QUEUED`), explicado aquí;
+  - BD tipo staging (`db push` + baseline + reconciliación) → diff vacío real.
+  Describir la instalación desde cero como "diff vacío" sería falso mientras exista
+  este residuo.
+- Decisión: CONSERVAR el residuo y NO reconciliarlo. Motivos: (1) `ALTER TYPE ADD VALUE`
+  no puede ejecutarse dentro del bloque transaccional de una migración Prisma; (2) un
+  valor de enum sin escritores no afecta a ningún comportamiento; (3) cuando llegue el
+  primer escritor de `QUEUED`, su feature-migration añadirá el valor con su propio
+  contexto y pruebas. La reconciliación que intentara cerrarlo con manipulación de
+  catálogos (`pg_enum`) sería más riesgo que beneficio.
+- Condición de cierre: este residuo desaparece del diff el día que una migración
+  versionada cree el valor junto a su consumidor. Hasta entonces, G2 exige leer este
+  apéndice, no un diff vacío a ciegas.
