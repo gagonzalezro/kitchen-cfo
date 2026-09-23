@@ -16,8 +16,8 @@ export function AppTopNavActions({ navItems, moreItems }: AppTopNavActionsProps)
 
   return (
     <>
-      <div className="flex items-center gap-2">
-        <RestaurantSwitcher />
+      <div className="flex min-w-0 shrink items-center gap-1 sm:gap-2">
+        <RestaurantSwitcher compact />
         <PaletteSelector />
         <AdminCommandPalette navItems={allNavItems} />
       </div>
