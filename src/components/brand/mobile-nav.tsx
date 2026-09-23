@@ -25,11 +25,8 @@ import {
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import {
-  Sheet,
-  SheetContent,
   SheetHeader,
   SheetTitle,
-  SheetTrigger,
 } from "@/components/ui/sheet";
 import {
   DropdownMenu,
@@ -144,6 +141,7 @@ interface MobileNavProps {
   restaurantName: string;
   onRestaurantChange: () => void;
   onClose: () => void;
+  onEscape?: () => void;
 }
 
 export function MobileNav({
@@ -151,18 +149,15 @@ export function MobileNav({
   restaurantName,
   onRestaurantChange,
   onClose,
+  onEscape,
 }: MobileNavProps) {
   const pathname = usePathname();
   const groups = getNavGroups(APP_NAV_ITEMS, APP_NAV_MORE_ITEMS, pathname, moduleAccess);
 
   return (
-    <Sheet open={true} onOpenChange={(open) => !open && onClose()}>
-      <SheetTrigger asChild>
-        <Button variant="outline" size="icon" aria-label="Open navigation menu" className="lg:hidden">
-          <span className="sr-only">Open menu</span>
-        </Button>
-      </SheetTrigger>
-      <SheetContent side="left" className="w-80 max-w-[85vw] p-0">
+    <div onKeyDown={(event) => {
+      if (event.key === "Escape") onEscape?.();
+    }}>
         <SheetHeader className="px-4 py-4 border-b border-border">
           <div className="flex items-center justify-between">
             <SheetTitle className="text-lg font-semibold">Menu</SheetTitle>
@@ -214,7 +209,6 @@ export function MobileNav({
             <ChevronRight className="h-4 w-4 text-muted-foreground" />
           </Button>
         </div>
-      </SheetContent>
-    </Sheet>
+    </div>
   );
 }

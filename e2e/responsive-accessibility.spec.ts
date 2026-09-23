@@ -12,7 +12,8 @@ const VIEWPORTS = [
 
 const PAGES = [
   { path: '/admin/reports', name: 'Reports List' },
-  { path: '/admin/intake', name: 'Intake/Import' },
+  { path: '/admin/intake', name: 'Intake' },
+  { path: '/admin/import', name: 'Import' },
   { path: '/admin/sales', name: 'Sales' },
   { path: '/admin/purchases', name: 'Purchases' },
 ];
@@ -29,8 +30,20 @@ for (const viewport of VIEWPORTS) {
         await p.waitForLoadState('networkidle');
 
         // Check for horizontal overflow
-        const bodyWidth = await p.evaluate(() => document.body.scrollWidth);
-        expect(bodyWidth).toBeLessThanOrEqual(viewport.width + 20);
+        const pageWidths = await p.evaluate(() => ({
+          document: document.documentElement.scrollWidth,
+          body: document.body.scrollWidth,
+          offenders: [...document.querySelectorAll<HTMLElement>('*')]
+            .map((element) => ({ element, rect: element.getBoundingClientRect() }))
+            .filter(({ element, rect }) => rect.right > window.innerWidth && getComputedStyle(element).position !== 'fixed')
+            .sort((a, b) => b.rect.right - a.rect.right)
+            .slice(0, 5)
+            .map(({ element, rect }) => ({ tag: element.tagName, className: element.className, text: element.innerText?.slice(0, 50), left: rect.left, right: rect.right, width: rect.width, scrollWidth: element.scrollWidth })),
+        }));
+        expect(pageWidths.document, `document must not overflow horizontally: ${JSON.stringify(pageWidths.offenders)}`).toBeLessThanOrEqual(viewport.width);
+        expect(pageWidths.body, 'body must not overflow horizontally').toBeLessThanOrEqual(viewport.width);
+        const visibleSwitchers = await p.locator('header [data-testid="restaurant-switcher"]:visible').count();
+        expect(visibleSwitchers, 'exactly one header restaurant selector should be visible per responsive mode').toBe(1);
 
         // Check for truncated numbers/figures
         const textElements = await p.locator('text=/\\d{4,}/').all();
@@ -39,7 +52,7 @@ for (const viewport of VIEWPORTS) {
           if (isVisible) {
             const box = await el.boundingBox();
             if (box && box.width > viewport.width * 0.9) {
-              console.warn(`Potential truncation at ${viewport.name}: ${await el.textContent()}`);
+              console.warn(`Potential truncation at ${viewport.name}: ${(await el.textContent()) ?? ''}`);
             }
           }
         }
@@ -50,7 +63,7 @@ for (const viewport of VIEWPORTS) {
           const box = await btn.boundingBox();
           if (box && viewport.width < 768) {
             if (box.width < 44 || box.height < 44) {
-              console.warn(`Touch target too small at ${viewport.name}: ${box.width}x${box.height} - ${await btn.textContent()?.slice(0, 50)}`);
+              console.warn(`Touch target too small at ${viewport.name}: ${box.width}x${box.height} - ${(await btn.textContent())?.slice(0, 50) ?? ''}`);
             }
           }
         }
@@ -75,8 +88,6 @@ test.describe('Keyboard Navigation', () => {
 
       // Tab through focusable elements
       const focusableElements = await p.locator('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])').all();
-      let previousElement = null;
-
       for (const el of focusableElements.slice(0, 20)) {
         await el.focus();
         await p.waitForTimeout(50);
@@ -96,8 +107,7 @@ test.describe('Keyboard Navigation', () => {
             boxShadow: computed.boxShadow,
           };
         });
-
-        previousElement = el;
+        expect(styles.outline !== 'none' || styles.boxShadow !== 'none').toBeTruthy();
       }
     });
   }
@@ -143,7 +153,7 @@ test.describe('Zoom and Reflow', () => {
     for (const el of longTexts) {
       const box = await el.boundingBox();
       if (box && box.width > 320) {
-        console.warn(`Text overflow at 320px: ${await el.textContent()?.slice(0, 100)}`);
+        console.warn(`Text overflow at 320px: ${(await el.textContent())?.slice(0, 100) ?? ''}`);
       }
     }
 
@@ -233,15 +243,44 @@ test.describe('Modal Focus Trap', () => {
     await menuBtn.click();
     await page.waitForSelector('[role="dialog"]', { timeout: 10000 });
 
-    const menuFocusable = await page.locator('[role="dialog"] a, [role="dialog"] button').all();
-
-    if (menuFocusable.length > 0) {
-      const firstFocused = await menuFocusable[0].evaluate((node) => node === document.activeElement);
-      expect(firstFocused).toBeTruthy();
-
-      await page.keyboard.press('Escape');
-      await page.waitForSelector('[role="dialog"]', { state: 'hidden', timeout: 5000 });
+    const dialog = page.locator('[role="dialog"]');
+    await expect.poll(() => page.evaluate(() => Boolean(document.querySelector('[role="dialog"]')?.contains(document.activeElement)))).toBeTruthy();
+    const focusableCount = await dialog.locator('a[href], button:not([disabled]), input:not([disabled]), [tabindex]:not([tabindex="-1"])').count();
+    for (let i = 0; i < focusableCount + 2; i++) {
+      await page.keyboard.press('Tab');
+      expect(await page.evaluate(() => document.querySelector('[role="dialog"]')?.contains(document.activeElement))).toBeTruthy();
     }
+    for (let i = 0; i < focusableCount + 2; i++) {
+      await page.keyboard.press('Shift+Tab');
+      expect(await page.evaluate(() => document.querySelector('[role="dialog"]')?.contains(document.activeElement))).toBeTruthy();
+    }
+    await page.keyboard.press('Escape');
+    await expect(dialog).toBeHidden();
+    await expect(menuBtn).toBeFocused();
+  });
+
+  test('Quick switch focus trap and Escape restoration', async ({ page }) => {
+    await page.setViewportSize({ width: 375, height: 800 });
+    await page.goto('/admin/sales');
+    await page.waitForLoadState('networkidle');
+    const trigger = page.getByRole('button', { name: 'Open quick switch' });
+    await trigger.focus();
+    await page.keyboard.press('Enter');
+    const dialog = page.getByRole('dialog', { name: 'Quick switch' });
+    await expect(dialog).toBeVisible();
+    await expect.poll(() => page.evaluate(() => Boolean(document.querySelector('[role="dialog"]')?.contains(document.activeElement)))).toBeTruthy();
+    const focusableCount = await dialog.locator('a[href], button:not([disabled]), input:not([disabled]), [tabindex]:not([tabindex="-1"])').count();
+    for (let i = 0; i < focusableCount + 2; i++) {
+      await page.keyboard.press('Tab');
+      expect(await page.evaluate(() => document.querySelector('[role="dialog"]')?.contains(document.activeElement))).toBeTruthy();
+    }
+    for (let i = 0; i < focusableCount + 2; i++) {
+      await page.keyboard.press('Shift+Tab');
+      expect(await page.evaluate(() => document.querySelector('[role="dialog"]')?.contains(document.activeElement))).toBeTruthy();
+    }
+    await page.keyboard.press('Escape');
+    await expect(dialog).toBeHidden();
+    await expect(trigger).toBeFocused();
   });
 });
 
@@ -267,7 +306,7 @@ test.describe('Contrast Check', () => {
       // This is a basic check - real contrast testing needs color parsing
       // Just flag potential issues for manual review
       if (styles.color === styles.backgroundColor) {
-        console.warn(`Potential contrast issue: ${await el.textContent()?.slice(0, 50)}`);
+        console.warn(`Potential contrast issue: ${(await el.textContent())?.slice(0, 50) ?? ''}`);
       }
     }
   });
@@ -283,11 +322,33 @@ test.describe('Skip Link', () => {
     await page.keyboard.press('Tab');
     await page.waitForTimeout(50);
 
-    const activeElement = await page.evaluate(() => document.activeElement?.tagName);
     const skipLink = await page.locator('.skip-link').first();
 
     if (await skipLink.isVisible()) {
       await expect(skipLink).toBeFocused();
     }
+  });
+});
+
+test.describe('Skip Link Contrast', () => {
+  test('focused skip link meets WCAG AA 4.5:1 contrast', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 800 });
+    await page.goto('/admin/sales');
+    await page.waitForLoadState('networkidle');
+    await page.keyboard.press('Tab');
+    const skipLink = page.locator('.skip-link').first();
+    await expect(skipLink).toBeFocused();
+    const contrast = await skipLink.evaluate((node) => {
+      const rgb = (value: string) => value.match(/[\d.]+/g)?.slice(0, 3).map(Number) ?? [0, 0, 0];
+      const luminance = (value: number[]) => value.map((channel) => {
+        const normalized = channel / 255;
+        return normalized <= 0.04045 ? normalized / 12.92 : ((normalized + 0.055) / 1.055) ** 2.4;
+      }).reduce((sum, channel, index) => sum + channel * [0.2126, 0.7152, 0.0722][index], 0);
+      const style = getComputedStyle(node);
+      const foreground = luminance(rgb(style.color));
+      const background = luminance(rgb(style.backgroundColor));
+      return { color: style.color, backgroundColor: style.backgroundColor, ratio: (Math.max(foreground, background) + 0.05) / (Math.min(foreground, background) + 0.05) };
+    });
+    expect(contrast.ratio, `computed skip link colors ${contrast.color} on ${contrast.backgroundColor}`).toBeGreaterThanOrEqual(4.5);
   });
 });

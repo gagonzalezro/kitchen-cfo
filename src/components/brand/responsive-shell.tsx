@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Menu, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
@@ -12,7 +12,6 @@ import {
 } from "@/components/ui/sheet";
 import { AppSidebar } from "@/components/brand/app-sidebar";
 import { MobileNav } from "@/components/brand/mobile-nav";
-import { RestaurantSwitcher } from "@/components/brand/restaurant-switcher";
 import { ProfitLensLogo } from "@/components/brand/profitlens-logo";
 import { AppTopNavActions } from "@/components/brand/app-top-nav-actions";
 import { APP_NAV_ITEMS, APP_NAV_MORE_ITEMS } from "@/components/brand/nav-items";
@@ -32,6 +31,7 @@ function ResponsiveShellInner({
   const restaurantId = sessionData?.user?.restaurantId;
   const { access, loading: accessLoading } = useModuleAccess();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const navigationTriggerRef = useRef<HTMLButtonElement>(null);
 
   const moduleAccess = {
     FINANCIAL_CORE: access.FINANCIAL_CORE?.canReadHistory ?? false,
@@ -71,7 +71,7 @@ function ResponsiveShellInner({
       </a>
 
       <header className="sticky top-0 z-30 h-16 border-b border-border bg-white lg:h-20">
-        <div className="flex h-full items-center gap-2 px-3 lg:gap-5 lg:px-8">
+        <div className="flex h-full min-w-0 items-center gap-1 px-2 sm:gap-2 sm:px-3 lg:gap-5 lg:px-8">
           <Sheet open={mobileMenuOpen} onOpenChange={setMobileMenuOpen}>
             <SheetTrigger asChild>
               <Button
@@ -79,10 +79,23 @@ function ResponsiveShellInner({
                 size="icon"
                 aria-label={mobileMenuOpen ? "Close navigation menu" : "Open navigation menu"}
                 className="lg:hidden"
+                ref={navigationTriggerRef}
               >
                 {mobileMenuOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
               </Button>
             </SheetTrigger>
+            <SheetContent side="left" className="w-80 max-w-[85vw] p-0 lg:hidden">
+              <MobileNav
+                moduleAccess={moduleAccess}
+                restaurantName="Current Restaurant"
+                onRestaurantChange={() => setMobileMenuOpen(false)}
+                onClose={() => setMobileMenuOpen(false)}
+                onEscape={() => {
+                  setMobileMenuOpen(false);
+                  requestAnimationFrame(() => navigationTriggerRef.current?.focus());
+                }}
+              />
+            </SheetContent>
           </Sheet>
 
           <Link href="/admin" className="hidden shrink-0 rounded-full focus-visible:outline-none lg:block">
@@ -97,25 +110,13 @@ function ResponsiveShellInner({
             <kbd className="rounded-md bg-muted px-2 py-1 text-xs text-muted-foreground">⌘ K</kbd>
           </div>
 
-          <div className="ml-auto flex items-center gap-2 lg:gap-4">
-            <RestaurantSwitcher />
+          <div className="ml-auto flex min-w-0 items-center gap-1 lg:gap-4">
             <AppTopNavActions navItems={APP_NAV_ITEMS} moreItems={APP_NAV_MORE_ITEMS} />
           </div>
         </div>
       </header>
 
       <div className="flex flex-1">
-        <Sheet open={mobileMenuOpen} onOpenChange={setMobileMenuOpen}>
-          <SheetContent side="left" className="w-80 max-w-[85vw] p-0 lg:hidden">
-            <MobileNav
-              moduleAccess={moduleAccess}
-              restaurantName="Current Restaurant"
-              onRestaurantChange={handleRestaurantChange}
-              onClose={() => setMobileMenuOpen(false)}
-            />
-          </SheetContent>
-        </Sheet>
-
         <aside className="hidden lg:block lg:w-64 flex-shrink-0">
           <AppSidebar moduleAccess={moduleAccess} onNavigate={handleRestaurantChange} />
         </aside>

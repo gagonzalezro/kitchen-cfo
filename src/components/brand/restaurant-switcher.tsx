@@ -47,7 +47,7 @@ type ApiResponse = {
 
 type DialogMode = "restaurant" | "branch";
 
-export function RestaurantSwitcher() {
+export function RestaurantSwitcher({ compact = false }: { compact?: boolean }) {
   const [items, setItems] = useState<RestaurantItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [switching, startSwitch] = useTransition();
@@ -141,7 +141,7 @@ export function RestaurantSwitcher() {
 
   if (loading) {
     return (
-      <Button variant="outline" size="lg" className="max-w-44 justify-between rounded-lg bg-white text-foreground sm:max-w-64">
+      <Button variant="outline" size="lg" data-testid="restaurant-switcher" className={compact ? "min-w-0 max-w-28 justify-between rounded-lg bg-white px-2 text-foreground sm:max-w-64 sm:px-4" : "max-w-44 justify-between rounded-lg bg-white text-foreground sm:max-w-64"}>
         <Building2 data-icon="inline-start" />
         <span className="truncate">Fonda Mexican</span>
         <ChevronDown data-icon="inline-end" />
@@ -169,7 +169,8 @@ export function RestaurantSwitcher() {
             variant="outline"
             size="lg"
             disabled={switching}
-            className="max-w-44 justify-between rounded-lg bg-white text-foreground sm:max-w-64"
+            data-testid="restaurant-switcher"
+            className={compact ? "min-w-0 max-w-28 justify-between rounded-lg bg-white px-2 text-foreground sm:max-w-64 sm:px-4" : "max-w-44 justify-between rounded-lg bg-white text-foreground sm:max-w-64"}
           >
             {switching ? (
               <Loader2 data-icon="inline-start" className="animate-spin" />

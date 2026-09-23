@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useEffectEvent, useMemo, useState } from "react";
+import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import type { LucideIcon } from "lucide-react";
 import {
@@ -133,6 +133,7 @@ export function AdminCommandPalette({ navItems }: AdminCommandPaletteProps) {
   const pathname = usePathname();
   const router = useRouter();
   const [open, setOpen] = useState(false);
+  const triggerRef = useRef<HTMLButtonElement>(null);
 
   const items = useMemo<CommandPaletteItem[]>(() => {
     const navigationItems = navItems.map((item) => {
@@ -196,6 +197,7 @@ export function AdminCommandPalette({ navItems }: AdminCommandPaletteProps) {
   return (
     <>
       <Button
+        ref={triggerRef}
         type="button"
         variant="ghost"
         size="sm"
@@ -209,7 +211,10 @@ export function AdminCommandPalette({ navItems }: AdminCommandPaletteProps) {
         </kbd>
       </Button>
 
-      <Dialog open={open} onOpenChange={setOpen}>
+      <Dialog open={open} onOpenChange={(nextOpen) => {
+        setOpen(nextOpen);
+        if (!nextOpen) requestAnimationFrame(() => triggerRef.current?.focus());
+      }}>
         <DialogContent className="gap-0 overflow-hidden p-0 sm:max-w-2xl">
           <DialogHeader className="border-b px-5 py-4 text-left">
             <DialogTitle className="text-base">Quick switch</DialogTitle>
