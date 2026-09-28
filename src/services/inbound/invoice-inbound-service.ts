@@ -308,47 +308,70 @@ async function processSingleInboundAttachment(params: {
       })
     ).id;
 
-  const purchaseBatch = await prisma.$transaction(async (tx) => {
-    const batch = await tx.purchaseBatch.create({
-      data: {
-        restaurantId: restaurant.id,
-        supplierId,
-        invoiceDate: new Date(prepared.invoiceDate),
-        invoiceRef: prepared.invoiceRef,
-        fileHash,
-        unmatchedLines:
-          prepared.unmatchedItems.length > 0
-            ? (prepared.unmatchedItems as unknown as Prisma.InputJsonValue)
-            : undefined,
-        lines: {
-          create: prepared.matchedLines.map((line) => ({
-            ingredientId: line.ingredientId,
-            quantityAP: line.quantityAP,
-            unit: line.unit,
-            totalCost: line.totalCost,
-            invoiceUnit: line.invoiceUnit,
-            invoiceUnitCost: line.invoiceUnitCost,
-            baseQuantity: line.baseQuantity,
-            baseUnitCost: line.baseUnitCost,
-          })),
+  let purchaseBatch: { id: string };
+  try {
+    purchaseBatch = await prisma.$transaction(async (tx) => {
+      const batch = await tx.purchaseBatch.create({
+        data: {
+          restaurantId: restaurant.id,
+          supplierId,
+          invoiceDate: new Date(prepared.invoiceDate),
+          invoiceRef: prepared.invoiceRef,
+          fileHash,
+          unmatchedLines:
+            prepared.unmatchedItems.length > 0
+              ? (prepared.unmatchedItems as unknown as Prisma.InputJsonValue)
+              : undefined,
+          lines: {
+            create: prepared.matchedLines.map((line) => ({
+              ingredientId: line.ingredientId,
+              quantityAP: line.quantityAP,
+              unit: line.unit,
+              totalCost: line.totalCost,
+              invoiceUnit: line.invoiceUnit,
+              invoiceUnitCost: line.invoiceUnitCost,
+              baseQuantity: line.baseQuantity,
+              baseUnitCost: line.baseUnitCost,
+            })),
+          },
         },
-      },
-    });
-
-    const priceUpdates = new Map<string, Decimal>();
-    for (const line of prepared.matchedLines) {
-      priceUpdates.set(line.ingredientId, line.baseUnitCost);
-    }
-
-    for (const [ingredientId, baseUnitCost] of priceUpdates) {
-      await tx.ingredient.update({
-        where: { id: ingredientId },
-        data: { currentPriceAP: baseUnitCost, priceUpdatedAt: new Date() },
       });
-    }
 
-    return batch;
-  });
+      const priceUpdates = new Map<string, Decimal>();
+      for (const line of prepared.matchedLines) {
+        priceUpdates.set(line.ingredientId, line.baseUnitCost);
+      }
+
+      for (const [ingredientId, baseUnitCost] of priceUpdates) {
+        await tx.ingredient.update({
+          where: { id: ingredientId },
+          data: { currentPriceAP: baseUnitCost, priceUpdatedAt: new Date() },
+        });
+      }
+
+      return batch;
+    });
+  } catch (error) {
+    // Concurrent duplicate receipt: two events with different eventIds but the
+    // same file content both pass the findUnique pre-check. The unique
+    // (restaurantId, fileHash) constraint makes the loser fail with P2002 —
+    // report it as a duplicate, never as two batches or two notifications.
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
+      const winner = await prisma.purchaseBatch.findUnique({
+        where: { restaurantId_fileHash: { restaurantId: restaurant.id, fileHash } },
+        select: { id: true, importedAt: true },
+      });
+      if (winner) {
+        return {
+          filename,
+          status: "duplicate" as const,
+          batchId: winner.id,
+          message: `Invoice already uploaded on ${winner.importedAt.toISOString().slice(0, 10)}. (concurrent duplicate)`,
+        };
+      }
+    }
+    throw error;
+  }
 
   const totalCostAud = prepared.matchedLines
     .reduce((sum, line) => sum.plus(line.totalCost), new Decimal(0))
@@ -357,20 +380,33 @@ async function processSingleInboundAttachment(params: {
 
   const notifyEmail = restaurant.ownerEmail || (from ? extractCleanEmail(from) : "");
   if (notifyEmail) {
-    await sendInvoiceProcessedNotification(notifyEmail, {
-      restaurantName: restaurant.name,
-      supplierName: prepared.vendorName,
-      invoiceDate: prepared.invoiceDate,
-      invoiceRef: prepared.invoiceRef,
-      batchId: purchaseBatch.id,
-      totalCostAud,
-      matchedCount: prepared.matchedLines.length,
-      unmatchedCount: prepared.unmatchedItems.length,
-      unmatchedItems: prepared.unmatchedItems.map((u) => ({
-        name: u.name,
-        reason: u.reason,
-      })),
-    });
+    // Notification is secondary: a transport failure must never convert an
+    // already-persisted batch into an error (the webhook would 503 and a
+    // replay would then report duplicate while the notification stays lost).
+    // The per-batch idempotency key keeps provider retries from
+    // double-delivering the same notification.
+    try {
+      await sendInvoiceProcessedNotification(
+        notifyEmail,
+        {
+          restaurantName: restaurant.name,
+          supplierName: prepared.vendorName,
+          invoiceDate: prepared.invoiceDate,
+          invoiceRef: prepared.invoiceRef,
+          batchId: purchaseBatch.id,
+          totalCostAud,
+          matchedCount: prepared.matchedLines.length,
+          unmatchedCount: prepared.unmatchedItems.length,
+          unmatchedItems: prepared.unmatchedItems.map((u) => ({
+            name: u.name,
+            reason: u.reason,
+          })),
+        },
+        { idempotencyKey: `inbound-invoice:${purchaseBatch.id}` },
+      );
+    } catch {
+      // Batch stays a success; notification miss is visible in provider logs.
+    }
   }
 
   return {

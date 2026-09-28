@@ -363,7 +363,92 @@ describe("processInboundInvoiceEmail", () => {
         batchId: "batch_new_456",
         totalCostAud: 125,
       }),
+      // P03: one stable idempotency key per persisted batch.
+      { idempotencyKey: "inbound-invoice:batch_new_456" },
     );
+  });
+
+  it("P03: concurrent duplicate batch insert (P2002) reports duplicate without notifying", async () => {
+    const { Prisma } = await import("@prisma/client");
+    mockPrisma.restaurant.findFirst.mockResolvedValueOnce({
+      id: "rest_1",
+      name: "Test Venue",
+      ownerEmail: "owner@venue.com.au",
+      chefEmail: null,
+      parentId: null,
+      scanProvider: "anthropic",
+      ollamaVisionModel: null,
+      ollamaBaseUrl: null,
+    });
+    mockPrisma.purchaseBatch.findUnique
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce({
+        id: "batch_winner",
+        importedAt: new Date("2026-09-01T00:00:00Z"),
+      });
+    vi.spyOn(scanModule, "createPurchaseInvoiceScanImages").mockResolvedValueOnce([
+      { base64Data: "aGVsbG8=", mediaType: "image/png" },
+    ]);
+    vi.spyOn(scanModule, "extractPurchaseInvoice").mockResolvedValueOnce({
+      provider: "anthropic",
+      usage: null,
+      extracted: {
+        Doc: { VendorName: "Bidfood", Number: "INV-1", Date: "01/09/2026" },
+        Items: [],
+      },
+    });
+    const { Decimal } = await import("decimal.js");
+    vi.spyOn(uploadModule, "preparePurchaseUpload").mockResolvedValueOnce({
+      supplier: { id: "sup_1" },
+      vendorName: "Bidfood",
+      invoiceDate: "2026-09-01",
+      invoiceRef: "INV-1",
+      matchedLines: [
+        {
+          ingredientId: "ing_1",
+          quantityAP: new Decimal(1),
+          unit: "KG",
+          totalCost: new Decimal(10),
+          invoiceUnit: "KG",
+          invoiceUnitCost: new Decimal(10),
+          baseQuantity: new Decimal(1),
+          baseUnitCost: new Decimal(10),
+          rawInvoiceName: "Flour",
+          cleanedInvoiceName: "Flour",
+          matchMethod: "exact",
+          matchScore: 100,
+          matchConfidence: "HIGH",
+          secondBestScore: 0,
+        },
+      ],
+      unmatchedItems: [],
+      matchSummary: { high: 1, medium: 0, ambiguous: 0, unmatched: 0 },
+    });
+    mockPrisma.$transaction.mockRejectedValueOnce(
+      new Prisma.PrismaClientKnownRequestError("Unique constraint failed", {
+        code: "P2002",
+        clientVersion: "6.19.3",
+      }),
+    );
+    const notifySpy = vi
+      .spyOn(emailModule, "sendInvoiceProcessedNotification")
+      .mockResolvedValue({ success: true, id: "msg_123" });
+
+    const result = await processInboundInvoiceEmail({
+      from: "owner@venue.com.au",
+      to: ["invoices+rest_1@inbound.profitlens.app"],
+      attachments: [
+        {
+          filename: "bidfood_dup.pdf",
+          contentType: "application/pdf",
+          content: Buffer.from("same bytes as winner"),
+        },
+      ],
+    });
+
+    expect(result.status).toBe("duplicate");
+    expect(result.batchId).toBe("batch_winner");
+    expect(notifySpy).not.toHaveBeenCalled();
   });
 });
 

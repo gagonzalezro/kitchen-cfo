@@ -27,7 +27,7 @@ const IMAGE_MEDIA_TYPES = new Set([
   "image/gif",
 ]);
 const PDF_MEDIA_TYPE = "application/pdf";
-const MAX_PDF_SCAN_PAGES = 3;
+export const MAX_PDF_SCAN_PAGES = 3;
 const PDF_SCAN_WIDTH_PX = 1600;
 let pdfWorkerConfigured = false;
 let pdfWorkerSrc: string | null = null;
@@ -146,6 +146,21 @@ export async function createPurchaseInvoiceScanImages(params: {
   ensurePdfWorker();
   const parser = new PDFParse({ data: new Uint8Array(params.buffer) });
   try {
+    // P04: never silently drop pages. Invoices longer than the scan cap are
+    // rejected for explicit human review instead of ingesting a truncated
+    // first-3-pages extract as if it were the whole invoice.
+    try {
+      const info = await parser.getInfo();
+      if (typeof info?.total === "number" && info.total > MAX_PDF_SCAN_PAGES) {
+        throw new Error(
+          `Invoice has ${info.total} pages; the scanner covers at most ${MAX_PDF_SCAN_PAGES}. Split the invoice or enter it manually so no lines are silently omitted.`,
+        );
+      }
+    } catch (error) {
+      if (error instanceof Error && error.message.includes("covers at most")) throw error;
+      // getInfo itself failed (e.g. corrupt PDF): fall through to the
+      // screenshot attempt so its own error surfaces.
+    }
     // Supplier invoices are usually short; cap rendered pages to keep scan latency bounded.
     const screenshots = await parser.getScreenshot({
       first: MAX_PDF_SCAN_PAGES,

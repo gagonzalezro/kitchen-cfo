@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   createPurchaseInvoiceScanImages,
   resolvePurchaseScanFileKind,
@@ -68,5 +68,28 @@ describe("createPurchaseInvoiceScanImages", () => {
     expect(images).toHaveLength(1);
     expect(images[0]?.mediaType).toBe("image/png");
     expect(images[0]?.base64Data.length).toBeGreaterThan(1000);
+  });
+
+  it("P04: rejects a PDF longer than the scan cap instead of silently truncating", async () => {
+    // Mocked PDFParse (unit-level): exercises the page-count guard without
+    // hand-building a real multi-page PDF. Real-provider OCR stays NOT_RUN.
+    const { PDFParse } = await import("pdf-parse");
+    const getInfo = vi
+      .spyOn(PDFParse.prototype, "getInfo")
+      .mockResolvedValueOnce({ total: 4 } as never);
+    const getScreenshot = vi.spyOn(PDFParse.prototype, "getScreenshot");
+    try {
+      await expect(
+        createPurchaseInvoiceScanImages({
+          fileName: "long-invoice.pdf",
+          fileType: "application/pdf",
+          buffer: buildTestPdf("page one"),
+        }),
+      ).rejects.toThrow(/4 pages.*at most 3/s);
+      expect(getScreenshot).not.toHaveBeenCalled();
+    } finally {
+      getInfo.mockRestore();
+      getScreenshot.mockRestore();
+    }
   });
 });
