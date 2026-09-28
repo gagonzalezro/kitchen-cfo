@@ -67,7 +67,7 @@ export async function getAuthRole(
   userId: string,
   restaurantId: string
 ): Promise<Role | null> {
-  if (process.env.DEV_AUTH_BYPASS === "true") return "FOUNDER_ADMIN";
+  if (isDevAuthBypass()) return "FOUNDER_ADMIN";
 
   const membership = await prisma.userRestaurant.findUnique({
     where: { userId_restaurantId: { userId, restaurantId } },
