@@ -5,7 +5,7 @@
 
 "use client";
 
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Shield, AlertCircle, RotateCcw, FileCheck, User } from "lucide-react";
 import { formatAud, formatDateLabel } from "@/lib/format";
 import { Button } from "@/components/ui/button";
@@ -117,6 +117,24 @@ export function InvoiceVerificationPanel({ batch, onVerify, onRevoke }: Props) {
   const [revokeReason, setRevokeReason] = useState("");
   const [showRevokeDialog, setShowRevokeDialog] = useState(false);
   const [showSnapshot, setShowSnapshot] = useState<VerificationEvent | null>(null);
+  const revokeTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const revokeTextareaRef = useRef<HTMLTextAreaElement | null>(null);
+
+  // D-financial-e2e: Escape closes the revoke dialog and focus returns to the
+  // trigger; focus moves into the dialog on open. Minimal a11y without new deps.
+  useEffect(() => {
+    if (!showRevokeDialog) return;
+    revokeTextareaRef.current?.focus();
+    const trigger = revokeTriggerRef.current;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setShowRevokeDialog(false);
+    };
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("keydown", onKeyDown);
+      trigger?.focus();
+    };
+  }, [showRevokeDialog]);
 
   const isVerified = !!batch.verifiedAt && !!batch.verifiedBy;
   const latestVerification = batch.verificationEvents.find((e) => e.kind === "VERIFIED");
@@ -190,6 +208,7 @@ export function InvoiceVerificationPanel({ batch, onVerify, onRevoke }: Props) {
             <Button
               variant="outline"
               size="sm"
+              ref={revokeTriggerRef}
               onClick={() => setShowRevokeDialog(true)}
               disabled={revoking || verifying}
             >
@@ -446,16 +465,23 @@ export function InvoiceVerificationPanel({ batch, onVerify, onRevoke }: Props) {
       {/* Revoke dialog */}
       {showRevokeDialog && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50">
-          <div className="bg-background rounded-xl border shadow-xl max-w-md w-full">
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="revoke-verification-title"
+            className="bg-background rounded-xl border shadow-xl max-w-md w-full"
+          >
             <div className="p-4 border-b">
-              <h3 className="font-semibold">Revoke Verification</h3>
+              <h3 id="revoke-verification-title" className="font-semibold">Revoke Verification</h3>
               <p className="text-sm text-muted-foreground mt-1">
                 This will make the batch ineligible for price attribution. Provide a reason for the audit trail.
               </p>
             </div>
             <div className="p-4 space-y-4">
               <textarea
+                ref={revokeTextareaRef}
                 value={revokeReason}
+                aria-label="Reason for revocation"
                 onChange={(e) => setRevokeReason(e.target.value)}
                 placeholder="Reason for revocation (e.g., invoice discrepancy, duplicate entry, data correction)"
                 className="w-full rounded-md border border-border/60 bg-background px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground"
