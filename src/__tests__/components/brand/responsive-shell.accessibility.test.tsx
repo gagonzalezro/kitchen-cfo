@@ -6,31 +6,34 @@
 // - Escape closes the mobile nav sheet and Quick switch, traps focus while
 //   open, and restores focus to the trigger.
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import type { ReactNode } from "react";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import fs from "node:fs";
 import path from "node:path";
 import * as authClient from "@/lib/auth-client";
+import { PaletteProvider } from "@/components/brand/palette-provider";
 import { ResponsiveShell } from "@/components/brand/responsive-shell";
 import { AdminCommandPalette } from "@/components/admin/app-command-palette";
 import { APP_NAV_ITEMS } from "@/components/brand/nav-items";
 
-vi.mock("lucide-react", async () => {
-  const React = await import("react");
-  const fallback = new Proxy(
-    {},
-    {
-      get: (_target, prop: string) =>
-        function MockedIcon(props: Record<string, unknown>) {
-          return React.createElement("svg", {
-            "data-testid": `icon-${String(prop)}`,
-            ...props,
-          });
-        },
-    },
-  );
-  return fallback;
-});
+// cmdk requires ResizeObserver, which jsdom does not provide.
+if (typeof global.ResizeObserver === "undefined") {
+  global.ResizeObserver = class ResizeObserver {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  } as unknown as typeof global.ResizeObserver;
+}
+
+// cmdk calls scrollIntoView on the active item; jsdom lacks it.
+if (typeof Element !== "undefined" && !Element.prototype.scrollIntoView) {
+  Element.prototype.scrollIntoView = () => {};
+}
+
+function renderShell(children: ReactNode) {
+  return render(<PaletteProvider>{children}</PaletteProvider>);
+}
 
 const originalFetch = global.fetch;
 
@@ -150,7 +153,7 @@ describe("responsive shell accessibility handoff", () => {
   });
 
   it("renders exactly one restaurant switcher in the shared header", async () => {
-    render(
+    renderShell(
       <ResponsiveShell>
         <div>page content</div>
       </ResponsiveShell>,
@@ -192,7 +195,7 @@ describe("responsive shell accessibility handoff", () => {
 
   it("mobile navigation traps focus and Escape restores focus to its trigger", async () => {
     const user = userEvent.setup();
-    render(
+    renderShell(
       <ResponsiveShell>
         <div>page content</div>
       </ResponsiveShell>,
