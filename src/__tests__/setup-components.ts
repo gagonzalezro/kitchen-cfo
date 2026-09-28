@@ -53,6 +53,16 @@ vi.mock("lucide-react", () => {
     "UtensilsCrossed", "AlertCircle", "Eye", "PenLine",
     "Sparkles", "Trash2", "Upload", "UploadCloud", "ChevronsUpDown",
     "Plus", "ChevronDown", "Info",
+    // Shell / shared navigation graph (responsive-shell, mobile-nav,
+    // app-sidebar, restaurant-switcher, command palette, dialogs).
+    "Menu", "X", "XIcon", "Building2", "CheckIcon", "ChevronDownIcon",
+    "ChevronRightIcon", "ChevronUpIcon", "CircleCheckIcon", "CircleIcon",
+    "ClipboardList", "Download", "FileInput", "GitBranch", "Home",
+    "InfoIcon", "Lightbulb", "Loader2Icon", "LogOut", "OctagonXIcon",
+    "Package2", "PackageSearch", "Palette", "Receipt", "ReceiptText",
+    "Rocket", "Search", "Settings", "ShieldCheck", "ShoppingCart",
+    "Sprout", "Store", "TrendingUp", "TriangleAlertIcon", "Users",
+    "BarChart3", "BookOpen", "Bell",
   ];
   const exports: Record<string, React.FC<React.SVGProps<SVGSVGElement>>> = {};
   icons.forEach(name => {
