@@ -74,7 +74,6 @@ import { ImportReviewPanel } from "@/components/admin/import-review-panel";
 import { TableToolbar } from "@/components/admin/table-toolbar";
 import {
   TablePagination,
-  useTablePagination,
 } from "@/components/admin/table-pagination";
 import {
   SortableTableHead,
@@ -102,7 +101,6 @@ import {
 } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
 import { toast } from "sonner";
-import { sortItems } from "@/lib/table-sort";
 import { cn } from "@/lib/utils";
 
 interface Ingredient {
@@ -198,7 +196,6 @@ type ManualLineDiagnostic = {
   ingredientUnit: string | null;
 };
 
-const RECENT_PURCHASE_WINDOW_MS = 30 * 24 * 60 * 60 * 1000;
 
 function formatPurchaseDate(value: string) {
   return formatDateLabel(value);
@@ -398,6 +395,9 @@ function PurchasesPageContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const [batches, setBatches] = useState<PurchaseBatch[]>([]);
+  const [page, setPage] = useState(1);
+  const [totalItems, setTotalItems] = useState(0);
+  const [historySummary, setHistorySummary] = useState({ allCount: 0, recentCount: 0, missingRefCount: 0, gapCount: 0, recentSpend: 0 });
   const [ingredients, setIngredients] = useState<Ingredient[]>([]);
   const [suppliers, setSuppliers] = useState<Supplier[]>([]);
   const [loading, setLoading] = useState(true);
@@ -449,57 +449,45 @@ function PurchasesPageContent() {
   const deferredSearch = useDeferredValue(search);
 
   const refresh = useCallback(async () => {
+    const params = new URLSearchParams({ page: String(page), sort: sort.key, direction: sort.direction, view, search: deferredSearch });
     const [batchRes, ingredientRes, supplierRes] = await Promise.all([
-      fetch("/api/purchases"),
-      fetch("/api/ingredients"),
-      fetch("/api/suppliers"),
+      fetch(`/api/purchases?${params}`), fetch("/api/ingredients"), fetch("/api/suppliers"),
     ]);
-    if (batchRes.ok) setBatches(await batchRes.json());
+    if (batchRes.ok) {
+      const data = await batchRes.json() as { items: PurchaseBatch[]; totalItems: number; summary: typeof historySummary };
+      const lastPage = Math.max(1, Math.ceil(data.totalItems / 20));
+      if (page > lastPage) setPage(lastPage);
+      else { setBatches(data.items); setTotalItems(data.totalItems); setHistorySummary(data.summary); }
+    }
     if (ingredientRes.ok) setIngredients(await ingredientRes.json());
     if (supplierRes.ok) setSuppliers(await supplierRes.json());
-  }, []);
+  }, [page, sort.key, sort.direction, view, deferredSearch]);
 
   useEffect(() => {
     if (session.isPending || !session.data) return;
-
     let cancelled = false;
-
-    async function loadInitial() {
-      const [batchRes, ingredientRes, supplierRes] = await Promise.all([
-        fetch("/api/purchases"),
-        fetch("/api/ingredients"),
-        fetch("/api/suppliers"),
-      ]);
-
-      const [batchData, ingredientData, supplierData] = await Promise.all([
-        batchRes.ok ? batchRes.json() : Promise.resolve(null),
-        ingredientRes.ok ? ingredientRes.json() : Promise.resolve(null),
-        supplierRes.ok ? supplierRes.json() : Promise.resolve(null),
-      ]);
-
-      if (cancelled) return;
-
-      if (batchData) {
-        setBatches(batchData);
-      }
-
-      if (ingredientData) {
-        setIngredients(ingredientData);
-      }
-
-      if (supplierData) {
-        setSuppliers(supplierData);
-      }
-
-      setLoading(false);
-    }
-
-    void loadInitial();
-
-    return () => {
-      cancelled = true;
-    };
+    void Promise.all([fetch("/api/ingredients"), fetch("/api/suppliers")]).then(async ([ingredientRes, supplierRes]) => {
+      const [ingredientData, supplierData] = await Promise.all([ingredientRes.ok ? ingredientRes.json() : null, supplierRes.ok ? supplierRes.json() : null]);
+      if (!cancelled && ingredientData) setIngredients(ingredientData);
+      if (!cancelled && supplierData) setSuppliers(supplierData);
+    }).catch(() => {});
+    return () => { cancelled = true; };
   }, [session.isPending, session.data]);
+
+  useEffect(() => {
+    if (session.isPending || !session.data) return;
+    let cancelled = false;
+    const params = new URLSearchParams({ page: String(page), sort: sort.key, direction: sort.direction, view, search: deferredSearch });
+    void fetch(`/api/purchases?${params}`).then(async (res) => {
+      if (!res.ok) return;
+      const data = await res.json() as { items: PurchaseBatch[]; totalItems: number; summary: typeof historySummary };
+      if (cancelled) return;
+      const lastPage = Math.max(1, Math.ceil(data.totalItems / 20));
+      if (page > lastPage) setPage(lastPage);
+      else { setBatches(data.items); setTotalItems(data.totalItems); setHistorySummary(data.summary); }
+    }).catch(() => {}).finally(() => { if (!cancelled) setLoading(false); });
+    return () => { cancelled = true; };
+  }, [session.isPending, session.data, page, sort.key, sort.direction, view, deferredSearch]);
 
   useEffect(() => {
     if (!previewBatchId) return;
@@ -576,7 +564,7 @@ function PurchasesPageContent() {
     setDeleting(batchId);
     const res = await fetch(`/api/purchases/${batchId}`, { method: "DELETE" });
     if (res.ok) {
-      setBatches((prev) => prev.filter((b) => b.id !== batchId));
+      await refresh();
       toast.success("Batch deleted");
     } else {
       const data = await res.json().catch(() => ({ error: "Delete failed" }));
@@ -708,57 +696,19 @@ function PurchasesPageContent() {
     );
   }
 
-  const filteredBatches = useMemo(() => {
-    const recentCutoff = Date.now() - RECENT_PURCHASE_WINDOW_MS;
-    let result = batches;
-
-    if (view === "recent") {
-      result = result.filter(
-        (batch) => new Date(batch.invoiceDate).getTime() >= recentCutoff,
-      );
-    } else if (view === "missingRef") {
-      result = result.filter((batch) => !(batch.invoiceRef ?? "").trim());
-    }
-
-    if (deferredSearch.trim()) {
-      const q = deferredSearch.toLowerCase();
-      result = result.filter(
-        (b) =>
-          b.supplier.name.toLowerCase().includes(q) ||
-          (b.invoiceRef ?? "").toLowerCase().includes(q),
-      );
-    }
-
-    return result;
-  }, [batches, view, deferredSearch]);
-  const sortedBatches = useMemo(
-    () =>
-      sortItems(filteredBatches, sort, {
-        invoiceDate: (batch) => new Date(batch.invoiceDate),
-        supplier: (batch) => batch.supplier.name,
-        reference: (batch) => batch.invoiceRef,
-        lines: (batch) => batch._count.lines,
-        total: (batch) => batch.totalCost,
-        importedAt: (batch) => new Date(batch.importedAt),
-      }),
-    [filteredBatches, sort],
-  );
-  const batchesPagination = useTablePagination(sortedBatches);
+  const filteredBatches = batches;
+  const batchesPagination = {
+    page, pageSize: 20, totalItems, totalPages: Math.max(1, Math.ceil(totalItems / 20)),
+    startItem: totalItems ? (page - 1) * 20 + 1 : 0, endItem: Math.min(page * 20, totalItems),
+    setPage, pageItems: batches, resetPage: () => setPage(1),
+  };
 
   const draftTotal = lines.reduce(
     (sum, line) => sum + Number(line.totalCost || 0),
     0,
   );
-  const recentSpend = useMemo(() => {
-    const recentCutoff = Date.now() - RECENT_PURCHASE_WINDOW_MS;
-    return batches
-      .filter((batch) => new Date(batch.invoiceDate).getTime() >= recentCutoff)
-      .reduce((sum, batch) => sum + batch.invoiceTotal, 0);
-  }, [batches]);
-  const batchesWithGaps = useMemo(
-    () => batches.filter((batch) => batch.unmatchedCount > 0).length,
-    [batches],
-  );
+  const recentSpend = historySummary.recentSpend;
+  const batchesWithGaps = historySummary.gapCount;
   const ingredientNamesById = useMemo(
     () =>
       new Map(
@@ -830,38 +780,11 @@ function PurchasesPageContent() {
   const formattedDraftInvoiceDate = invoiceDate
     ? formatPurchaseDate(invoiceDate)
     : "Not dated yet";
-  const viewOptions = useMemo(() => {
-    const recentCutoff = Date.now() - RECENT_PURCHASE_WINDOW_MS;
-    const recentCount = batches.filter(
-      (batch) => new Date(batch.invoiceDate).getTime() >= recentCutoff,
-    ).length;
-    const missingRefCount = batches.filter(
-      (batch) => !(batch.invoiceRef ?? "").trim(),
-    ).length;
-
-    return [
-      {
-        value: "all" as const,
-        label: "All invoices",
-        description: "Everything already imported into purchase history.",
-        count: batches.length,
-      },
-      {
-        value: "recent" as const,
-        label: "Last 30 days",
-        description:
-          "The freshest invoice activity for current AP price review.",
-        count: recentCount,
-      },
-      {
-        value: "missingRef" as const,
-        label: "Missing ref",
-        description:
-          "Invoices that should be reviewed for reference completeness.",
-        count: missingRefCount,
-      },
-    ];
-  }, [batches]);
+  const viewOptions = [
+    { value: "all" as const, label: "All invoices", description: "Everything already imported into purchase history.", count: historySummary.allCount },
+    { value: "recent" as const, label: "Last 30 days", description: "The freshest invoice activity for current AP price review.", count: historySummary.recentCount },
+    { value: "missingRef" as const, label: "Missing ref", description: "Invoices that should be reviewed for reference completeness.", count: historySummary.missingRefCount },
+  ];
 
   const updateViewParams = useViewParams<PurchaseView>({
     currentView: view,
@@ -1116,7 +1039,7 @@ function PurchasesPageContent() {
         metrics={[
           {
             label: "Invoice Batches",
-            value: batches.length,
+            value: historySummary.allCount,
             description: "saved purchase imports",
             emphasis: "secondary",
           },
@@ -1696,13 +1619,13 @@ function PurchasesPageContent() {
           </CardDescription>
         </CardHeader>
         <CardContent className="px-6 pb-6 pt-0">
-          {!loading && batches.length > 0 && (
+          {!loading && historySummary.allCount > 0 && (
             <TableToolbar
               title="Saved invoices"
               searchPlaceholder="Filter by supplier or reference..."
               searchValue={search}
               onSearch={(term) => updateViewParams({ q: term })}
-              count={filteredBatches.length}
+              count={totalItems}
               filters={
                 <AdminSavedViews
                   label="Saved views"
@@ -1715,7 +1638,7 @@ function PurchasesPageContent() {
           )}
           {loading ? (
             <TableSkeleton columns={7} />
-          ) : batches.length === 0 ? (
+          ) : historySummary.allCount === 0 ? (
             <div className="py-8">
               <AdminEmptyState
                 icon={<Receipt />}

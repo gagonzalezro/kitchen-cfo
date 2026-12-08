@@ -133,23 +133,30 @@ export async function fetchReportData(
   // ─── Transform sales ───
   const salesLineData: SalesLineData[] = [];
   const salesDates = new Set<string>();
+  // Each POS item has the same live recipe mappings throughout this fetch.
+  const expansionByPosItem = new Map<string, SalesLineData["recipeIngredients"]>();
 
   for (const line of salesLines) {
     salesDates.add(line.date.toISOString().split("T")[0]);
 
-    const recipeIngredients: SalesLineData["recipeIngredients"] = [];
+    let recipeIngredients = expansionByPosItem.get(line.posItemId);
+    if (!recipeIngredients) {
+      recipeIngredients = [];
 
-    // Use live PosItemRecipe mappings — not pre-computed SalesLineRecipe.
-    // This makes report generation independent of data upload order.
-    for (const pir of line.posItem.recipes) {
-      recipeIngredients.push(
-        ...expandRecipeIngredients(
-          pir.recipeId,
-          Number(pir.recipeFactor),
-          recipeMap,
-          new Set(),
-        ),
-      );
+      // Use live PosItemRecipe mappings — not pre-computed SalesLineRecipe.
+      // This makes report generation independent of data upload order.
+      for (const pir of line.posItem.recipes) {
+        recipeIngredients.push(
+          ...expandRecipeIngredients(
+            pir.recipeId,
+            Number(pir.recipeFactor),
+            recipeMap,
+            new Set(),
+          ),
+        );
+      }
+
+      expansionByPosItem.set(line.posItemId, recipeIngredients);
     }
 
     salesLineData.push({

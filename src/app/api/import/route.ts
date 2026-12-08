@@ -30,6 +30,7 @@ import {
 import { Unit } from "@prisma/client";
 import { createRouteLogger } from "@/lib/logger";
 import { MAX_UPLOAD_BYTES } from "@/lib/sanitize";
+import { groupedImportUpdates } from "@/lib/grouped-import-updates";
 
 type ImportType = "inventory" | "menuitems" | "subrecipes" | "suppliers" | "mmitem" | "menuprofit";
 
@@ -269,22 +270,10 @@ async function importInventory(
   }
 
   const now = new Date();
-  const CHUNK = 50;
-  for (let i = 0; i < toUpdate.length; i += CHUNK) {
-    const chunk = toUpdate.slice(i, i + CHUNK);
-    await Promise.all(
-      chunk.map((u) =>
-        prisma.ingredient.update({
-          where: { id: u.id },
-          data: {
-            currentPriceAP: u.currentPriceAP,
-            baseUnit: u.baseUnit,
-            priceUpdatedAt: now,
-          },
-        })
-      )
-    );
-  }
+  await groupedImportUpdates(toUpdate,
+    (u) => prisma.ingredient.update({ where: { id: u.id, restaurantId }, data: { currentPriceAP: u.currentPriceAP, baseUnit: u.baseUnit, priceUpdatedAt: now } }),
+    (ids, u) => prisma.ingredient.updateMany({ where: { id: { in: ids }, restaurantId }, data: { currentPriceAP: u.currentPriceAP, baseUnit: u.baseUnit, priceUpdatedAt: now } }),
+  );
 
   return NextResponse.json(
     {
@@ -400,18 +389,10 @@ async function importMenuItems(
     await prisma.posItem.createMany({ data: toCreate, skipDuplicates: true });
   }
 
-  const CHUNK = 50;
-  for (let i = 0; i < toUpdate.length; i += CHUNK) {
-    const chunk = toUpdate.slice(i, i + CHUNK);
-    await Promise.all(
-      chunk.map((u) =>
-        prisma.posItem.update({
-          where: { id: u.id },
-          data: { name: u.name, currentPrice: u.currentPrice, category: u.category, foodCostAud: u.foodCostAud, foodCostPct: u.foodCostPct, isActive: u.isActive },
-        })
-      )
-    );
-  }
+  await groupedImportUpdates(toUpdate,
+    (u) => prisma.posItem.update({ where: { id: u.id, restaurantId }, data: { name: u.name, currentPrice: u.currentPrice, category: u.category, foodCostAud: u.foodCostAud, foodCostPct: u.foodCostPct, isActive: u.isActive } }),
+    (ids, u) => prisma.posItem.updateMany({ where: { id: { in: ids }, restaurantId }, data: { name: u.name, currentPrice: u.currentPrice, category: u.category, foodCostAud: u.foodCostAud, foodCostPct: u.foodCostPct, isActive: u.isActive } }),
+  );
 
   return NextResponse.json(
     {
@@ -499,18 +480,10 @@ async function importSubRecipes(
     await prisma.recipe.createMany({ data: toCreate, skipDuplicates: true });
   }
 
-  const CHUNK = 50;
-  for (let i = 0; i < toUpdate.length; i += CHUNK) {
-    const chunk = toUpdate.slice(i, i + CHUNK);
-    await Promise.all(
-      chunk.map((u) =>
-        prisma.recipe.update({
-          where: { id: u.id },
-          data: { yieldServings: u.yieldServings },
-        })
-      )
-    );
-  }
+  await groupedImportUpdates(toUpdate,
+    (u) => prisma.recipe.update({ where: { id: u.id, restaurantId }, data: { yieldServings: u.yieldServings } }),
+    (ids, u) => prisma.recipe.updateMany({ where: { id: { in: ids }, restaurantId }, data: { yieldServings: u.yieldServings } }),
+  );
 
   return NextResponse.json(
     {
@@ -943,18 +916,10 @@ async function importMenuProfit(
     await prisma.posItem.createMany({ data: toCreate, skipDuplicates: true });
   }
 
-  const CHUNK = 50;
-  for (let i = 0; i < toUpdate.length; i += CHUNK) {
-    const chunk = toUpdate.slice(i, i + CHUNK);
-    await Promise.all(
-      chunk.map((u) =>
-        prisma.posItem.update({
-          where: { id: u.id },
-          data: { name: u.name, currentPrice: u.currentPrice, category: u.category, foodCostAud: u.foodCostAud, foodCostPct: u.foodCostPct, isActive: u.isActive },
-        })
-      )
-    );
-  }
+  await groupedImportUpdates(toUpdate,
+    (u) => prisma.posItem.update({ where: { id: u.id, restaurantId }, data: { name: u.name, currentPrice: u.currentPrice, category: u.category, foodCostAud: u.foodCostAud, foodCostPct: u.foodCostPct, isActive: u.isActive } }),
+    (ids, u) => prisma.posItem.updateMany({ where: { id: { in: ids }, restaurantId }, data: { name: u.name, currentPrice: u.currentPrice, category: u.category, foodCostAud: u.foodCostAud, foodCostPct: u.foodCostPct, isActive: u.isActive } }),
+  );
 
   return NextResponse.json(
     {

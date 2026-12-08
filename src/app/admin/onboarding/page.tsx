@@ -131,7 +131,7 @@ export default function OnboardingPage() {
       try {
         const [restaurantResponse, reportsResponse] = await Promise.all([
           fetch("/api/restaurant"),
-          fetch("/api/reports"),
+          fetch("/api/reports?limit=1"),
         ]);
 
         const reports = reportsResponse.ok ? await reportsResponse.json() : [];

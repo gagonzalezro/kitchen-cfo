@@ -59,7 +59,6 @@ import { ImportReviewPanel } from "@/components/admin/import-review-panel";
 import { TableToolbar } from "@/components/admin/table-toolbar";
 import {
   TablePagination,
-  useTablePagination,
 } from "@/components/admin/table-pagination";
 import {
   SortableTableHead,
@@ -83,7 +82,7 @@ import {
   ToggleGroupItem,
 } from "@/components/ui/toggle-group";
 import { toast } from "sonner";
-import { sortItems } from "@/lib/table-sort";
+
 
 interface SalesBatch {
   id: string;
@@ -202,6 +201,9 @@ export default function SalesPage() {
   const router = useRouter();
   const [mode, setMode] = useState<SalesMode>("upload");
   const [batches, setBatches] = useState<SalesBatch[]>([]);
+  const [page, setPage] = useState(1);
+  const [totalItems, setTotalItems] = useState(0);
+  const [salesSummary, setSalesSummary] = useState({ totalLines: 0, totalRevenueImported: 0, fullWeekCount: 0, latestDays: null as number | null });
   const [loading, setLoading] = useState(true);
   const [file, setFile] = useState<File | null>(null);
   const [validating, setValidating] = useState(false);
@@ -292,34 +294,33 @@ export default function SalesPage() {
   }
 
   const refresh = useCallback(async () => {
-    const res = await fetch("/api/sales");
-    if (res.ok) setBatches(await res.json());
-  }, []);
+    const params = new URLSearchParams({ page: String(page), sort: sort.key, direction: sort.direction });
+    const res = await fetch(`/api/sales?${params}`);
+    if (!res.ok) return;
+    const data = await res.json() as { items: SalesBatch[]; totalItems: number; summary: typeof salesSummary };
+    const lastPage = Math.max(1, Math.ceil(data.totalItems / 20));
+    if (page > lastPage) { setPage(lastPage); return; }
+    setBatches(data.items);
+    setTotalItems(data.totalItems);
+    setSalesSummary(data.summary);
+  }, [page, sort.key, sort.direction]);
 
   useEffect(() => {
     if (session.isPending || !session.data) return;
-
     let cancelled = false;
-
-    async function loadInitial() {
-      const res = await fetch("/api/sales");
-      const data = res.ok ? await res.json() : null;
-
+    const params = new URLSearchParams({ page: String(page), sort: sort.key, direction: sort.direction });
+    void fetch(`/api/sales?${params}`).then(async (res) => {
+      if (!res.ok) return;
+      const data = await res.json() as { items: SalesBatch[]; totalItems: number; summary: typeof salesSummary };
       if (cancelled) return;
-
-      if (data) {
-        setBatches(data);
-      }
-
-      setLoading(false);
-    }
-
-    void loadInitial();
-
-    return () => {
-      cancelled = true;
-    };
-  }, [session.isPending, session.data]);
+      const lastPage = Math.max(1, Math.ceil(data.totalItems / 20));
+      if (page > lastPage) { setPage(lastPage); return; }
+      setBatches(data.items);
+      setTotalItems(data.totalItems);
+      setSalesSummary(data.summary);
+    }).catch(() => {}).finally(() => { if (!cancelled) setLoading(false); });
+    return () => { cancelled = true; };
+  }, [session.isPending, session.data, page, sort.key, sort.direction]);
 
   useEffect(() => {
     if (!previewBatchId) return;
@@ -449,7 +450,7 @@ export default function SalesPage() {
     try {
       const res = await fetch(`/api/sales/${batchId}`, { method: "DELETE" });
       if (res.ok) {
-        setBatches((prev) => prev.filter((b) => b.id !== batchId));
+        await refresh();
         toast.success("Batch deleted");
       } else {
         const data = await res.json().catch(() => ({ error: "Delete failed" }));
@@ -475,32 +476,12 @@ export default function SalesPage() {
     setPreviewBatchId(batchId);
   }
 
-  const { totalLines, latestBatch, totalRevenueImported, fullWeekCount } = useMemo(
-    () => ({
-      totalLines: batches.reduce((sum, b) => sum + b._count.lines, 0),
-      latestBatch: batches[0],
-      totalRevenueImported: batches.reduce(
-        (sum, batch) => sum + Number(batch.totalRevenue),
-        0,
-      ),
-      fullWeekCount: batches.filter((batch) => batch.activeDays >= 7).length,
-    }),
-    [batches],
-  );
-  const sortedBatches = useMemo(
-    () =>
-      sortItems(batches, sort, {
-        week: (batch) => new Date(batch.weekStart),
-        format: (batch) => batch.source,
-        lines: (batch) => batch._count.lines,
-        items: (batch) => batch.uniqueItems,
-        days: (batch) => batch.activeDays,
-        revenue: (batch) => Number(batch.totalRevenue),
-        importedAt: (batch) => new Date(batch.importedAt),
-      }),
-    [batches, sort],
-  );
-  const batchesPagination = useTablePagination(sortedBatches);
+  const { totalLines, totalRevenueImported, fullWeekCount, latestDays } = salesSummary;
+  const batchesPagination = {
+    page, pageSize: 20, totalItems, totalPages: Math.max(1, Math.ceil(totalItems / 20)),
+    startItem: totalItems ? (page - 1) * 20 + 1 : 0,
+    endItem: Math.min(page * 20, totalItems), setPage, pageItems: batches,
+  };
   const unmappedCount = result?.unmappedItems?.length ?? 0;
   const coveragePct =
     result?.ok && (result.linesImported ?? 0) + (result.linesRejected ?? 0) > 0
@@ -692,7 +673,7 @@ export default function SalesPage() {
         metrics={[
           {
             label: "Upload Batches",
-            value: batches.length,
+            value: totalItems,
             description: "saved imports",
             emphasis: "secondary",
           },
@@ -704,8 +685,8 @@ export default function SalesPage() {
           {
             label: "Full Weeks",
             value: fullWeekCount,
-            description: latestBatch
-              ? `${latestBatch.activeDays}/7 days in the latest batch`
+            description: latestDays !== null
+              ? `${latestDays}/7 days in the latest batch`
               : "no uploads yet",
             emphasis: "secondary",
           },
@@ -1074,7 +1055,7 @@ export default function SalesPage() {
             <>
               <TableToolbar
                 title="Saved batches"
-                count={sortedBatches.length}
+                count={totalItems}
               />
               <div className="table-shell-muted overflow-x-auto">
                 <Table className="min-w-[760px]">

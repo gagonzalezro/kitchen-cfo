@@ -35,7 +35,6 @@ import {
 import { TableToolbar } from "@/components/admin/table-toolbar";
 import {
   TablePagination,
-  useTablePagination,
 } from "@/components/admin/table-pagination";
 import {
   SortableTableHead,
@@ -81,7 +80,6 @@ import {
 } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
 import { DataQualityPanel } from "@/components/admin/data-quality-panel";
-import { sortItems } from "@/lib/table-sort";
 
 interface Report {
   id: string;
@@ -127,12 +125,6 @@ const STATUS_VARIANT: Record<
   FAILED: "destructive",
 };
 
-const DCI_SORT_ORDER: Record<string, number> = {
-  LOW: 1,
-  MEDIUM: 2,
-  HIGH: 3,
-};
-
 function asConfidenceLevel(value: string | undefined | null): ConfidenceLevel | null {
   if (value === "HIGH" || value === "MEDIUM" || value === "LOW") return value;
   return null;
@@ -152,6 +144,9 @@ export default function ReportsPage() {
   const session = useSession();
   const router = useRouter();
   const [reports, setReports] = useState<Report[]>([]);
+  const [page, setPage] = useState(1);
+  const [totalItems, setTotalItems] = useState(0);
+  const [historySummary, setHistorySummary] = useState<{ total: number; totalSavings: number; counts: Record<string, number>; latest: Report | null }>({ total: 0, totalSavings: 0, counts: {}, latest: null });
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState<ReportFilter>("all");
@@ -189,34 +184,29 @@ export default function ReportsPage() {
   const [feedbackSaving, setFeedbackSaving] = useState(false);
 
   const refresh = useCallback(async () => {
-    const res = await fetch("/api/reports");
-    if (res.ok) setReports(await res.json());
-  }, []);
+    const params = new URLSearchParams({ page: String(page), sort: sort.key, direction: sort.direction, status: filter, search });
+    const res = await fetch(`/api/reports?${params}`);
+    if (!res.ok) return;
+    const data = await res.json() as { items: Report[]; totalItems: number; summary: typeof historySummary };
+    const lastPage = Math.max(1, Math.ceil(data.totalItems / 20));
+    if (page > lastPage) { setPage(lastPage); return; }
+    setReports(data.items); setTotalItems(data.totalItems); setHistorySummary(data.summary);
+  }, [page, sort.key, sort.direction, filter, search]);
 
   useEffect(() => {
     if (session.isPending || !session.data) return;
-
     let cancelled = false;
-
-    async function loadInitial() {
-      const res = await fetch("/api/reports");
-      const data = res.ok ? await res.json() : null;
-
+    const params = new URLSearchParams({ page: String(page), sort: sort.key, direction: sort.direction, status: filter, search });
+    void fetch(`/api/reports?${params}`).then(async (res) => {
+      if (!res.ok) return;
+      const data = await res.json() as { items: Report[]; totalItems: number; summary: typeof historySummary };
       if (cancelled) return;
-
-      if (data) {
-        setReports(data);
-      }
-
-      setLoading(false);
-    }
-
-    void loadInitial();
-
-    return () => {
-      cancelled = true;
-    };
-  }, [session.isPending, session.data]);
+      const lastPage = Math.max(1, Math.ceil(data.totalItems / 20));
+      if (page > lastPage) { setPage(lastPage); return; }
+      setReports(data.items); setTotalItems(data.totalItems); setHistorySummary(data.summary);
+    }).catch(() => {}).finally(() => { if (!cancelled) setLoading(false); });
+    return () => { cancelled = true; };
+  }, [session.isPending, session.data, page, sort.key, sort.direction, filter, search]);
 
   async function handleGenerate() {
     if (!weekStart || !weekEnd) {
@@ -305,49 +295,14 @@ export default function ReportsPage() {
     setSelectedReport(reportId);
   }
 
-  const filteredReports = useMemo(() => {
-    // 1. Status filter
-    const byStatus =
-      filter === "all" ? reports : reports.filter((r) => r.status === filter);
-
-    // 2. Search filter
-    if (!search.trim()) return byStatus;
-    const q = search.toLowerCase();
-    return byStatus.filter((report) => {
-      const weekLabel = `${new Date(report.weekStart).toLocaleDateString("en-AU")} ${new Date(report.weekEnd).toLocaleDateString("en-AU")}`;
-      return (
-        weekLabel.toLowerCase().includes(q) ||
-        report.status.toLowerCase().includes(q) ||
-        report.dataConfidence.toLowerCase().includes(q)
-      );
-    });
-  }, [reports, filter, search]);
-  const sortedReports = useMemo(
-    () =>
-      sortItems(filteredReports, sort, {
-        week: (report) => new Date(report.weekStart),
-        status: (report) => report.status,
-        dci: (report) => DCI_SORT_ORDER[report.dataConfidence] ?? 0,
-        savings: (report) => Number(report.savingsEstimated),
-        generated: (report) => new Date(report.generatedAt),
-      }),
-    [filteredReports, sort],
-  );
-  const reportsPagination = useTablePagination(sortedReports);
-
-  const { latestReport, totalSavings } = useMemo(() => {
-    const sorted = [...reports].sort(
-      (a, b) =>
-        new Date(b.weekStart).getTime() - new Date(a.weekStart).getTime(),
-    );
-    return {
-      latestReport: sorted[0] ?? null,
-      totalSavings: reports.reduce(
-        (sum, report) => sum + Number(report.savingsEstimated),
-        0,
-      ),
-    };
-  }, [reports]);
+  const filteredReports = reports;
+  const reportsPagination = {
+    page, pageSize: 20, totalItems, totalPages: Math.max(1, Math.ceil(totalItems / 20)),
+    startItem: totalItems ? (page - 1) * 20 + 1 : 0, endItem: Math.min(page * 20, totalItems),
+    setPage, pageItems: reports, resetPage: () => setPage(1),
+  };
+  const latestReport = historySummary.latest;
+  const totalSavings = historySummary.totalSavings;
   const reportFilterOptions = useMemo(
     () =>
       STATUS_FILTERS.map((option) => ({
@@ -363,10 +318,10 @@ export default function ReportsPage() {
                 : "Runs that need review because generation did not complete cleanly.",
         count:
           option.value === "all"
-            ? reports.length
-            : reports.filter((report) => report.status === option.value).length,
+            ? historySummary.total
+            : historySummary.counts[option.value] ?? 0,
       })),
-    [reports],
+    [historySummary],
   );
   const latestReportChecks = useMemo<ReadinessCheck[]>(
     () =>
@@ -483,7 +438,7 @@ export default function ReportsPage() {
         metrics={[
           {
             label: "Reports",
-            value: reports.length,
+            value: historySummary.total,
             description: "generated so far",
             emphasis: "secondary",
           },
@@ -534,7 +489,7 @@ export default function ReportsPage() {
             </CardDescription>
           </CardHeader>
           <CardContent className="px-6 pb-6 pt-0">
-            {!loading && reports.length > 0 && (
+            {!loading && historySummary.total > 0 && (
               <TableToolbar
                 title="Saved reports"
                 searchPlaceholder="Filter by week, status or DCI..."
@@ -543,7 +498,7 @@ export default function ReportsPage() {
                   setSearch(term);
                   reportsPagination.resetPage();
                 }}
-                count={filteredReports.length}
+                count={totalItems}
                 filters={
                   <AdminSavedViews
                     label="Views"
@@ -560,7 +515,7 @@ export default function ReportsPage() {
 
             {loading ? (
               <TableSkeleton columns={6} />
-            ) : reports.length === 0 ? (
+            ) : historySummary.total === 0 ? (
               <div className="py-8">
                 <AdminEmptyState
                   icon={<BarChart3 />}

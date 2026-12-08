@@ -68,7 +68,7 @@ export default function DashboardPage() {
 
     async function load() {
       try {
-        const res = await fetch("/api/reports");
+        const res = await fetch("/api/reports?view=dashboard");
         if (!cancelled && res.ok) setReports(await res.json());
       } catch {
         // Keep the dashboard in an empty state if the report API fails.

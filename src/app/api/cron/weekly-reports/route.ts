@@ -3,11 +3,12 @@
 //
 // Called by Vercel Cron every Monday at 6am AEST.
 // Finds all restaurants with sales data for the prior week,
-// then runs them IN PARALLEL via Promise.allSettled — no serial loop.
+// then processes restaurants with bounded concurrency.
 //
 // maxDuration is 300s (Vercel default) to handle concurrent restaurant pipelines.
 
 import { timingSafeEqual } from "crypto";
+import { mapConcurrent, mapConcurrentSettled } from "@/lib/map-concurrent";
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { createRouteLogger } from "@/lib/logger";
@@ -24,6 +25,9 @@ import {
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 300;
+
+const ELIGIBILITY_CONCURRENCY = 5;
+const PIPELINE_CONCURRENCY = 3;
 
 // E05: the completed week is computed PER RESTAURANT in its own timezone
 // (Restaurant.timezone, Australia/Sydney default). The old global helper
@@ -62,8 +66,8 @@ export async function GET(request: NextRequest) {
     });
 
     // Filter in parallel: check sales existence + no already-SENT report
-    const eligibility = await Promise.all(
-      restaurants.map(async (r) => {
+    const eligibility = await mapConcurrent(
+      restaurants, ELIGIBILITY_CONCURRENCY, async (r) => {
         const week = getPriorWeekDates(r.timezone ?? "Australia/Sydney", now);
         const validationErrors = await validateReportData(r.id, week.weekStart, week.weekEnd);
         if (validationErrors.length > 0) {
@@ -84,7 +88,7 @@ export async function GET(request: NextRequest) {
           return { restaurant: r, week, skip: true, reason: "already GENERATED — delivery retry only", retryDelivery: true };
         }
         return { restaurant: r, week, skip: false, reason: null, retryDelivery: false };
-      })
+      }
     );
 
     const eligible = eligibility.filter((e) => !e.skip);
@@ -103,11 +107,11 @@ export async function GET(request: NextRequest) {
     // any send; accepted recipients are skipped, failed ones retried. Runs
     // even when no restaurant is eligible for fresh generation.
     const retryCandidates = eligibility.filter((e) => e.retryDelivery);
-    const retryJobs = await Promise.allSettled(
-      retryCandidates.map(async ({ restaurant }) => {
+    const retryJobs = await mapConcurrentSettled(
+      retryCandidates, PIPELINE_CONCURRENCY, async ({ restaurant }) => {
         const outcomes = await retryPendingReportDeliveries({ restaurantId: restaurant.id });
         return { restaurant: restaurant.name, outcomes };
-      }),
+      },
     );
     type RetryResultRow = {
       restaurant: string;
@@ -139,11 +143,11 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ weekStart, weekEnd, results: [...skipped, ...retryResults] });
     }
 
-    // ── Run pipeline for all eligible restaurants IN PARALLEL ──
+    // ── Run pipelines with bounded concurrency ──
     // No session/module check here: runReportPipeline re-checks
     // FINANCIAL_CORE automation per restaurant (fail fast, no partial writes).
-    const pipelineJobs = await Promise.allSettled(
-      eligible.map(async ({ restaurant, week }) => {
+    const pipelineJobs = await mapConcurrentSettled(
+      eligible, PIPELINE_CONCURRENCY, async ({ restaurant, week }) => {
         const brandId = await resolveBrandId(restaurant.id);
         const result = await runReportPipeline({
           restaurantId: restaurant.id,
@@ -155,7 +159,7 @@ export async function GET(request: NextRequest) {
           requestId: request.headers.get("x-request-id"),
         });
         return { restaurant: restaurant.name, status: result.status, weekStart: week.weekStart, weekEnd: week.weekEnd };
-      })
+      }
     );
 
 
