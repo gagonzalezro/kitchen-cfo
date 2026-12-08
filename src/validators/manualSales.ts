@@ -3,11 +3,12 @@
 // Validates a week of daily revenue totals for restaurants without POS.
 
 import { z } from "zod";
+import { isCalendarDate, salesAmount } from "./inputPrimitives";
 
 /** A single day's revenue entry. */
 const DailyEntrySchema = z.object({
-  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Date must be YYYY-MM-DD"),
-  revenue: z.coerce.number().min(0, "Revenue must be ≥ 0"),
+  date: z.string().refine(isCalendarDate, "Date must be a valid YYYY-MM-DD date"),
+  revenue: salesAmount,
 });
 
 /**
@@ -16,7 +17,7 @@ const DailyEntrySchema = z.object({
  */
 export const ManualSalesSchema = z
   .object({
-    weekStart: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "weekStart must be YYYY-MM-DD"),
+    weekStart: z.string().refine(isCalendarDate, "weekStart must be a valid YYYY-MM-DD date"),
     entries: z.array(DailyEntrySchema).length(7, "Must provide exactly 7 daily entries"),
   })
   .refine(

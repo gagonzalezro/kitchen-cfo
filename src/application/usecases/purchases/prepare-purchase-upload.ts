@@ -4,6 +4,7 @@
 import { createHash } from "crypto";
 import { Decimal } from "decimal.js";
 import { prisma } from "@/lib/db";
+import { isCalendarDate } from "@/validators/inputPrimitives";
 import {
   PurchaseInvoiceJsonSchema,
   parseInvoiceDate,
@@ -134,7 +135,7 @@ export async function preparePurchaseUpload(params: {
 
   const { Doc, Items } = parsePurchasePayload(raw);
   const invoiceDate = parseInvoiceDate(Doc.Date);
-  if (isNaN(Date.parse(invoiceDate))) {
+  if (!isCalendarDate(invoiceDate)) {
     throw new Error(`Could not parse invoice date: "${Doc.Date}"`);
   }
 

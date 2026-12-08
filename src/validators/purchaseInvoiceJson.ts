@@ -7,16 +7,16 @@ import { z } from "zod";
 const InvoiceItemSchema = z
   .object({
     Name: z.string(),
-    Quantity: z.number(),
-    ReceiveQuantity: z.number(),
-    Price: z.number(),
-    Total: z.number(),
+    Quantity: z.number().finite().nonnegative(),
+    ReceiveQuantity: z.number().finite().nonnegative(),
+    Price: z.number().finite().nonnegative(),
+    Total: z.number().finite().nonnegative(),
     ItemMeasureTypeName: z.string(), // "Kg", "L", "gr", "ml"
     ConversionRatioByReceiveType: z
-      .record(z.string(), z.number())
+      .record(z.string(), z.number().finite().positive())
       .optional()
       .nullable(),
-    ReceiveTypeSelectedID: z.number().optional().nullable(),
+    ReceiveTypeSelectedID: z.number().finite().optional().nullable(),
   })
   .strip();
 

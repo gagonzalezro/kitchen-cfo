@@ -2,14 +2,15 @@
 // Kitchen CFO AI-v2 — Purchase Batch Validation
 
 import { z } from "zod";
+import { isCalendarDate, numericInput } from "@/validators/inputPrimitives";
 
 export const PurchaseLineSchema = z.object({
   ingredientId: z.string().min(1, "ingredientId required"),
-  quantityAP: z.coerce.number().positive(),
+  quantityAP: numericInput(z.number().positive()),
   unit: z.enum(["KG", "G", "L", "ML", "EACH"] as const),
-  totalCost: z.coerce.number().min(0),
+  totalCost: numericInput(z.number().min(0)),
   invoiceUnit: z.string().optional(),
-  invoiceUnitCost: z.coerce.number().min(0).optional(),
+  invoiceUnitCost: numericInput(z.number().min(0)).optional(),
 });
 
 export const CreatePurchaseBatchSchema = z.object({
@@ -17,7 +18,7 @@ export const CreatePurchaseBatchSchema = z.object({
   invoiceDate: z
     .string()
     .regex(/^\d{4}-\d{2}-\d{2}$/, "Format must be YYYY-MM-DD")
-    .refine((d) => !isNaN(Date.parse(d)), "Invalid date"),
+    .refine(isCalendarDate, "Invalid date"),
   invoiceRef: z.string().optional(),
   lines: z.array(PurchaseLineSchema).min(1, "At least 1 purchase line required"),
 });

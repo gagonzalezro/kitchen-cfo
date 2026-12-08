@@ -73,29 +73,52 @@ export async function updateBookingSettings(
   }
 
   const { publicEnabled, publicSlug, ...rules } = input;
+  const checkLimits = (limits: Pick<BookingRules, "minPartySize" | "maxPartySize" | "minAdvanceHours" | "maxAdvanceDays">) => {
+    if (limits.minPartySize > limits.maxPartySize) throw new BookingsError("Minimum party size cannot exceed maximum party size");
+    if (limits.minAdvanceHours > limits.maxAdvanceDays * 24) throw new BookingsError("Minimum advance cannot exceed maximum advance");
+  };
+  // Reject contradictory complete pairs before accessing the database.
+  if (rules.minPartySize !== undefined && rules.maxPartySize !== undefined && rules.minPartySize > rules.maxPartySize)
+    throw new BookingsError("Minimum party size cannot exceed maximum party size");
+  if (rules.minAdvanceHours !== undefined && rules.maxAdvanceDays !== undefined && rules.minAdvanceHours > rules.maxAdvanceDays * 24)
+    throw new BookingsError("Minimum advance cannot exceed maximum advance");
 
-  if (publicSlug !== undefined && publicSlug !== null) {
-    const slug = publicSlug.trim().toLowerCase();
-    if (!/^[a-z0-9-]{4,60}$/.test(slug)) {
-      throw new BookingsError("Slug must be 4–60 chars: lowercase letters, numbers, hyphens");
-    }
-    const taken = await prisma.bookingSettings.findFirst({
-      where: { publicSlug: slug, restaurantId: { not: restaurantId } },
-      select: { restaurantId: true },
-    });
-    if (taken) throw new BookingsError("That link is already taken", 409);
-    return prisma.bookingSettings.upsert({
-      where: { restaurantId },
-      update: { ...rules, publicEnabled: publicEnabled ?? true, publicSlug: slug },
-      create: { restaurantId, ...DEFAULT_BOOKING_RULES, ...rules, publicEnabled: publicEnabled ?? true, publicSlug: slug },
-    });
+  const slug = publicSlug == null ? undefined : publicSlug.trim().toLowerCase();
+  if (slug !== undefined && !/^[a-z0-9-]{4,60}$/.test(slug)) {
+    throw new BookingsError("Slug must be 4–60 chars: lowercase letters, numbers, hyphens");
   }
 
-  return prisma.bookingSettings.upsert({
-    where: { restaurantId },
-    update: { ...rules, ...(publicEnabled !== undefined ? { publicEnabled } : {}) },
-    create: { restaurantId, ...DEFAULT_BOOKING_RULES, ...rules, ...(publicEnabled !== undefined ? { publicEnabled } : {}) },
-  });
+  try {
+    return await prisma.$transaction(async (tx) => {
+      const current = await tx.bookingSettings.findUnique({ where: { restaurantId } });
+      checkLimits({
+        minPartySize: rules.minPartySize ?? current?.minPartySize ?? DEFAULT_BOOKING_RULES.minPartySize,
+        maxPartySize: rules.maxPartySize ?? current?.maxPartySize ?? DEFAULT_BOOKING_RULES.maxPartySize,
+        minAdvanceHours: rules.minAdvanceHours ?? current?.minAdvanceHours ?? DEFAULT_BOOKING_RULES.minAdvanceHours,
+        maxAdvanceDays: rules.maxAdvanceDays ?? current?.maxAdvanceDays ?? DEFAULT_BOOKING_RULES.maxAdvanceDays,
+      });
+      if (slug !== undefined) {
+        const taken = await tx.bookingSettings.findFirst({
+          where: { publicSlug: slug, restaurantId: { not: restaurantId } },
+          select: { restaurantId: true },
+        });
+        if (taken) throw new BookingsError("That link is already taken", 409);
+      }
+      const publicChanges = slug !== undefined
+        ? { publicEnabled: publicEnabled ?? true, publicSlug: slug }
+        : publicEnabled !== undefined ? { publicEnabled } : {};
+      return tx.bookingSettings.upsert({
+        where: { restaurantId },
+        update: { ...rules, ...publicChanges },
+        create: { restaurantId, ...DEFAULT_BOOKING_RULES, ...rules, ...publicChanges },
+      });
+    }, { isolationLevel: "Serializable" });
+  } catch (error) {
+    if (typeof error === "object" && error !== null && "code" in error && error.code === "P2034") {
+      throw new BookingsError("Booking settings changed concurrently. Please try again.", 409);
+    }
+    throw error;
+  }
 }
 
 // ── Guests ───────────────────────────────────────────────────────────────────

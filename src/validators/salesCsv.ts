@@ -3,12 +3,13 @@
 // Contract: date, pos_item_code, item_name, quantity, revenue
 
 import { z } from "zod";
+import { isCalendarDate, salesAmount } from "./inputPrimitives";
 
 export const SalesLineSchema = z.object({
   date: z
     .string()
     .regex(/^\d{4}-\d{2}-\d{2}$/, "Format must be YYYY-MM-DD")
-    .refine((d) => !isNaN(Date.parse(d)), "Invalid date"),
+    .refine(isCalendarDate, "Invalid date"),
   pos_item_code: z
     .string()
     .min(1, "Required")
@@ -19,7 +20,7 @@ export const SalesLineSchema = z.object({
     .default("")
     .refine((v) => !/^[=+\-@]/.test(v), "CSV injection detected"),
   quantity: z.coerce.number().int("Must be integer").positive("Must be > 0"),
-  revenue: z.coerce.number().nonnegative("Must be >= 0"),
+  revenue: salesAmount,
 });
 
 export const SalesCsvSchema = z

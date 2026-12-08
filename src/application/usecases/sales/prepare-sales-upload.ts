@@ -9,7 +9,7 @@ import {
   filterValidTransactions,
   parseRecordDate,
 } from "@/validators/salesJson";
-import { splitCsvLine } from "@/lib/parse-file";
+import { splitCsvLine, splitCsvRecords } from "@/lib/parse-file";
 
 type ParsedSalesRow = {
   date: string;
@@ -68,7 +68,7 @@ function parseSalesRows(
     };
   }
 
-  const lines = text.trim().split("\n");
+  const lines = splitCsvRecords(text);
   if (lines.length < 2) {
     throw new Error("CSV must have header + at least 1 data row");
   }

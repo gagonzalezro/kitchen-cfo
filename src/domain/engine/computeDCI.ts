@@ -28,13 +28,31 @@ export interface DCIInput {
 export function computeDCI(input: DCIInput): DCIResult {
   const { salesDays, purchasedIngredientCount, totalActiveIngredients, recipeCoveragePct } = input;
 
-  const salesCoverage = new Decimal(salesDays).div(7).mul(100)
+  if (![salesDays, purchasedIngredientCount, totalActiveIngredients, recipeCoveragePct].every(Number.isFinite)) {
+    return {
+      level: "LOW",
+      score: 0,
+      purchaseCoverage: 0,
+      reasons: ["Data confidence unavailable: non-finite input"],
+    };
+  }
+
+  // Keep malformed callers from producing impossible confidence percentages.
+  const boundedSalesDays = Math.min(7, Math.max(0, salesDays));
+  const boundedTotalIngredients = Math.max(0, totalActiveIngredients);
+  const boundedPurchasedCount = Math.min(
+    boundedTotalIngredients,
+    Math.max(0, purchasedIngredientCount),
+  );
+  const boundedRecipeCoveragePct = Math.min(100, Math.max(0, recipeCoveragePct));
+
+  const salesCoverage = new Decimal(boundedSalesDays).div(7).mul(100)
     .toDecimalPlaces(1).toNumber();
 
   const purchaseCoverage =
-    totalActiveIngredients > 0
-      ? new Decimal(purchasedIngredientCount)
-          .div(totalActiveIngredients)
+    boundedTotalIngredients > 0
+      ? new Decimal(boundedPurchasedCount)
+          .div(boundedTotalIngredients)
           .mul(100)
           .toDecimalPlaces(1)
           .toNumber()
@@ -42,7 +60,7 @@ export function computeDCI(input: DCIInput): DCIResult {
 
   const score = new Decimal(salesCoverage).mul(RULES.DCI_WEIGHT_SALES)
     .plus(new Decimal(purchaseCoverage).mul(RULES.DCI_WEIGHT_PURCHASES))
-    .plus(new Decimal(recipeCoveragePct).mul(RULES.DCI_WEIGHT_RECIPES))
+    .plus(new Decimal(boundedRecipeCoveragePct).mul(RULES.DCI_WEIGHT_RECIPES))
     .div(100)
     .toDecimalPlaces(1)
     .toNumber();
@@ -58,15 +76,15 @@ export function computeDCI(input: DCIInput): DCIResult {
 
   const reasons: string[] = [];
   if (salesCoverage < 100) {
-    reasons.push(`Sales data covers ${salesDays}/7 days`);
+    reasons.push(`Sales data covers ${boundedSalesDays}/7 days`);
   }
   if (purchaseCoverage < 100) {
     reasons.push(
-      `Purchase data covers ${purchasedIngredientCount}/${totalActiveIngredients} ingredients (${purchaseCoverage}%)`
+      `Purchase data covers ${boundedPurchasedCount}/${boundedTotalIngredients} ingredients (${purchaseCoverage}%)`
     );
   }
-  if (recipeCoveragePct < 100) {
-    reasons.push(`Recipe coverage at ${recipeCoveragePct.toFixed(0)}%`);
+  if (boundedRecipeCoveragePct < 100) {
+    reasons.push(`Recipe coverage at ${boundedRecipeCoveragePct.toFixed(0)}%`);
   }
 
   return { level, score, reasons, purchaseCoverage };

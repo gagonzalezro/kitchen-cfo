@@ -49,15 +49,16 @@ export function detectImportType(data: unknown): ImportType | null {
 
   // Data array with DishNumber → menu profit report (MarketMan)
   if (Array.isArray(obj.Data) && obj.Data.length > 0) {
-    const first = obj.Data[0] as Record<string, unknown>;
-    if ("DishNumber" in first && "DishName" in first) return "menuprofit";
+    const first = obj.Data[0];
+    if (first && typeof first === "object" && "DishNumber" in first && "DishName" in first) return "menuprofit";
   }
 
   // ItemData.Lines → inventory or subrecipes
   if (obj.ItemData && typeof obj.ItemData === "object") {
     const lines = (obj.ItemData as Record<string, unknown>).Lines;
     if (Array.isArray(lines) && lines.length > 0) {
-      const first = lines[0] as Record<string, unknown>;
+      const first = lines[0];
+      if (!first || typeof first !== "object" || Array.isArray(first)) return null;
       // Sub-recipes have IsProduction or ProdQuantity fields
       if ("IsProduction" in first || "ProdQuantity" in first) return "subrecipes";
       return "inventory";
@@ -112,6 +113,8 @@ export function parseFile(fileName: string, buffer: ArrayBuffer): ParsedFile {
 function parseJson(text: string): Record<string, unknown>[] {
   const data = JSON.parse(text);
 
+  if (data === null || typeof data !== "object") throw new Error("JSON must contain an object or array of objects");
+
   if (data.MenuItems && Array.isArray(data.MenuItems)) return data.MenuItems;
   if (data.Data && Array.isArray(data.Data)) return data.Data;
   if (data.ItemData?.Lines && Array.isArray(data.ItemData.Lines))
@@ -124,8 +127,28 @@ function parseJson(text: string): Record<string, unknown>[] {
   return [data];
 }
 
+export function splitCsvRecords(text: string): string[] {
+  const lines: string[] = [];
+  let start = 0;
+  let inQuotes = false;
+  for (let i = 0; i < text.length; i++) {
+    if (text[i] === '"') {
+      if (inQuotes && text[i + 1] === '"') i++;
+      else inQuotes = !inQuotes;
+    } else if ((text[i] === "\n" || text[i] === "\r") && !inQuotes) {
+      const line = text.slice(start, i);
+      if (line.trim()) lines.push(line);
+      if (text[i] === "\r" && text[i + 1] === "\n") i++;
+      start = i + 1;
+    }
+  }
+  if (inQuotes) throw new Error("Invalid CSV: unclosed quoted field");
+  if (text.slice(start).trim()) lines.push(text.slice(start));
+  return lines;
+}
+
 function parseCsv(text: string): Record<string, unknown>[] {
-  const lines = text.split("\n").filter((l) => l.trim());
+  const lines = splitCsvRecords(text);
   if (lines.length < 2) return [];
 
   const headers = splitCsvLine(lines[0]);
@@ -135,7 +158,13 @@ function parseCsv(text: string): Record<string, unknown>[] {
     headers.forEach((h, i) => {
       const val = values[i] ?? "";
       const num = Number(val);
-      row[h] = val !== "" && !isNaN(num) ? num : val;
+      // Treat imported headers as data, including names such as `__proto__`.
+      Object.defineProperty(row, h, {
+        value: val !== "" && !isNaN(num) ? num : val,
+        enumerable: true,
+        configurable: true,
+        writable: true,
+      });
     });
     return row;
   });
@@ -145,6 +174,7 @@ export function splitCsvLine(line: string): string[] {
   const result: string[] = [];
   let current = "";
   let inQuotes = false;
+  let fieldWasQuoted = false;
 
   for (let i = 0; i < line.length; i++) {
     const ch = line[i];
@@ -154,15 +184,20 @@ export function splitCsvLine(line: string): string[] {
         i++;
       } else {
         inQuotes = !inQuotes;
+        if (inQuotes && current.trim() === "") {
+          current = "";
+          fieldWasQuoted = true;
+        }
       }
     } else if (ch === "," && !inQuotes) {
-      result.push(current.trim());
+      result.push(fieldWasQuoted ? current : current.trim());
       current = "";
+      fieldWasQuoted = false;
     } else {
       current += ch;
     }
   }
-  result.push(current.trim());
+  result.push(fieldWasQuoted ? current : current.trim());
   return result;
 }
 

@@ -2,6 +2,7 @@
 
 import { NextRequest, NextResponse } from "next/server";
 import { publicBookingRateLimited } from "@/lib/public-rate-limit";
+import { isCalendarDate } from "@/validators/inputPrimitives";
 import {
   BookingsError,
   publicAvailability,
@@ -18,7 +19,7 @@ export async function GET(
   try {
     const { slug } = await params;
     const dateRaw = request.nextUrl.searchParams.get("date");
-    if (!dateRaw || !/^\d{4}-\d{2}-\d{2}$/.test(dateRaw)) {
+    if (!dateRaw || !isCalendarDate(dateRaw)) {
       return NextResponse.json({ error: "date must be YYYY-MM-DD" }, { status: 400 });
     }
     const ctx = await resolvePublicBooking(slug);

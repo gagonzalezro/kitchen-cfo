@@ -79,6 +79,10 @@ export function normalizeToBaseQuantity(
   const { quantityAP, unit, totalCost, invoiceUnit, ingredientConversions, ingredientBaseUnit } =
     input;
 
+  if (!Number.isFinite(quantityAP) || quantityAP < 0 || !Number.isFinite(totalCost) || totalCost < 0) {
+    throw new NormalizationError("Quantity and total cost must be finite and nonnegative");
+  }
+
   const qty = new Decimal(quantityAP);
   const cost = new Decimal(totalCost);
 
@@ -86,7 +90,10 @@ export function normalizeToBaseQuantity(
   if (invoiceUnit && ingredientConversions) {
     const key = invoiceUnit.toLowerCase();
     const factor = ingredientConversions[key];
-    if (factor && factor > 0) {
+    if (factor !== undefined && (!Number.isFinite(factor) || factor <= 0)) {
+      throw new NormalizationError("Conversion factor must be finite and positive");
+    }
+    if (factor !== undefined) {
       const baseQty = qty.mul(factor);
       return {
         baseQuantity: baseQty,
@@ -101,7 +108,10 @@ export function normalizeToBaseQuantity(
   if (ingredientConversions) {
     const key = unit.toLowerCase();
     const factor = ingredientConversions[key];
-    if (factor && factor > 0) {
+    if (factor !== undefined && (!Number.isFinite(factor) || factor <= 0)) {
+      throw new NormalizationError("Conversion factor must be finite and positive");
+    }
+    if (factor !== undefined) {
       const baseQty = qty.mul(factor);
       return {
         baseQuantity: baseQty,
