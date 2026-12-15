@@ -16,8 +16,7 @@ import {
   packsToConversions,
 } from "@/domain/purchases/normalize";
 import {
-  resolveIngredientMatch,
-  scoreAllCandidates,
+  createIngredientMatcher,
   type IngredientLite,
 } from "@/domain/purchases/matcher";
 import { Decimal } from "decimal.js";
@@ -96,6 +95,7 @@ export async function POST(
       ),
     }));
 
+    const matcher = createIngredientMatcher(allIngredients);
     console.log("[reprocess] ingredients loaded:", allIngredients.length);
 
     // Re-run matcher + normalizer on each reprocessable item
@@ -115,7 +115,7 @@ export async function POST(
 
     for (const item of reprocessable) {
       const raw = item.rawItem!;
-      const result = resolveIngredientMatch(item.name, allIngredients);
+      const result = matcher.resolveIngredientMatch(item.name);
 
       if (result.kind === "unmatched") {
         stillUnmatched.push({
@@ -199,7 +199,7 @@ export async function POST(
         });
       } catch (err) {
         // Top match failed normalization — try alternative candidates
-        const { candidates: allCandidates } = scoreAllCandidates(item.name, allIngredients);
+        const { candidates: allCandidates } = matcher.scoreAllCandidates(item.name);
         const fallback = tryNormalizeFallback({
           candidates: allCandidates,
           failedIngredientId: ingredient.id,

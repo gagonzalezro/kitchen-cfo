@@ -18,8 +18,7 @@ import {
   tryNormalizeFallback,
 } from "@/domain/purchases/normalize";
 import {
-  resolveIngredientMatch,
-  scoreAllCandidates,
+  createIngredientMatcher,
   type IngredientLite,
   type MatchConfidence,
   type MatchMethod,
@@ -169,6 +168,7 @@ export async function preparePurchaseUpload(params: {
     ),
   }));
 
+  const matcher = createIngredientMatcher(allIngredients);
   const matchedLines: MatchedPurchaseLine[] = [];
   const unmatchedItems: UnmatchedPurchaseItem[] = [];
   const matchSummary = { high: 0, medium: 0, ambiguous: 0, unmatched: 0 };
@@ -176,7 +176,7 @@ export async function preparePurchaseUpload(params: {
   for (const item of Items) {
     if (!item.Name?.trim()) continue;
 
-    const result = resolveIngredientMatch(item.Name, allIngredients);
+    const result = matcher.resolveIngredientMatch(item.Name);
 
     if (result.kind === "unmatched") {
       matchSummary.unmatched++;
@@ -278,7 +278,7 @@ export async function preparePurchaseUpload(params: {
         secondBestScore: result.secondBestScore,
       });
     } catch (error) {
-      const { candidates } = scoreAllCandidates(item.Name, allIngredients);
+      const { candidates } = matcher.scoreAllCandidates(item.Name);
       const fallback = tryNormalizeFallback({
         candidates,
         failedIngredientId: ingredient.id,

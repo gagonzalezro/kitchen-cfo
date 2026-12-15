@@ -106,98 +106,6 @@ export function cleanInvoiceName(name: string): string {
     .trim();
 }
 
-/**
- * Word-overlap score — returns match count (0 = no match).
- * Proportional scoring: more matched tokens = higher score.
- */
-function wordOverlapScore(ingName: string, itemName: string): number {
-  const tokenize = (s: string): string[] =>
-    normalizeForMatch(s)
-      .split(/[^a-z]+/)
-      .filter((w) => w.length >= 4)
-      .map(stemWord);
-
-  const ingTokens = new Set(tokenize(ingName));
-  if (ingTokens.size === 0) return 0;
-
-  const threshold = Math.max(1, Math.ceil(ingTokens.size * 0.6));
-  let matches = 0;
-  for (const w of tokenize(itemName)) {
-    if (ingTokens.has(w)) matches++;
-  }
-  return matches >= threshold ? matches : 0;
-}
-
-// ---------------------------------------------------------------------------
-// Scoring (single candidate)
-// ---------------------------------------------------------------------------
-
-function scoreCandidate(
-  ingName: string,
-  cleanedName: string,
-  conversions?: Record<string, number> | null,
-): { score: number; method: MatchMethod } {
-  const itemNorm = normalizeForMatch(cleanedName);
-  const itemAlpha = alphaOnly(cleanedName);
-  const ingNorm = normalizeForMatch(ingName);
-  const ingAlpha = alphaOnly(ingName);
-
-  // Tier 1: exact match (post-normalization)
-  if (ingNorm === itemNorm) {
-    return { score: 1000, method: "exact" };
-  }
-
-  // Tier 1.5: conversion key as alias — user-defined name mappings.
-  // Users add the full MarketMan item name as a conversion key (e.g.
-  // "chicken cooked southern style tenders 60-80gm": 5). We clean and
-  // compare the key against the cleaned invoice name.
-  if (conversions) {
-    for (const rawKey of Object.keys(conversions)) {
-      const keyClean = cleanInvoiceName(rawKey);
-      const keyNorm = normalizeForMatch(keyClean);
-      if (keyNorm.length < 5) continue; // skip short keys like "pack", "case"
-      if (keyNorm === itemNorm) {
-        return { score: 900, method: "conversion_key" };
-      }
-      if (keyNorm.length >= 6 && itemNorm.includes(keyNorm)) {
-        return { score: 800 + keyNorm.length, method: "conversion_key" };
-      }
-      if (itemNorm.length >= 6 && keyNorm.includes(itemNorm)) {
-        return { score: 800 + itemNorm.length, method: "conversion_key" };
-      }
-    }
-  }
-
-  // Tier 2: ingredient name contains the cleaned item
-  if (ingNorm.includes(itemNorm)) {
-    return { score: 500 + itemNorm.length, method: "ingredient_contains_item" };
-  }
-
-  // Tier 3: cleaned item contains the ingredient name
-  if (itemNorm.includes(ingNorm)) {
-    return { score: 200 + ingNorm.length, method: "item_contains_ingredient" };
-  }
-
-  // Tier 3b: spaceless contains — "chickpeas" vs "chick peas"
-  if (ingAlpha.length >= 4 && itemAlpha.includes(ingAlpha)) {
-    return { score: 150 + ingAlpha.length, method: "compact" };
-  }
-
-  // Tier 4: stem prefix
-  const ingStem = ingNorm.replace(/e?s$/, "");
-  if (ingStem.length >= 4 && itemNorm.startsWith(ingStem)) {
-    return { score: 100 + ingStem.length, method: "stem_prefix" };
-  }
-
-  // Tier 5: word overlap
-  const overlapCount = wordOverlapScore(ingName, cleanedName);
-  if (overlapCount > 0) {
-    return { score: 40 + overlapCount * 10, method: "word_overlap" };
-  }
-
-  return { score: 0, method: "exact" }; // method irrelevant at score 0
-}
-
 // ---------------------------------------------------------------------------
 // Confidence classification (gap-based)
 // ---------------------------------------------------------------------------
@@ -245,18 +153,7 @@ export function scoreAllCandidates(
   invoiceName: string,
   ingredients: IngredientLite[],
 ): { candidates: ScoredCandidate[]; cleanedInvoiceName: string } {
-  const cleaned = cleanInvoiceName(invoiceName);
-  const candidates: ScoredCandidate[] = [];
-
-  for (const ing of ingredients) {
-    const { score, method } = scoreCandidate(ing.name, cleaned, ing.conversions);
-    if (score > 0) {
-      candidates.push({ ingredient: ing, score, method });
-    }
-  }
-
-  candidates.sort((a, b) => b.score - a.score);
-  return { candidates, cleanedInvoiceName: cleaned };
+  return createIngredientMatcher(ingredients).scoreAllCandidates(invoiceName);
 }
 
 export function resolveIngredientMatch(
@@ -266,6 +163,10 @@ export function resolveIngredientMatch(
   const { candidates: scored, cleanedInvoiceName: cleaned } =
     scoreAllCandidates(invoiceName, ingredients);
 
+  return resolveScoredCandidates(scored, cleaned);
+}
+
+function resolveScoredCandidates(scored: ScoredCandidate[], cleaned: string): MatchResult {
   // No candidates at all
   if (scored.length === 0) {
     return { kind: "unmatched", cleanedInvoiceName: cleaned };
@@ -304,5 +205,66 @@ export function resolveIngredientMatch(
     candidates,
     cleanedInvoiceName: cleaned,
     reason: `Top candidates too close (best: ${best.score}, gap: ${best.score - secondBestScore})`,
+  };
+}
+
+/** Prepare one catalogue snapshot per invoice; do not share it between tenants. */
+export function createIngredientMatcher(ingredients: IngredientLite[]) {
+  const tokenize = (value: string) => normalizeForMatch(value)
+    .split(/[^a-z]+/).filter((word) => word.length >= 4).map(stemWord);
+  const prepared = ingredients.map((ingredient) => {
+    const normalized = normalizeForMatch(ingredient.name);
+    return {
+      ingredient, normalized, alpha: alphaOnly(ingredient.name),
+      stem: normalized.replace(/e?s$/, ""),
+      tokens: new Set(tokenize(ingredient.name)),
+      aliases: Object.keys(ingredient.conversions ?? {}).map((key) => normalizeForMatch(cleanInvoiceName(key))),
+    };
+  });
+  let lastName: string | undefined;
+  let lastResult: { candidates: ScoredCandidate[]; cleanedInvoiceName: string } | undefined;
+
+  function scoreAll(invoiceName: string) {
+    // The fallback follows the first lookup immediately; avoid scanning twice.
+    if (lastName === invoiceName && lastResult) return lastResult;
+    const cleanedInvoiceName = cleanInvoiceName(invoiceName);
+    const itemNorm = normalizeForMatch(cleanedInvoiceName);
+    const itemAlpha = alphaOnly(cleanedInvoiceName);
+    const itemTokens = tokenize(cleanedInvoiceName);
+    const candidates: ScoredCandidate[] = [];
+    for (const entry of prepared) {
+      let score = 0;
+      let method: MatchMethod = "exact";
+      if (entry.normalized === itemNorm) score = 1000;
+      else {
+        for (const key of entry.aliases) {
+          if (key.length < 5) continue;
+          if (key === itemNorm) { score = 900; method = "conversion_key"; break; }
+          if (key.length >= 6 && itemNorm.includes(key)) { score = 800 + key.length; method = "conversion_key"; break; }
+          if (itemNorm.length >= 6 && key.includes(itemNorm)) { score = 800 + itemNorm.length; method = "conversion_key"; break; }
+        }
+        if (!score && entry.normalized.includes(itemNorm)) { score = 500 + itemNorm.length; method = "ingredient_contains_item"; }
+        else if (!score && itemNorm.includes(entry.normalized)) { score = 200 + entry.normalized.length; method = "item_contains_ingredient"; }
+        else if (!score && entry.alpha.length >= 4 && itemAlpha.includes(entry.alpha)) { score = 150 + entry.alpha.length; method = "compact"; }
+        else if (!score && entry.stem.length >= 4 && itemNorm.startsWith(entry.stem)) { score = 100 + entry.stem.length; method = "stem_prefix"; }
+        else if (!score && entry.tokens.size) {
+          let matches = 0;
+          for (const word of itemTokens) if (entry.tokens.has(word)) matches++;
+          if (matches >= Math.max(1, Math.ceil(entry.tokens.size * 0.6))) { score = 40 + matches * 10; method = "word_overlap"; }
+        }
+      }
+      if (score > 0) candidates.push({ ingredient: entry.ingredient, score, method });
+    }
+    candidates.sort((a, b) => b.score - a.score);
+    lastName = invoiceName;
+    lastResult = { candidates, cleanedInvoiceName };
+    return lastResult;
+  }
+  return {
+    scoreAllCandidates: scoreAll,
+    resolveIngredientMatch(invoiceName: string): MatchResult {
+      const { candidates, cleanedInvoiceName } = scoreAll(invoiceName);
+      return resolveScoredCandidates(candidates, cleanedInvoiceName);
+    },
   };
 }

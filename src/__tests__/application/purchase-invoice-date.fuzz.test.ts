@@ -35,6 +35,23 @@ describe("purchase invoice calendar mutations", () => {
     });
     expect(result.invoiceDate).toBe(expected);
   });
+  it("uses the next matching ingredient when the best match cannot be normalized", async () => {
+    mocks.ingredients.mockResolvedValue([
+      { id: "milk", name: "Milk", baseUnit: "L", conversions: null, packs: [] },
+      { id: "powder", name: "Milk Powder", baseUnit: "KG", conversions: null, packs: [] },
+    ]);
+    const result = await preparePurchaseUpload({
+      brandId: "brand", restaurantId: "restaurant",
+      rawPayload: { Doc: { VendorName: "Vendor", Date: "01/12/2026" }, Items: [
+        { Name: "Milk", Quantity: 2, ReceiveQuantity: 2, Price: 3.15, Total: 6.30, ItemMeasureTypeName: "KG" },
+      ] },
+    });
+    expect(result.unmatchedItems).toHaveLength(0);
+    expect(result.matchedLines).toHaveLength(1);
+    expect(result.matchedLines[0]).toMatchObject({ ingredientId: "powder", matchConfidence: "MEDIUM", matchMethod: "ingredient_contains_item" });
+    expect(result.matchedLines[0].totalCost.toString()).toBe("6.3");
+    expect(result.matchedLines[0].baseQuantity.toString()).toBe("2");
+  });
   it("rejects negative invoice amounts before querying suppliers", async () => {
     await expect(preparePurchaseUpload({
       brandId: "brand",
