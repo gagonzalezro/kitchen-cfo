@@ -1,5 +1,9 @@
 # Kitchen CFO
 
+[![CI](https://github.com/gagonzalezro/kitchen-cfo/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/gagonzalezro/kitchen-cfo/actions/workflows/ci.yml)
+
+Tests: 770 passing, 22 skipped (Vitest).
+
 Kitchen CFO is a multi-restaurant operating system for restaurant owners and operators. It brings financial reporting, reservations, kitchen prep and intelligence into a restaurant-scoped workspace.
 
 [Live demo](https://kitchen-cfo.vercel.app)

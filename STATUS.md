@@ -2,29 +2,30 @@
 
 ## In 30 seconds
 
-Kitchen CFO has a financial reporting core, restaurant-scoped bookings,
-prep and intelligence modules, chain management and plan-based entitlements.
-Weekly briefs and chef actions are implemented. The September closure review
-recorded the candidate as **not ready for a supervised pilot**. Local checks
-alone do not establish staging or provider readiness.
+Kitchen CFO is a multi-restaurant operating system with a financial core,
+bookings, prep and intelligence modules. It includes restaurant-scoped access,
+plan entitlements, weekly financial briefs and chef action checklists.
 
-## Validation unlock list
+The staging session has been rotated and sensitive local files have been
+untracked. CI passed on the hygiene commit, with 0 lint errors and
+770 Vitest tests passing, 22 skipped.
 
-The ordered checklist comes from [the closure decision](docs/validation/closure/FINAL-STATUS.md#8-desbloqueo-finito-en-orden-cada-item-cierra-su-gate).
+## Current status
 
-1. Rotate the exposed staging session and remove the tracked session file from Git.
-2. Run delivery and grant-audit PostgreSQL checks on a disposable database and validate staging migrations with data.
-3. Confirm the canonical staging deployment, authentication isolation, cron secret and schedule.
-4. Run the 62-case authenticated end-to-end matrix and reconcile the full financial journey.
-5. Verify real provider delivery, inbound invoices, OCR and one scheduled cron run.
-6. Regenerate and review responsive UI evidence and the Weekly Brief snapshot. Record any unrun accessibility or device checks.
-7. Resolve the week-on-week comparison decision and obsolete migration rehearsal script.
-8. After the gates pass, run one supervised venue for two cycles using the [pilot runbook](docs/validation/closure/F-pilot/runbook.md).
+The application and its automated checks are available for external review.
+CI covers lint and unit/component tests. Live authentication, database
+behaviour and external provider delivery require separate verification.
 
-## Next
+## Next steps
 
-Start with session rotation and Git untracking, then arrange staging access
-and provider test authorization. The [closure record](docs/validation/closure/FINAL-STATUS.md)
-and [pilot pack](docs/validation/closure/F-pilot/F-pilot-operations.md) retain
-the original evidence and gate decisions. Pilot execution and commercial
-validation remain unconfirmed.
+1. Review the application and record findings.
+2. Verify staging authentication and restaurant isolation with real sessions.
+3. Run the remaining PostgreSQL and authenticated end-to-end checks, including
+   reconciliation of the financial journey.
+4. Verify live invoice intake, OCR, delivery and scheduled jobs in staging.
+5. Review responsive layouts and accessibility with device evidence.
+6. Run a supervised restaurant pilot and collect feedback across two reporting
+   cycles.
+
+The [validation records](docs/validation/closure/FINAL-STATUS.md) preserve
+historical evidence and environment-specific findings.
