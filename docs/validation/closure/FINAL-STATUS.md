@@ -1,3 +1,5 @@
+> Current summary and next steps are in [STATUS.md](../../../STATUS.md). The decision and evidence below are the September closure record.
+
 # FINAL-STATUS — Decisión integrada de cierre (ProfitLens / Kitchen CFO)
 
 **Rol:** integrador del cierre · **Fecha (UTC):** 2026-09-28 (revisión 3: integra E-providers y F-pilot; base `main`)

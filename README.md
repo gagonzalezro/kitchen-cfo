@@ -1,186 +1,92 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Kitchen CFO
 
-## Getting Started
+Kitchen CFO is a multi-restaurant operating system for restaurant owners and operators. It brings financial reporting, reservations, kitchen prep and intelligence into a restaurant-scoped workspace.
 
-First, run the development server:
+[Live demo](https://kitchen-cfo.vercel.app)
 
-```bash
+## Product
+
+- **Financial core** — import purchases and sales, maintain recipes and review weekly financial reports and actionable chef checklists.
+- **Bookings** — manage guests, reservations and capacity slots per restaurant.
+- **Prep** — organise kitchen preparation workflows.
+- **Intelligence** — review ingredient trends, supplier scorecards and action history.
+- **Chains and access** — group restaurants under a chain and resolve module access from plans, entitlements and overrides. Bookings is opt-in.
+
+Invoice intake supports manual and bulk scanning and restaurant-specific forwarding addresses. Weekly reports can include owner and chef briefings.
+
+## Stack
+
+Next.js 16, React 19, TypeScript, Tailwind CSS, shadcn/ui, Prisma 6, Neon Postgres/Auth, Zod and Decimal.js. Vitest covers unit and component tests. Resend and optional AI and messaging providers support delivery and narrative workflows.
+
+## Local setup
+
+Use Node.js 22 and the checked-in npm lockfile.
+
+```sh
+npm ci
+cp .env.example .env.local
+# Replace the placeholders needed for your environment.
+npx prisma generate
+# For a local or disposable database, apply migrations.
+npx prisma migrate deploy
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Open http://localhost:3000. Configure database and authentication before using protected routes. Provider-dependent features require their corresponding credentials. See [STATUS.md](STATUS.md) for validation limits.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## Checks
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
-
-## Learn More
-
-To learn more about Next.js, take a look at the following resources:
-
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
-
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
-
----
-
-## 📋 System Architecture & Diagrams
-
-### Tech Stack Overview
-
-- **Frontend**: Next.js 16, React 19, TypeScript
-- **Backend**: Next.js API Routes & Server Actions  
-- **Database**: PostgreSQL (Neon) with Prisma ORM
-- **UI Framework**: shadcn/ui, Tailwind CSS, Recharts
-- **AI**: Anthropic SDK for intelligent insights
-- **Email**: Resend for notifications
-
-### Architecture Diagram
-
-```puml
-@startuml Kitchen-CFO-Architecture
-title Kitchen CFO - Next.js System Architecture
-
-package "Frontend - React Components" #E8F4F8 {
-    component "Pages" as Pages {
-        component "/dashboard"
-        component "/orders" 
-        component "/inventory"
-        component "/reports"
-    }
-    component "shadcn/ui Components" as UI {
-        component "Tables & Charts"
-        component "Forms & Modals"
-    }
-}
-
-package "Server Layer - Next.js" #FFF4E6 {
-    component "API Routes" as APIRoutes
-    component "Middleware" as MW
-    component "Server Actions" as SA
-}
-
-package "Business Logic" #E8F5E9 {
-    component "OrderService"
-    component "InventoryService"  
-    component "AIService"
-    component "ReportService"
-}
-
-package "Data Access" #F3E5F5 {
-    component "Prisma Client" as Prisma
-}
-
-database "PostgreSQL\n(Neon)" as DB
-
-package "External APIs" #FFEBEE {
-    component "Anthropic API"
-    component "Resend Email"
-}
-
-Pages --> APIRoutes
-APIRoutes --> MW
-MW --> OrderService
-OrderService --> Prisma
-Prisma --> DB
-
-@enduml
+```sh
+npm run lint
+npm test -- --run
 ```
 
-### Domain Model Diagram
+## Environment variables
 
-```puml
-@startuml Kitchen-CFO-Domain
-title Kitchen CFO - Domain Model
+The names below are referenced in `src/` or `prisma/`. Some are managed by the runtime or tooling and are commented out in `.env.example`. Configure only the integrations you use.
 
-package "Prisma Models" {
-    class User {
-        id: String
-        email: String
-        role: UserRole
-    }
+| Variable |
+| --- |
+| `ANTHROPIC_API_KEY` |
+| `CRON_SECRET` |
+| `DATABASE_URL` |
+| `DB_MODE` |
+| `DEBUG` |
+| `DEV_AUTH_BYPASS` |
+| `DOTENV_CONFIG_DEBUG` |
+| `DOTENV_KEY` |
+| `INBOUND_EMAIL_DOMAIN` |
+| `NARRATIVE_MODE` |
+| `NEON_AUTH_BASE_URL` |
+| `NEON_AUTH_COOKIE_SECRET` |
+| `NEXT_PHASE` |
+| `NEXT_PUBLIC_APP_URL` |
+| `NEXT_PUBLIC_DEV_AUTH_BYPASS` |
+| `NODE_ENV` |
+| `NO_COLOR` |
+| `OLLAMA_BASE_URL` |
+| `OLLAMA_DEBUG_LOGS` |
+| `OLLAMA_MODEL` |
+| `OLLAMA_TIMEOUT_MS` |
+| `OLLAMA_VISION_MODEL` |
+| `PERF_TEST_DATABASE_URL` |
+| `PRISMA_CLIENT_DATA_PROXY_CLIENT_VERSION` |
+| `PRISMA_CLIENT_ENGINE_TYPE` |
+| `PRISMA_CLIENT_GET_TIME` |
+| `PRISMA_DISABLE_WARNINGS` |
+| `PRISMA_QUERY_ENGINE_BINARY` |
+| `PRISMA_QUERY_ENGINE_LIBRARY` |
+| `PURCHASE_SCAN_PROVIDER` |
+| `RESEND_API_KEY` |
+| `RESEND_FROM_EMAIL` |
+| `RESEND_WEBHOOK_SECRET` |
+| `TEST_CLIENT_ENGINE_REMOTE_EXECUTOR` |
+| `TWILIO_ACCOUNT_SID` |
+| `TWILIO_AUTH_TOKEN` |
+| `TWILIO_WHATSAPP_FROM` |
+| `VALIDATION_PG_RUN` |
+| `VERCEL` |
 
-    class Restaurant {
-        id: String
-        name: String
-        cuisine: String
-    }
+## Licence
 
-    class Order {
-        id: String
-        status: OrderStatus
-        totalPrice: Decimal
-    }
-
-    class Inventory {
-        id: String
-        itemName: String
-        quantity: Int
-    }
-}
-
-package "Services" {
-    class OrderService {
-        +createOrder(data): Order
-        +updateStatus(id): Order
-    }
-
-    class InventoryService {
-        +getInventory(): Inventory[]
-        +predictDemand(): Prediction
-    }
-}
-
-User "many" --> "1" Restaurant
-Restaurant "1" --> "many" Order
-Restaurant "1" --> "many" Inventory
-OrderService --> Order
-InventoryService --> Inventory
-
-@enduml
-```
-
-### Generating Diagrams with PlantUML
-
-#### Step 1: Download PlantUML
-Download from: https://plantuml.com/download
-
-#### Step 2: Create Diagram Files
-Create `diagrams/architecture.puml` and `diagrams/classes.puml`
-
-#### Step 3: Generate Images
-
-```bash
-# Generate PNG
-java -jar plantuml.jar -Tpng diagrams/architecture.puml
-
-# Generate SVG
-java -jar plantuml.jar -Tsvg diagrams/architecture.puml
-
-# Generate all formats
-java -jar plantuml.jar -Tpng -Tsvg diagrams/*.puml
-
-# High resolution (2x)
-java -jar plantuml.jar -Tpng -r 2 diagrams/*.puml
-
-# Using npm scripts
-npm run diagrams:generate
-```
-
-**Output**: Generated `.png` and `.svg` files in `diagrams/` folder
-
-**Online View**: https://www.plantuml.com/plantuml/uml/
-
+Proprietary. See [LICENSE](LICENSE).

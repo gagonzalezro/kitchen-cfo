@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-15
+
 - feat(bookings): add restaurant-scoped schema models for booking settings, guests, capacity slots, reservations, and reservation status events; expose the public Bookings API prefix through middleware, add admin navigation, and extend role permissions with reservation read/write access, including for chefs.
 - feat(modules): define financial core, Bookings, prep, and intelligence modules and add module entitlement records with grace-period timestamps; default Bookings to opt-in while keeping existing modules enabled.
 - feat(chains): add Chain relationships and create a chain-of-one for new standalone restaurants or reuse the parent restaurant's chain when creating branches.
